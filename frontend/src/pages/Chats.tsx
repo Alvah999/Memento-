@@ -22,11 +22,22 @@ export function ChatsPage() {
   }
   useEffect(() => { loadChats().catch((error) => catchError(error, toast)); }, []);
   useEffect(() => {
-    if (!visible.some((row) => row.id === current)) setCurrent(visible[0]?.id || null);
+    if (visible.some((row) => row.id === current)) return;
+    const next = visible[0]?.id || null;
+    setCurrent(next);
+    if (!next) {
+      setMessages([]);
+      setReadOnly(true);
+      setBody("");
+    }
   }, [visible, current]);
 
   useEffect(() => {
-    if (!current) return;
+    if (!current) {
+      setMessages([]);
+      setReadOnly(true);
+      return;
+    }
     let stop = false;
     async function pull() {
       const data = await api<{ messages: Message[]; read_only: boolean }>(`/chats/${current}/messages/`);

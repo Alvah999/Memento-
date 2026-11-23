@@ -10,12 +10,12 @@ type Summary = {
   tasks: Record<string, number>;
   approvals_pending: number;
   finance: null | { contract_amount: string; received: string; receivable: string; expense: string; profit: string };
-  upcoming: { id: string; title: string; due_date: string; status: string; assignee: { name: string }; project?: { brand: string } }[];
+  upcoming: { id: string; title: string; due_date: string; status: string; assignee: { name: string } }[];
   workload: { hours: string; capacity: number; percent: number | null };
   refreshed_at: string;
 };
 
-type TaskRow = { id: string; title: string; due_date: string; status: string; overdue: boolean; assignee: { name: string }; project: { brand: string }; estimated_hours?: string };
+type TaskRow = { id: string; title: string; due_date: string; status: string; overdue: boolean; assignee: { name: string }; project: { brand: string } };
 type ProjectRow = { id: string; status: string; brand: { name: string } };
 type FinanceRow = { project: { brand: { name: string } }; contract_amount: string; received: string; receivable: string; expense: string; profit: string };
 
@@ -28,13 +28,15 @@ export function DashboardPage() {
   const [financeRows, setFinanceRows] = useState<FinanceRow[]>([]);
 
   useEffect(() => {
+    if (!me) return;
     api<Summary>("/dashboard/summary/").then(setData);
-    api<{ results: TaskRow[] }>("/tasks/").then((rows) => setTasks(rows.results));
+    const taskQuery = me.role === "employee" ? "/tasks/?mine=1" : "/tasks/";
+    api<{ results: TaskRow[] }>(taskQuery).then((rows) => setTasks(rows.results));
     api<{ results: ProjectRow[] }>("/projects/").then((rows) => setProjects(rows.results));
-    if (me?.permissions.finance) {
+    if (me.permissions.finance) {
       api<{ projects: FinanceRow[] }>("/finance/summary/").then((rows) => setFinanceRows(rows.projects));
     }
-  }, [me?.permissions.finance]);
+  }, [me]);
 
   const scopedTasks = useMemo(() => tasks.filter((row) => matches(row.project.brand)), [tasks, matches]);
   const scopedProjects = useMemo(() => projects.filter((row) => matches(row.brand.name)), [projects, matches]);
@@ -48,6 +50,11 @@ export function DashboardPage() {
   }, [isAll, data, scopedTasks]);
 
   const taskCounts = useMemo(() => {
+    if (isAll && data) {
+      const counts: Record<string, number> = { overdue: data.tasks.overdue || 0 };
+      for (const key of Object.keys(taskStatus)) counts[key] = data.tasks[key] || 0;
+      return counts;
+    }
     const counts: Record<string, number> = { overdue: 0 };
     for (const key of Object.keys(taskStatus)) counts[key] = 0;
     for (const row of scopedTasks) {
@@ -55,14 +62,19 @@ export function DashboardPage() {
       if (row.overdue && row.status !== "done") counts.overdue += 1;
     }
     return counts;
-  }, [scopedTasks]);
+  }, [isAll, data, scopedTasks]);
 
   const finance = useMemo(() => {
     if (!me?.permissions.finance) return null;
     if (isAll) return data?.finance || null;
-    const keys = ["contract_amount", "received", "receivable", "expense", "profit"] as const;
     const scoped = financeRows.filter((row) => matches(row.project.brand.name));
-    return Object.fromEntries(keys.map((key) => [key, String(scoped.reduce((sum, row) => sum + Number(row[key] || 0), 0))]));
+    return {
+      contract_amount: String(scoped.reduce((sum, row) => sum + Number(row.contract_amount || 0), 0)),
+      received: String(scoped.reduce((sum, row) => sum + Number(row.received || 0), 0)),
+      receivable: String(scoped.reduce((sum, row) => sum + Number(row.receivable || 0), 0)),
+      expense: String(scoped.reduce((sum, row) => sum + Number(row.expense || 0), 0)),
+      profit: String(scoped.reduce((sum, row) => sum + Number(row.profit || 0), 0)),
+    };
   }, [me?.permissions.finance, isAll, data, financeRows, matches]);
 
   if (!data || !me) return <div className="page">Ачаалж байна…</div>;
@@ -76,7 +88,7 @@ export function DashboardPage() {
         <p className="muted">Шинэчлэгдсэн {data.refreshed_at.slice(0, 16).replace("T", " ")}</p>
       </div>
       <section className="kpis">
-        <article className="card kpi"><span className="muted">Төсөл</span><b>{scopedProjects.length}</b><span className="muted">{scopedProjects.filter((row) => row.status === "in_progress").length} хэрэгжиж буй</span></article>
+        <article className="card kpi"><span className="muted">Төсөл</span><b>{isAll ? data.projects.total : scopedProjects.length}</b><span className="muted">{(isAll ? data.projects.active : scopedProjects.filter((row) => row.status === "in_progress").length)} хэрэгжиж буй</span></article>
         <article className="card kpi"><span className="muted">Хяналтад</span><b>{taskCounts.in_review || 0}</b><span className="muted">{isAll ? data.approvals_pending : "—"} хүлээгдэж буй</span></article>
         <article className="card kpi"><span className="muted">Хугацаа хэтэрсэн</span><b>{taskCounts.overdue || 0}</b></article>
         <article className="card kpi"><span className="muted">Ачаалал</span><b>{data.workload.percent ?? "—"}%</b><span className="muted">{data.workload.hours} / {data.workload.capacity} цаг</span></article>

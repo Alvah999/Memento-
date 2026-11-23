@@ -4,7 +4,7 @@ import { api } from "../api";
 import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 
-type Brand = { id: string; name: string; client_name?: string; contact_email?: string; contact_phone?: string; status: string };
+type Brand = { id: string; name: string; client_name?: string; contact_email?: string; contact_phone?: string; status: string; contacts_hidden?: boolean };
 type Client = { id: string; name: string; email?: string; brand_ids: string[] };
 
 export function CrmPage() {
@@ -18,8 +18,9 @@ export function CrmPage() {
       api<{ results: Brand[] }>("/brands/"),
       api<{ clients: Client[] }>("/directory/"),
     ])
-      .then(([brandData, directory]) => {
-        setBrands(brandData.results);
+      .then(async ([brandData, directory]) => {
+        const details = await Promise.all(brandData.results.map((row) => api<Brand>(`/brands/${row.id}/`)));
+        setBrands(details);
         setClients(directory.clients || []);
       })
       .catch((error) => catchError(error, toast));
@@ -49,8 +50,8 @@ export function CrmPage() {
               {rows.map((row) => (
                 <tr key={row.id}>
                   <td><Link to={`/brands/${row.id}`}>{row.name}</Link></td>
-                  <td>{row.client_name || "—"}</td>
-                  <td>{row.contact_email || "—"}{row.contact_phone ? ` · ${row.contact_phone}` : ""}</td>
+                  <td>{row.contacts_hidden ? "Нууцлагдсан" : (row.client_name || "—")}</td>
+                  <td>{row.contacts_hidden ? "—" : `${row.contact_email || "—"}${row.contact_phone ? ` · ${row.contact_phone}` : ""}`}</td>
                   <td>{row.status}</td>
                 </tr>
               ))}

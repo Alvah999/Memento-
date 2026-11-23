@@ -4,7 +4,8 @@ import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 import { Field, Modal } from "../ui";
 
-type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string };
+type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string; project_id?: string | null };
+type Project = { id: string; name: string; brand: { name: string } };
 
 export function CalendarPage() {
   const { toast } = useApp();
@@ -13,7 +14,8 @@ export function CalendarPage() {
   const [holidays, setHolidays] = useState<{ date: string; name: string }[]>([]);
   const [cursor, setCursor] = useState(() => new Date());
   const [open, setOpen] = useState(false);
-  const [projects, setProjects] = useState<{ id: string; name: string; brand?: { name: string } }[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<{ id: string; project: { brand: string } }[]>([]);
 
   useEffect(() => {
@@ -21,18 +23,20 @@ export function CalendarPage() {
       setItems(data.items);
       setHolidays(data.holidays);
     });
-    api<{ results: { id: string; name: string; brand: { name: string } }[] }>("/projects/").then((data) => setProjects(data.results));
+    api<{ results: Project[] }>("/projects/").then((data) => setProjects(data.results));
     api<{ results: { id: string; project: { brand: string } }[] }>("/tasks/").then((data) => setTasks(data.results));
   }, []);
 
   const scopedItems = useMemo(() => {
     if (isAll) return items;
-    const projectIds = new Set(projects.filter((row) => matches(row.brand?.name)).map((row) => row.id));
+    const brandProjects = projects.filter((row) => matches(row.brand.name));
+    const projectIds = new Set(brandProjects.map((row) => row.id));
     const taskIds = new Set(tasks.filter((row) => matches(row.project.brand)).map((row) => row.id));
     return items.filter((item) => {
       if (item.kind === "project") return projectIds.has(item.id);
       if (item.kind === "task") return taskIds.has(item.id);
-      return true;
+      if (item.kind === "event") return Boolean(item.project_id && projectIds.has(item.project_id));
+      return false;
     });
   }, [items, projects, tasks, matches, isAll]);
 
@@ -81,9 +85,8 @@ export function CalendarPage() {
         <div className="toolbar">
           <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>Өмнөх</button>
           <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>Дараах</button>
-          <button className="btn copper" onClick={async () => {
-            const listed = (await api<{ results: { id: string; name: string; brand: { name: string } }[] }>("/projects/")).results;
-            setProjects(listed.filter((row) => matches(row.brand.name)));
+          <button className="btn copper" onClick={() => {
+            setPickerProjects(projects.filter((row) => matches(row.brand.name)));
             setOpen(true);
           }}>Уулзалт</button>
         </div>
@@ -102,7 +105,7 @@ export function CalendarPage() {
         <Modal title="Уулзалт" onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
             <Field label="Нэр"><input name="title" required /></Field>
-            <Field label="Төсөл"><select name="project_id"><option value="">Байхгүй</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
+            <Field label="Төсөл"><select name="project_id"><option value="">Байхгүй</option>{pickerProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
             <Field label="Өдөр"><input name="day" type="date" required /></Field>
             <Field label="Эхлэх"><input name="start" type="time" required defaultValue="10:00" /></Field>
             <Field label="Дуусах"><input name="end" type="time" required defaultValue="11:00" /></Field>
