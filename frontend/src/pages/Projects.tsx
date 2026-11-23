@@ -1,6 +1,7 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, mnt, payLabel, projectStatus } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
@@ -24,6 +25,7 @@ type Project = {
 
 export function ProjectsPage() {
   const { me, toast } = useApp();
+  const { matches } = useBrand();
   const [rows, setRows] = useState<Project[]>([]);
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
@@ -32,6 +34,7 @@ export function ProjectsPage() {
     setRows((await api<{ results: Project[] }>("/projects/")).results);
   }
   useEffect(() => { load(); }, []);
+  const visible = useMemo(() => rows.filter((row) => matches(row.brand.name)), [rows, matches]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,7 +55,8 @@ export function ProjectsPage() {
       <div className="page-head">
         <div><p className="muted">Нэг брэнд, нэг үндсэн менежер</p><h1>Төсөл</h1></div>
         {me?.permissions.manage && <button className="btn copper" onClick={async () => {
-          setBrands((await api<{ results: { id: string; name: string }[] }>("/brands/")).results);
+          const listed = (await api<{ results: { id: string; name: string }[] }>("/brands/")).results;
+          setBrands(listed.filter((row) => matches(row.name)));
           setPeople((await api<{ people: { id: string; name: string }[] }>("/directory/")).people);
           setOpen(true);
         }}>Төсөл үүсгэх</button>}
@@ -61,7 +65,7 @@ export function ProjectsPage() {
         <table>
           <thead><tr><th>Төсөл</th><th>Брэнд</th><th>Төлөв</th><th>Хугацаа</th><th>Явц</th><th>Менежер</th></tr></thead>
           <tbody>
-            {rows.map((row) => (
+            {visible.map((row) => (
               <tr key={row.id} className="click" onClick={() => (window.location.href = `/projects/${row.id}`)}>
                 <td>{row.name}{row.archived ? " · архив" : ""}</td>
                 <td>{row.brand.name}</td>
@@ -71,6 +75,7 @@ export function ProjectsPage() {
                 <td>{row.manager.name}</td>
               </tr>
             ))}
+            {visible.length === 0 && <tr><td colSpan={6} className="empty">Энэ брэндийн төсөл алга.</td></tr>}
           </tbody>
         </table>
       </div>

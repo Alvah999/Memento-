@@ -1,5 +1,6 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, mnt, payLabel } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 
 type Row = {
@@ -14,6 +15,7 @@ type Row = {
 
 export function FinancePage() {
   const { toast } = useApp();
+  const { matches, isAll } = useBrand();
   const [rows, setRows] = useState<Row[]>([]);
   const [totals, setTotals] = useState<Row | null>(null);
   async function load() {
@@ -22,6 +24,17 @@ export function FinancePage() {
     setTotals(data.totals as Row);
   }
   useEffect(() => { load().catch((error) => catchError(error, toast)); }, []);
+  const visible = useMemo(() => rows.filter((row) => matches(row.project.brand.name)), [rows, matches]);
+  const scopedTotals = useMemo(() => {
+    if (isAll) return totals;
+    return {
+      contract_amount: String(visible.reduce((sum, row) => sum + Number(row.contract_amount || 0), 0)),
+      received: String(visible.reduce((sum, row) => sum + Number(row.received || 0), 0)),
+      receivable: String(visible.reduce((sum, row) => sum + Number(row.receivable || 0), 0)),
+      expense: String(visible.reduce((sum, row) => sum + Number(row.expense || 0), 0)),
+      profit: String(visible.reduce((sum, row) => sum + Number(row.profit || 0), 0)),
+    } as Omit<Row, "project" | "payment_status">;
+  }, [isAll, totals, visible]);
 
   async function submit(event: FormEvent<HTMLFormElement>, kind: "payments" | "expenses") {
     event.preventDefault();
@@ -42,19 +55,19 @@ export function FinancePage() {
   return (
     <div className="page">
       <div className="page-head"><div><p className="muted">Авлага = үнэ − төлсөн. Ашиг = үнэ − зардал. MNT.</p><h1>Санхүү</h1></div></div>
-      {totals && (
+      {scopedTotals && (
         <section className="kpis">
-          <article className="card kpi"><span className="muted">Гэрээ</span><b style={{ fontSize: 26 }}>{mnt(totals.contract_amount)}</b></article>
-          <article className="card kpi"><span className="muted">Төлсөн</span><b style={{ fontSize: 26 }}>{mnt(totals.received)}</b></article>
-          <article className="card kpi"><span className="muted">Авлага</span><b style={{ fontSize: 26 }}>{mnt(totals.receivable)}</b></article>
-          <article className="card kpi"><span className="muted">Ашиг</span><b style={{ fontSize: 26 }}>{mnt(totals.profit)}</b></article>
+          <article className="card kpi"><span className="muted">Гэрээ</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.contract_amount)}</b></article>
+          <article className="card kpi"><span className="muted">Төлсөн</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.received)}</b></article>
+          <article className="card kpi"><span className="muted">Авлага</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.receivable)}</b></article>
+          <article className="card kpi"><span className="muted">Ашиг</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.profit)}</b></article>
         </section>
       )}
       <div className="card table-wrap">
         <table>
           <thead><tr><th>Төсөл</th><th>Үнэ</th><th>Төлсөн</th><th>Авлага</th><th>Зардал</th><th>Ашиг</th><th>Төлөв</th></tr></thead>
           <tbody>
-            {rows.map((row) => (
+            {visible.map((row) => (
               <tr key={row.project.id}>
                 <td>{row.project.name}<div className="muted">{row.project.brand.name}</div></td>
                 <td>{mnt(row.contract_amount)}</td>
@@ -65,13 +78,14 @@ export function FinancePage() {
                 <td>{payLabel[row.payment_status]}</td>
               </tr>
             ))}
+            {visible.length === 0 && <tr><td colSpan={7} className="empty">Энэ брэндийн санхүү алга.</td></tr>}
           </tbody>
         </table>
       </div>
       <div className="grid-2">
         <form className="card" onSubmit={(event) => submit(event, "payments")} style={{ display: "grid", gap: 8 }}>
           <h2>Төлбөр</h2>
-          <select name="project" required>{rows.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
+          <select name="project" required>{visible.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
           <input name="amount" type="number" min="1" required placeholder="Дүн" />
           <input name="date" type="date" required />
           <input name="note" placeholder="Тайлбар" />
@@ -79,7 +93,7 @@ export function FinancePage() {
         </form>
         <form className="card" onSubmit={(event) => submit(event, "expenses")} style={{ display: "grid", gap: 8 }}>
           <h2>Зардал</h2>
-          <select name="project" required>{rows.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
+          <select name="project" required>{visible.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
           <input name="amount" type="number" min="1" required placeholder="Дүн" />
           <input name="date" type="date" required />
           <input name="category" placeholder="Ангилал" defaultValue="Продакшн" />

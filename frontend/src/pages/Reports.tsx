@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, download } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 
 const kinds = [
@@ -13,6 +14,7 @@ const kinds = [
 
 export function ReportsPage() {
   const { toast } = useApp();
+  const { brand, isAll } = useBrand();
   const [kind, setKind] = useState("finance");
   const [header, setHeader] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
@@ -29,6 +31,11 @@ export function ReportsPage() {
     } catch (error) { catchError(error, toast); }
   }
 
+  const visible = useMemo(() => {
+    if (isAll) return rows;
+    return rows.filter((row) => row.some((cell) => String(cell).toLowerCase() === brand.toLowerCase() || String(cell).toLowerCase().includes(brand.toLowerCase())));
+  }, [rows, isAll, brand]);
+
   return (
     <div className="page">
       <div className="page-head">
@@ -44,10 +51,10 @@ export function ReportsPage() {
         ))}
       </div>
       <div className="card table-wrap">
-        {rows.length === 0 ? <div className="empty">Төрөл сонгоход урьдчилан харна.</div> : (
+        {visible.length === 0 ? <div className="empty">Энэ брэндийн тайлангийн мөр алга.</div> : (
           <table>
             <thead><tr>{header.map((cell) => <th key={cell}>{cell}</th>)}</tr></thead>
-            <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
+            <tbody>{visible.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
           </table>
         )}
       </div>

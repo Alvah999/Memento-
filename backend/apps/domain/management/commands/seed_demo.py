@@ -96,21 +96,31 @@ class Command(BaseCommand):
         content.members.add(bate, nomin)
 
         salhi = Brand.objects.create(
-            organization=org, name="Салхи Atelier", client_name="Салхи ХХК", contact_email="client@memento.mn",
-            contact_phone="88112233", primary_manager=manager, status="active", color="#c2410c",
+            organization=org, name="VENTURA", client_name="Ventura LLC", contact_email="client@memento.mn",
+            contact_phone="88112233", primary_manager=manager, status="active", color="#7148D8",
             description="Орчин үеийн ноолууран цуглуулга.", created_by=admin,
         )
         sukh = Brand.objects.create(
-            organization=org, name="Хөх Сувд", client_name="Хөх Сувд ресорт", contact_email="hello@suvd.mn",
-            contact_phone="70101010", primary_manager=ceo, status="active", color="#1f6f5b",
+            organization=org, name="MOGUL+", client_name="Mogul Plus", contact_email="hello@mogul.mn",
+            contact_phone="70101010", primary_manager=ceo, status="active", color="#5B3BB5",
             description="Зочид буудлын улирлын харилцаа.", created_by=admin,
         )
         tenger = Brand.objects.create(
-            organization=org, name="Тэнгэр Аялал", client_name="Тэнгэр ХХК", contact_email="fly@tenger.mn",
-            contact_phone="75000000", primary_manager=manager, status="paused", color="#1d4ed8",
+            organization=org, name="MOGUL", client_name="Mogul LLC", contact_email="fly@mogul.mn",
+            contact_phone="75000000", primary_manager=manager, status="paused", color="#9B7FE8",
             description="Дотоод аяллын багц. Түр зогссон.", created_by=admin,
         )
-        for brand, members in ((salhi, [manager, nomin, bate]), (sukh, [ceo]), (tenger, [manager])):
+        blush = Brand.objects.create(
+            organization=org, name="BLUSH", client_name="Blush Studio", contact_email="hello@blush.mn",
+            contact_phone="99112200", primary_manager=manager, status="active", color="#C4A8FF",
+            description="Гоо сайхны брэнд.", created_by=admin,
+        )
+        virtu = Brand.objects.create(
+            organization=org, name="VIRTU", client_name="Virtu Group", contact_email="team@virtu.mn",
+            contact_phone="77001122", primary_manager=ceo, status="active", color="#3D2A8C",
+            description="Дижитал бүтээгдэхүүн.", created_by=admin,
+        )
+        for brand, members in ((salhi, [manager, nomin, bate]), (sukh, [ceo]), (tenger, [manager]), (blush, [manager, nomin]), (virtu, [ceo, bate])):
             for member in members:
                 BrandMember.objects.get_or_create(brand=brand, user=member, defaults={"responsibility": "Баг"})
         ClientBrand.objects.create(brand=salhi, user=client)

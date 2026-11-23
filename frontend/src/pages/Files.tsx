@@ -1,13 +1,15 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, download } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 import { Field, Modal } from "../ui";
 
-type FileRow = { id: string; name: string; kind: string; url: string; brand_id: string | null; project_name: string | null; uploader: { name: string }; created_at: string; shared: { id: string; name: string }[] };
+type FileRow = { id: string; name: string; kind: string; url: string; brand_id: string | null; brand_name: string | null; project_name: string | null; uploader: { name: string }; created_at: string; shared: { id: string; name: string }[] };
 type ClientOption = { id: string; name: string; brand_ids: string[] };
 
 export function FilesPage() {
   const { me, toast } = useApp();
+  const { matches, isAll } = useBrand();
   const [rows, setRows] = useState<FileRow[]>([]);
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
@@ -15,6 +17,7 @@ export function FilesPage() {
   const [pick, setPick] = useState<Record<string, string>>({});
   async function load() { setRows((await api<{ results: FileRow[] }>("/attachments/")).results); }
   useEffect(() => { load(); api<{ clients: ClientOption[] }>("/directory/").then((data) => setClients(data.clients)); }, []);
+  const visible = useMemo(() => rows.filter((row) => isAll || matches(row.brand_name)), [rows, matches, isAll]);
 
   async function addLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,7 +57,7 @@ export function FilesPage() {
         <table>
           <thead><tr><th>Нэр</th><th>Төсөл</th><th>Хэн</th><th>Хуваалт</th></tr></thead>
           <tbody>
-            {rows.map((row) => (
+            {visible.map((row) => (
               <tr key={row.id}>
                 <td>
                   {row.kind === "link" ? (
@@ -92,6 +95,7 @@ export function FilesPage() {
                 </td>
               </tr>
             ))}
+            {visible.length === 0 && <tr><td colSpan={4} className="empty">Энэ брэндийн материал алга.</td></tr>}
           </tbody>
         </table>
       </div>

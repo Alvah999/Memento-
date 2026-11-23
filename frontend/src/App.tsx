@@ -1,6 +1,7 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { ApiError, Me, api, ensureCsrf, roleLabel } from "./api";
+import { BrandProvider, BrandSwitcher } from "./brand";
 import { LoginPage, RegisterPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
 import { BrandsPage, BrandDetailPage } from "./pages/Brands";
@@ -16,6 +17,7 @@ import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
 import { NotificationsPage } from "./pages/Notifications";
 import { PortalPage } from "./pages/Portal";
+import { CrmPage } from "./pages/Crm";
 
 type Toast = { text: string; bad?: boolean } | null;
 type AppState = {
@@ -60,13 +62,15 @@ export function App() {
 
   return (
     <Ctx.Provider value={value}>
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
-        <Route path="/*" element={<Guard><Shell /></Guard>} />
-      </Routes>
-      {note && <div className={`toast ${note.bad ? "bad" : ""}`}>{note.text}</div>}
+      <BrandProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
+          <Route path="/*" element={<Guard><Shell /></Guard>} />
+        </Routes>
+        {note && <div className={`toast ${note.bad ? "bad" : ""}`}>{note.text}</div>}
+      </BrandProvider>
     </Ctx.Provider>
   );
 }
@@ -95,6 +99,7 @@ function Shell() {
     ["/approvals", "Баталгаажуулалт"],
     ["/chats", "Чат"],
     ["/files", "Материал"],
+    ["/crm", "CRM"],
     ["/people", "Ажилтан"],
     ["/finance", "Санхүү"],
     ["/reports", "Тайлан"],
@@ -103,6 +108,7 @@ function Shell() {
   ].filter(([path]) => {
     if (path === "/finance" || path === "/reports") return me.permissions.finance;
     if (path === "/approvals") return me.permissions.approve;
+    if (path === "/crm") return me.permissions.manage;
     return true;
   });
 
@@ -125,8 +131,11 @@ function Shell() {
   return (
     <div className="shell">
       <aside className={`side ${open ? "open" : ""}`}>
-        <div className="mark">
-          <i>M</i> MEMENTO OS
+        <div className="side-brand">
+          <div className="mark">
+            <i>M</i> MEMENTO OS
+          </div>
+          <BrandSwitcher />
         </div>
         <nav>
           {items.map(([path, label]) => (
@@ -137,7 +146,6 @@ function Shell() {
         </nav>
         <button
           className="btn ghost"
-          style={{ color: "#f3eadf", borderColor: "#4a3f36" }}
           onClick={async () => {
             await api("/auth/logout/", { method: "POST" });
             await refresh();
@@ -194,6 +202,7 @@ function Shell() {
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/chats" element={<ChatsPage />} />
           <Route path="/files" element={<FilesPage />} />
+          <Route path="/crm" element={<CrmPage />} />
           <Route path="/people" element={<PeoplePage />} />
           <Route path="/finance" element={<FinancePage />} />
           <Route path="/reports" element={<ReportsPage />} />
