@@ -24,16 +24,20 @@ export function ReportsPage() {
     api<{ results: { name: string; brand: { name: string } }[] }>("/projects/").then((data) => {
       setProjectNames(new Set(data.results.filter((row) => matches(row.brand.name)).map((row) => row.name)));
     });
-    preview("finance");
   }, [matches]);
 
-  async function preview(next = kind) {
-    try {
-      const data = await api<{ header: string[]; rows: string[][] }>(`/reports/${next}/`);
-      setHeader(data.header);
-      setRows(data.rows);
-    } catch (error) { catchError(error, toast); }
-  }
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await api<{ header: string[]; rows: string[][] }>(`/reports/${kind}/`);
+        if (cancelled) return;
+        setHeader(data.header);
+        setRows(data.rows);
+      } catch (error) { if (!cancelled) catchError(error, toast); }
+    })();
+    return () => { cancelled = true; };
+  }, [kind, matches, toast]);
 
   const visible = useMemo(() => {
     if (isAll) return rows;
@@ -78,7 +82,7 @@ export function ReportsPage() {
       </div>
       <div className="toolbar">
         {kinds.map(([value, label]) => (
-          <button key={value} className={`btn ${kind === value ? "" : "ghost"}`} onClick={() => { setKind(value); preview(value); }}>{label}</button>
+          <button key={value} className={`btn ${kind === value ? "" : "ghost"}`} onClick={() => setKind(value)}>{label}</button>
         ))}
       </div>
       <div className="card table-wrap">

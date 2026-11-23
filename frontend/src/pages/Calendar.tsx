@@ -35,7 +35,7 @@ export function CalendarPage() {
     return items.filter((item) => {
       if (item.kind === "project") return projectIds.has(item.id);
       if (item.kind === "task") return taskIds.has(item.id);
-      if (item.kind === "event") return Boolean(item.project_id && projectIds.has(item.project_id));
+      if (item.kind === "event") return !item.project_id || projectIds.has(item.project_id);
       return false;
     });
   }, [items, projects, tasks, matches, isAll]);
