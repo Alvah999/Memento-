@@ -10,8 +10,42 @@ export function PortalPage() {
   const { me, refresh } = useApp();
   const navigate = useNavigate();
   const [data, setData] = useState<Summary | null>(null);
-  useEffect(() => { api<Summary>("/client-portal/summary/").then(setData); }, []);
-  if (!me || !data) return <div className="page">Ачаалж байна…</div>;
+  useEffect(() => {
+    if (!me?.permissions.client) return;
+    api<Summary>("/client-portal/summary/").then(setData);
+  }, [me]);
+  if (!me) return <div className="page">Ачаалж байна…</div>;
+  if (!me.permissions.client) {
+    return (
+      <div className="page" style={{ maxWidth: 640, margin: "0 auto" }}>
+        <div className="page-head">
+          <div>
+            <div className="mark"><i>M</i> CLIENT</div>
+            <h1>Client Portal</h1>
+            <p className="muted">This portal is a separate workspace for client accounts. Internal modules stay in MEMENTO OS.</p>
+          </div>
+        </div>
+        <div className="card" style={{ display: "grid", gap: 12 }}>
+          <p className="muted">Sign in as a client to view shared materials and send feedback. Workspace tools are not available here.</p>
+          <div className="toolbar">
+            <button className="btn" type="button" onClick={() => navigate("/")}>Back to workspace</button>
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={async () => {
+                await api("/auth/logout/", { method: "POST" });
+                await refresh();
+                navigate("/login");
+              }}
+            >
+              Client login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (!data) return <div className="page">Ачаалж байна…</div>;
   return (
     <div className="page" style={{ maxWidth: 980, margin: "0 auto" }}>
       <div className="page-head">

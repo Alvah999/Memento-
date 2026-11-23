@@ -1,5 +1,21 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import {
+  LayoutDashboard,
+  FolderKanban,
+  ListTodo,
+  Files,
+  MessageSquare,
+  CalendarDays,
+  Users,
+  Contact,
+  Wallet,
+  FileBarChart2,
+  Settings,
+  Globe2,
+  ChevronDown,
+  type LucideIcon,
+} from "lucide-react";
 import { ApiError, Me, api, ensureCsrf, roleLabel } from "./api";
 import { BrandProvider, BrandSwitcher } from "./brand";
 import { LoginPage, RegisterPage } from "./pages/Login";
@@ -18,6 +34,27 @@ import { SettingsPage } from "./pages/Settings";
 import { NotificationsPage } from "./pages/Notifications";
 import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
+
+type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean; show?: (me: Me) => boolean };
+
+const PRIMARY_NAV: NavItem[] = [
+  { path: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { path: "/projects", label: "Projects", icon: FolderKanban },
+  { path: "/tasks", label: "Tasks", icon: ListTodo },
+  { path: "/files", label: "Materials", icon: Files },
+  { path: "/chats", label: "Chats", icon: MessageSquare },
+  { path: "/calendar", label: "Calendar", icon: CalendarDays },
+];
+
+const MANAGEMENT_NAV: NavItem[] = [
+  { path: "/people", label: "People", icon: Users },
+  { path: "/crm", label: "CRM", icon: Contact, show: (me) => me.permissions.manage },
+  { path: "/finance", label: "Finance", icon: Wallet, show: (me) => me.permissions.finance },
+  { path: "/reports", label: "Reports", icon: FileBarChart2, show: (me) => me.permissions.finance },
+  { path: "/settings", label: "Settings", icon: Settings },
+];
+
+const MANAGEMENT_PATHS = MANAGEMENT_NAV.map((item) => item.path);
 
 type Toast = { text: string; bad?: boolean } | null;
 type AppState = {
@@ -78,39 +115,30 @@ export function App() {
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
   const { me } = useApp();
   if (!me) return <Navigate to="/login" replace />;
-  if (client && !me.permissions.client) return <Navigate to="/" replace />;
+  // Client accounts stay in the Client Portal shell only.
   if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
+  // Portal route stays a separate interface; internal users may open it from the sidebar.
   return <>{children}</>;
 }
 
 function Shell() {
   const { me, refresh } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
+  const managementActive = MANAGEMENT_PATHS.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
+  const [managementOpen, setManagementOpen] = useState(managementActive);
+
+  useEffect(() => {
+    if (managementActive) setManagementOpen(true);
+  }, [managementActive]);
+
   if (!me) return null;
-  const items = [
-    ["/", "Хяналт"],
-    ["/brands", "Брэнд"],
-    ["/projects", "Төсөл"],
-    ["/tasks", "Ажил"],
-    ["/calendar", "Календарь"],
-    ["/approvals", "Баталгаажуулалт"],
-    ["/chats", "Чат"],
-    ["/files", "Материал"],
-    ["/crm", "CRM"],
-    ["/people", "Ажилтан"],
-    ["/finance", "Санхүү"],
-    ["/reports", "Тайлан"],
-    ["/notifications", "Мэдэгдэл"],
-    ["/settings", "Тохиргоо"],
-  ].filter(([path]) => {
-    if (path === "/finance" || path === "/reports") return me.permissions.finance;
-    if (path === "/approvals") return me.permissions.approve;
-    if (path === "/crm") return me.permissions.manage;
-    return true;
-  });
+
+  const primary = PRIMARY_NAV;
+  const management = MANAGEMENT_NAV.filter((item) => (item.show ? item.show(me) : true));
 
   async function onSearch(value: string) {
     setQ(value);
@@ -128,6 +156,24 @@ function Shell() {
     ]);
   }
 
+  function renderLink(item: NavItem) {
+    const Icon = item.icon;
+    return (
+      <NavLink
+        key={item.path}
+        to={item.path}
+        end={item.end}
+        className={({ isActive }) => (isActive ? "active" : "")}
+        onClick={() => setOpen(false)}
+      >
+        <span className="nav-label">
+          <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+          {item.label}
+        </span>
+      </NavLink>
+    );
+  }
+
   return (
     <div className="shell">
       <aside className={`side ${open ? "open" : ""}`}>
@@ -138,11 +184,30 @@ function Shell() {
           <BrandSwitcher />
         </div>
         <nav>
-          {items.map(([path, label]) => (
-            <NavLink key={path} to={path} end={path === "/"} className={({ isActive }) => (isActive ? "active" : "")} onClick={() => setOpen(false)}>
-              {label}
-            </NavLink>
-          ))}
+          {primary.map(renderLink)}
+          <div className={`nav-group ${managementOpen ? "open" : ""}`}>
+            <button
+              type="button"
+              className={`nav-group-toggle ${managementActive ? "active" : ""}`}
+              aria-expanded={managementOpen}
+              onClick={() => setManagementOpen((value) => !value)}
+            >
+              <span className="nav-label">
+                <Users size={16} strokeWidth={1.9} aria-hidden="true" />
+                Management
+              </span>
+              <ChevronDown className="nav-chevron" size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <div className="nav-group-panel" aria-hidden={!managementOpen}>
+              {management.map(renderLink)}
+            </div>
+          </div>
+          <NavLink to="/portal" className={({ isActive }) => (isActive ? "active" : "")} onClick={() => setOpen(false)}>
+            <span className="nav-label">
+              <Globe2 size={16} strokeWidth={1.9} aria-hidden="true" />
+              Client Portal
+            </span>
+          </NavLink>
         </nav>
         <button
           className="btn ghost"
