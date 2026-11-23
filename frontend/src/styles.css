@@ -75,12 +75,30 @@ input:focus, select:focus, textarea:focus { border-color: var(--purple); box-sha
   position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--line);
 }
 .side-brand { display: grid; gap: 10px; padding: 4px 6px 8px; }
-.side nav { display: grid; gap: 2px; overflow: auto; flex: 1; }
-.side a, .side button.link {
-  color: var(--ink-soft); text-decoration: none; padding: 9px 12px; border-radius: 10px; display: flex; justify-content: space-between; background: transparent; border: 0; text-align: left; font-weight: 560;
+.side nav { display: grid; gap: 2px; overflow: auto; flex: 1; align-content: start; }
+.side a, .side button.link, .side .nav-group-toggle {
+  color: var(--ink-soft); text-decoration: none; padding: 9px 12px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: transparent; border: 0; text-align: left; font-weight: 560; width: 100%;
 }
-.side a.active { background: var(--purple-light); color: var(--purple); }
-.side a:hover { background: var(--purple-light); color: var(--ink); }
+.side .nav-label { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.side .nav-label svg { flex: 0 0 auto; color: currentColor; }
+.side a.active, .side .nav-group-toggle.active { background: var(--purple-light); color: var(--purple); }
+.side a:hover, .side .nav-group-toggle:hover { background: var(--purple-light); color: var(--ink); }
+.side .nav-group { display: grid; gap: 2px; }
+.side .nav-chevron { color: var(--ink-soft); transition: transform 0.2s ease; flex: 0 0 auto; }
+.side .nav-group.open .nav-chevron { transform: rotate(180deg); color: var(--purple); }
+.side .nav-group-panel {
+  display: grid; gap: 2px; padding-left: 8px;
+  overflow: hidden; max-height: 0; opacity: 0;
+  transition: max-height 0.22s ease, opacity 0.18s ease;
+}
+.side .nav-group.open .nav-group-panel {
+  max-height: 320px; opacity: 1;
+}
+.side .nav-group:not(.open) .nav-group-panel { pointer-events: none; visibility: hidden; }
+.side .nav-group.open .nav-group-panel { visibility: visible; }
+.side .nav-group-panel a { padding-left: 14px; font-size: 13px; }
 .side .btn.ghost { color: var(--ink-soft); }
 .main { min-width: 0; background: var(--white); }
 .top {
