@@ -3,16 +3,18 @@ import { api, download } from "../api";
 import { catchError, useApp } from "../App";
 import { Field, Modal } from "../ui";
 
-type FileRow = { id: string; name: string; kind: string; url: string; project_name: string | null; uploader: { name: string }; created_at: string; shared: { id: string; name: string }[] };
+type FileRow = { id: string; name: string; kind: string; url: string; brand_id: string | null; project_name: string | null; uploader: { name: string }; created_at: string; shared: { id: string; name: string }[] };
+type ClientOption = { id: string; name: string; brand_ids: string[] };
 
 export function FilesPage() {
   const { me, toast } = useApp();
   const [rows, setRows] = useState<FileRow[]>([]);
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
-  const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [pick, setPick] = useState<Record<string, string>>({});
   async function load() { setRows((await api<{ results: FileRow[] }>("/attachments/")).results); }
-  useEffect(() => { load(); api<{ clients: { id: string; name: string }[] }>("/directory/").then((data) => setClients(data.clients)); }, []);
+  useEffect(() => { load(); api<{ clients: ClientOption[] }>("/directory/").then((data) => setClients(data.clients)); }, []);
 
   async function addLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,14 +67,27 @@ export function FilesPage() {
                 <td>{row.uploader.name}</td>
                 <td>
                   {row.shared.map((user) => user.name).join(", ") || "Дотоод"}
-                  {me?.permissions.manage && clients[0] && (
-                    <button className="btn ghost" onClick={async () => {
-                      try {
-                        await api(`/attachments/${row.id}/share/`, { method: "POST", body: { user_id: clients[0].id } });
-                        toast("Харилцагчид хуваалцлаа.");
-                        load();
-                      } catch (error) { catchError(error, toast); }
-                    }}>Хуваалцах</button>
+                  {me?.permissions.manage && clients.some((client) => row.brand_id && client.brand_ids.includes(row.brand_id)) && (
+                    <>
+                      <select value={pick[row.id] || ""} onChange={(event) => setPick({ ...pick, [row.id]: event.target.value })}>
+                        <option value="">Харилцагч</option>
+                        {clients.filter((client) => row.brand_id && client.brand_ids.includes(row.brand_id)).map((client) => (
+                          <option key={client.id} value={client.id}>{client.name}</option>
+                        ))}
+                      </select>
+                      <button className="btn ghost" type="button" onClick={async () => {
+                        const userId = pick[row.id];
+                        if (!userId) {
+                          toast("Харилцагчаа сонгоно уу.");
+                          return;
+                        }
+                        try {
+                          await api(`/attachments/${row.id}/share/`, { method: "POST", body: { user_id: userId } });
+                          toast("Харилцагчид хуваалцлаа.");
+                          load();
+                        } catch (error) { catchError(error, toast); }
+                      }}>Хуваалцах</button>
+                    </>
                   )}
                 </td>
               </tr>

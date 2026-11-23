@@ -82,10 +82,12 @@ def me_payload(user, membership):
 
 def brand_qs(membership):
     qs = Brand.objects.filter(organization=membership.organization)
-    if membership.role in {"super_admin", "ceo", "employee"}:
+    if membership.role in {"super_admin", "ceo"}:
         return qs
     if membership.role == "manager":
         return qs.filter(Q(primary_manager=membership.user) | Q(members__user=membership.user)).distinct()
+    if membership.role == "employee":
+        return qs.filter(projects__members__user=membership.user).distinct()
     return qs.none()
 
 
@@ -110,8 +112,6 @@ def project_detail_qs(membership):
 
 
 def project_list_qs(membership):
-    if membership.role == "employee":
-        return Project.objects.filter(organization=membership.organization)
     return project_detail_qs(membership)
 
 

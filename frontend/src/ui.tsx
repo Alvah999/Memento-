@@ -24,7 +24,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       <form
         className="modal"
         onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
       >
         <div className="page-head">
           <h2>{title}</h2>

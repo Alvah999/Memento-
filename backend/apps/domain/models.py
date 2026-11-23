@@ -310,6 +310,15 @@ class LedgerEntry(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "idempotency_key"],
+                condition=~models.Q(idempotency_key=""),
+                name="ledger_idempotency_once",
+            )
+        ]
+
 
 class ClientFeedback(models.Model):
     id = models.UUIDField(primary_key=True, default=uid, editable=False)

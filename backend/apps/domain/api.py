@@ -2,6 +2,8 @@ import io
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
+from pathlib import Path
+from uuid import uuid4
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -69,13 +71,19 @@ from .models import (
     Team,
 )
 
-BLOCKED_EXTENSIONS = {"exe", "dll", "bat", "cmd", "com", "msi", "sh", "apk", "js"}
+BLOCKED_EXTENSIONS = {"exe", "dll", "bat", "cmd", "com", "msi", "sh", "apk", "js", "html", "htm", "svg", "xhtml", "xml", "mhtml", "shtml"}
 
 
 def file_extension(value):
     base = (value or "").replace("\\", "/").rsplit("/", 1)[-1]
     return base.rsplit(".", 1)[-1].lower() if "." in base else ""
-pdfmetrics.registerFont(TTFont("DejaVu", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"))
+
+
+DEJAVU = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+PDF_FONT = "Helvetica"
+if DEJAVU.exists():
+    pdfmetrics.registerFont(TTFont("DejaVu", str(DEJAVU)))
+    PDF_FONT = "DejaVu"
 
 
 def guard(fn):
@@ -815,6 +823,8 @@ class AttachmentUploadView(APIView):
             raise ApiError(413, "too_large", "Файл 50 MB-аас их байна.")
         if file_extension(upload.name) in BLOCKED_EXTENSIONS or file_extension(name) in BLOCKED_EXTENSIONS:
             raise ApiError(400, "blocked_type", "Энэ төрлийн файлыг хориглоно.")
+        stored_ext = file_extension(upload.name)
+        upload.name = f"{uuid4().hex}.{stored_ext}" if stored_ext else uuid4().hex
         project = _linked_project(membership, request.data.get("project_id"))
         row = Attachment.objects.create(
             organization=membership.organization,
@@ -837,9 +847,21 @@ class AttachmentShareView(APIView):
         membership = membership_for(request.user)
         require_roles(membership, MANAGERS)
         row = _visible_attachment(membership, attachment_id)
-        client = User.objects.filter(id=request.data.get("user_id")).first()
-        if client is None or not Membership.objects.filter(user=client, role="client", status="active").exists():
-            raise ApiError(400, "validation", "Харилцагчийн бүртгэл олдсонгүй.")
+        if row.brand_id is None:
+            raise ApiError(422, "no_brand", "Брэндгүй материалыг харилцагчид хуваалцахгүй.")
+        client_membership = (
+            Membership.objects.filter(
+                user_id=request.data.get("user_id"),
+                organization=membership.organization,
+                role="client",
+                status="active",
+            )
+            .select_related("user")
+            .first()
+        )
+        if client_membership is None or not ClientBrand.objects.filter(user=client_membership.user, brand_id=row.brand_id).exists():
+            raise ApiError(422, "wrong_client", "Энэ харилцагч энэ брэндийнх биш.")
+        client = client_membership.user
         row.shared_with.add(client)
         audit(membership, "attachment.share", "attachment", row.id, f"{row.name} → {client.email}")
         notify(client, "share", f"«{row.name}» материал тантай хуваалцлаа.", "/portal", f"share:{row.id}:{client.id}")
@@ -855,7 +877,10 @@ class AttachmentDownloadView(APIView):
             return Response({"url": row.external_url})
         if not row.file:
             raise ApiError(404, "not_found", "Файл алга.")
-        return FileResponse(row.file.open("rb"), as_attachment=True, filename=row.name)
+        response = FileResponse(row.file.open("rb"), as_attachment=True, filename=row.name)
+        response["Content-Type"] = "application/octet-stream"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 def _linked_project(membership, project_id):
@@ -898,6 +923,7 @@ def attachment_payload(row):
         "mime": row.mime,
         "size": row.size,
         "version": row.version,
+        "brand_id": str(row.brand_id) if row.brand_id else None,
         "project_id": str(row.project_id) if row.project_id else None,
         "project_name": row.project.name if row.project_id else None,
         "brand_name": row.brand.name if row.brand_id else None,
@@ -1079,41 +1105,44 @@ class FinanceMutationView(APIView):
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
         if project.archived:
             raise ApiError(422, "archived", "Архивласан төсөлд бүртгэл нэмэхгүй.")
-        if kind == "contract":
-            finance, _ = ProjectFinance.objects.get_or_create(project=project)
-            finance.contract_amount = parse_amount(request.data.get("contract_amount"))
-            received = Decimal(finance_numbers(project)["received"])
-            if finance.contract_amount < received:
-                raise ApiError(422, "overpay", "Гэрээний үнэ төлсөн дүнгээс бага байна.")
-            finance.save()
-            audit(membership, "finance.contract", "project", project.id, money(finance.contract_amount))
-            return Response(finance_numbers(project))
-        amount = parse_amount(request.data.get("amount"))
-        happened = parse_date(request.data.get("date") or "") or timezone.localdate()
-        key = (request.headers.get("Idempotency-Key") or "").strip()
-        if key:
-            existing = LedgerEntry.objects.filter(project=project, idempotency_key=key).first()
-            if existing:
+        with transaction.atomic():
+            Project.objects.select_for_update().get(pk=project.pk)
+            finance, _ = ProjectFinance.objects.select_for_update().get_or_create(project=project)
+            if kind == "contract":
+                finance.contract_amount = parse_amount(request.data.get("contract_amount"))
+                received = Decimal(finance_numbers(project)["received"])
+                if finance.contract_amount < received:
+                    raise ApiError(422, "overpay", "Гэрээний үнэ төлсөн дүнгээс бага байна.")
+                finance.save()
+                audit(membership, "finance.contract", "project", project.id, money(finance.contract_amount))
                 return Response(finance_numbers(project))
-        if kind == "payments":
-            numbers = finance_numbers(project)
-            if amount > Decimal(numbers["receivable"]):
-                raise ApiError(422, "overpay", "Илүү төлбөр бүртгэхгүй.")
-            entry_kind = "payment"
-        elif kind == "expenses":
-            entry_kind = "expense"
-        else:
-            raise ApiError(404, "not_found", "Үйлдэл олдсонгүй.")
-        LedgerEntry.objects.create(
-            project=project,
-            kind=entry_kind,
-            amount=amount,
-            happened_on=happened,
-            category=(request.data.get("category") or "").strip(),
-            note=(request.data.get("note") or "").strip(),
-            idempotency_key=key,
-            created_by=request.user,
-        )
+            amount = parse_amount(request.data.get("amount"))
+            happened = parse_date(request.data.get("date") or "") or timezone.localdate()
+            key = (request.headers.get("Idempotency-Key") or "").strip()
+            if key and LedgerEntry.objects.filter(project=project, idempotency_key=key).exists():
+                return Response(finance_numbers(project))
+            if kind == "payments":
+                numbers = finance_numbers(project)
+                if amount > Decimal(numbers["receivable"]):
+                    raise ApiError(422, "overpay", "Илүү төлбөр бүртгэхгүй.")
+                entry_kind = "payment"
+            elif kind == "expenses":
+                entry_kind = "expense"
+            else:
+                raise ApiError(404, "not_found", "Үйлдэл олдсонгүй.")
+            try:
+                LedgerEntry.objects.create(
+                    project=project,
+                    kind=entry_kind,
+                    amount=amount,
+                    happened_on=happened,
+                    category=(request.data.get("category") or "").strip(),
+                    note=(request.data.get("note") or "").strip(),
+                    idempotency_key=key,
+                    created_by=request.user,
+                )
+            except IntegrityError:
+                return Response(finance_numbers(project))
         audit(membership, f"finance.{entry_kind}", "project", project.id, money(amount))
         return Response(finance_numbers(project), status=201)
 
@@ -1235,16 +1264,16 @@ def xlsx_response(header, body, kind):
 def pdf_response(header, body, kind, org_name):
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
-    pdf.setFont("DejaVu", 14)
+    pdf.setFont(PDF_FONT, 14)
     pdf.drawString(40, 800, f"MEMENTO OS — {org_name}")
-    pdf.setFont("DejaVu", 10)
+    pdf.setFont(PDF_FONT, 10)
     pdf.drawString(40, 782, f"{kind} · {timezone.localtime().strftime('%Y-%m-%d %H:%M')}")
     y = 754
-    pdf.setFont("DejaVu", 8)
+    pdf.setFont(PDF_FONT, 8)
     for line in [" | ".join(safe_text(cell) for cell in header), *[" | ".join(safe_text(cell) for cell in row) for row in body]]:
         if y < 40:
             pdf.showPage()
-            pdf.setFont("DejaVu", 8)
+            pdf.setFont(PDF_FONT, 8)
             y = 800
         pdf.drawString(40, y, line[:140])
         y -= 14
@@ -1519,10 +1548,15 @@ class DirectoryView(APIView):
         if membership.role == "client":
             raise ApiError(403, "forbidden", "Эрхгүй.")
         members = Membership.objects.filter(organization=membership.organization, status="active").exclude(role="client").select_related("user")
-        clients = Membership.objects.filter(organization=membership.organization, status="active", role="client").select_related("user")
+        clients = []
+        if membership.role in MANAGERS:
+            rows = Membership.objects.filter(organization=membership.organization, status="active", role="client").select_related("user")
+            for row in rows:
+                brand_ids = [str(brand_id) for brand_id in ClientBrand.objects.filter(user=row.user).values_list("brand_id", flat=True)]
+                clients.append({**person(row.user), "brand_ids": brand_ids})
         return Response(
             {
                 "people": [{**person(row.user), "role": row.role} for row in members],
-                "clients": [person(row.user) for row in clients],
+                "clients": clients,
             }
         )

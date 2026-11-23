@@ -252,3 +252,62 @@ class RuleTests(TestCase):
         self.assertEqual(messages[0], "row-100")
         self.assertNotIn("row-0", messages)
         self.assertEqual(len(messages), 100)
+
+    def test_repeat_payment_key_does_not_double(self):
+        client = self.as_user(self.manager)
+        payload = {"amount": "100000", "date": timezone.localdate().isoformat()}
+        first = client.post(f"/api/v1/finance/projects/{self.project.id}/payments/", payload, format="json", HTTP_IDEMPOTENCY_KEY="pay-1")
+        second = client.post(f"/api/v1/finance/projects/{self.project.id}/payments/", payload, format="json", HTTP_IDEMPOTENCY_KEY="pay-1")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(LedgerEntry.objects.filter(project=self.project, kind="payment", idempotency_key="pay-1").count(), 1)
+        summary = client.get("/api/v1/finance/summary/")
+        self.assertEqual(summary.json()["projects"][0]["received"], "700000")
+
+    def test_html_upload_blocked_and_media_is_private(self):
+        upload = SimpleUploadedFile("page.html", b"<script>1</script>", content_type="text/html")
+        response = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": upload, "name": "notes.pdf"},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.as_user(self.employee).get("/media/attachments/page.html").status_code, 404)
+
+    def test_share_requires_brand_client(self):
+        other = self.make_user("other-client@memento.mn", "client")
+        denied = self.as_user(self.manager).post(
+            f"/api/v1/attachments/{self.shared.id}/share/",
+            {"user_id": str(other.id)},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 422)
+        allowed = self.as_user(self.manager).post(
+            f"/api/v1/attachments/{self.private.id}/share/",
+            {"user_id": str(self.client.id)},
+            format="json",
+        )
+        self.assertEqual(allowed.status_code, 200)
+        visible = self.as_user(self.client).get("/api/v1/client-portal/summary/")
+        names = [row["name"] for row in visible.json()["materials"]]
+        self.assertIn("Бриф", names)
+        self.assertNotIn("Lookbook", [row["name"] for row in self.as_user(other).get("/api/v1/client-portal/summary/").json()["materials"]])
+
+    def test_employee_sees_only_member_work_and_no_clients(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нууц", client_name="Нууц ХХК", contact_email="secret@m.mn",
+            primary_manager=self.admin, created_by=self.admin,
+        )
+        today = timezone.localdate()
+        Project.objects.create(
+            organization=self.org, brand=other_brand, name="Нууц төсөл", status="in_progress",
+            start_date=today, due_date=today + timedelta(days=3),
+            primary_manager=self.admin, created_by=self.admin,
+        )
+        employee = self.as_user(self.employee)
+        projects = [row["name"] for row in employee.get("/api/v1/projects/").json()["results"]]
+        brands = [row["name"] for row in employee.get("/api/v1/brands/").json()["results"]]
+        self.assertIn("Хавар", projects)
+        self.assertNotIn("Нууц төсөл", projects)
+        self.assertNotIn("Нууц", brands)
+        self.assertEqual(employee.get("/api/v1/directory/").json()["clients"], [])
