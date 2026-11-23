@@ -74,9 +74,14 @@ from .models import (
 BLOCKED_EXTENSIONS = {"exe", "dll", "bat", "cmd", "com", "msi", "sh", "apk", "js", "html", "htm", "svg", "xhtml", "xml", "mhtml", "shtml"}
 
 
-def file_extension(value):
-    base = (value or "").replace("\\", "/").rsplit("/", 1)[-1]
-    return base.rsplit(".", 1)[-1].lower() if "." in base else ""
+def filename_parts(value):
+    base = (value or "").replace("\\", "/").rsplit("/", 1)[-1].strip().strip(".")
+    return [part.strip().lower() for part in base.split(".") if part.strip()]
+
+
+def is_blocked_filename(value):
+    parts = filename_parts(value)
+    return any(part in BLOCKED_EXTENSIONS for part in parts[1:]) or (len(parts) == 1 and parts[0] in BLOCKED_EXTENSIONS)
 
 
 DEJAVU = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
@@ -376,28 +381,32 @@ class ProjectListView(APIView):
             raise ApiError(400, "validation", "Дуусах огноо эхлэхээс өмнө байж болохгүй.")
         if membership.role == "manager" and not brand_qs(membership).filter(pk=brand.pk).exists():
             raise ApiError(403, "forbidden", "Энэ брэндийг удирдах эрхгүй.")
-        project = Project.objects.create(
-            organization=membership.organization,
-            brand=brand,
-            name=name,
-            description=(data.get("description") or "").strip(),
-            priority=data.get("priority") or "medium",
-            start_date=start,
-            due_date=due,
-            primary_manager=manager,
-            created_by=request.user,
-        )
-        ProjectMember.objects.get_or_create(project=project, user=manager, defaults={"project_role": "manager"})
         raw_members = data.get("member_ids") or []
         if isinstance(raw_members, str):
             raw_members = [raw_members]
+        members = []
         for user_id in raw_members:
-            if str(user_id) == str(manager.id):
+            if not str(user_id).strip() or str(user_id) == str(manager.id):
                 continue
-            _ensure_member(project, _org_internal(membership, user_id))
-        Conversation.objects.create(project=project)
-        ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
-        audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
+            members.append(_org_internal(membership, user_id))
+        with transaction.atomic():
+            project = Project.objects.create(
+                organization=membership.organization,
+                brand=brand,
+                name=name,
+                description=(data.get("description") or "").strip(),
+                priority=data.get("priority") or "medium",
+                start_date=start,
+                due_date=due,
+                primary_manager=manager,
+                created_by=request.user,
+            )
+            ProjectMember.objects.get_or_create(project=project, user=manager, defaults={"project_role": "manager"})
+            for user in members:
+                _ensure_member(project, user)
+            Conversation.objects.create(project=project)
+            ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
+            audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
         return Response(project_payload(project, membership, detailed=True), status=201)
 
 
@@ -821,9 +830,10 @@ class AttachmentUploadView(APIView):
             raise ApiError(400, "validation", "Файл ба нэр заавал.")
         if upload.size > 50 * 1024 * 1024:
             raise ApiError(413, "too_large", "Файл 50 MB-аас их байна.")
-        if file_extension(upload.name) in BLOCKED_EXTENSIONS or file_extension(name) in BLOCKED_EXTENSIONS:
+        if is_blocked_filename(upload.name) or is_blocked_filename(name):
             raise ApiError(400, "blocked_type", "Энэ төрлийн файлыг хориглоно.")
-        stored_ext = file_extension(upload.name)
+        parts = filename_parts(upload.name)
+        stored_ext = parts[-1] if len(parts) > 1 else ""
         upload.name = f"{uuid4().hex}.{stored_ext}" if stored_ext else uuid4().hex
         project = _linked_project(membership, request.data.get("project_id"))
         row = Attachment.objects.create(

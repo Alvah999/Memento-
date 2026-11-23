@@ -311,3 +311,31 @@ class RuleTests(TestCase):
         self.assertNotIn("Нууц төсөл", projects)
         self.assertNotIn("Нууц", brands)
         self.assertEqual(employee.get("/api/v1/directory/").json()["clients"], [])
+
+    def test_trailing_dot_does_not_bypass_upload_block(self):
+        for filename in ("payload.exe.", "payload.exe ", "payload.exe.pdf"):
+            upload = SimpleUploadedFile(filename, b"MZ", content_type="application/octet-stream")
+            response = self.as_user(self.manager).post(
+                "/api/v1/attachments/upload/",
+                {"file": upload, "name": "notes.pdf"},
+                format="multipart",
+            )
+            self.assertEqual(response.status_code, 400, filename)
+        self.assertFalse(Attachment.objects.filter(name="notes.pdf").exists())
+
+    def test_bad_member_does_not_leave_a_project(self):
+        today = timezone.localdate()
+        response = self.as_user(self.manager).post(
+            "/api/v1/projects/",
+            {
+                "brand_id": str(self.brand.id),
+                "name": "Хагас төсөл",
+                "primary_manager_id": str(self.manager.id),
+                "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=2)).isoformat(),
+                "member_ids": ["00000000-0000-0000-0000-000000000000"],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Project.objects.filter(name="Хагас төсөл").exists())
