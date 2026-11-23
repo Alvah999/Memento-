@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api } from "../api";
+import { api, download } from "../api";
 import { catchError, useApp } from "../App";
 import { Field, Modal } from "../ui";
 
@@ -54,7 +54,13 @@ export function FilesPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.kind === "link" ? <a href={row.url} target="_blank" rel="noreferrer">{row.name}</a> : row.name}</td>
+                <td>
+                  {row.kind === "link" ? (
+                    <a href={row.url} target="_blank" rel="noreferrer">{row.name}</a>
+                  ) : (
+                    <button type="button" className="btn ghost" onClick={() => download(`/attachments/${row.id}/download/`, row.name).catch((error) => catchError(error, toast))}>{row.name}</button>
+                  )}
+                </td>
                 <td>{row.project_name}</td>
                 <td>{row.uploader.name}</td>
                 <td>

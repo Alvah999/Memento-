@@ -1,6 +1,8 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -9,6 +11,7 @@ from apps.accounts.models import User
 from apps.domain.models import (
     Approval,
     Attachment,
+    AuditLog,
     Brand,
     ChecklistItem,
     ClientBrand,
@@ -139,3 +142,113 @@ class RuleTests(TestCase):
         response = self.as_user(self.admin).post(f"/api/v1/projects/{self.project.id}/archive/", {}, format="json")
         self.assertEqual(response.status_code, 422)
         self.assertIn("Авлага", response.json()["error"]["message"])
+
+    def test_second_submit_does_not_duplicate_approval(self):
+        self.task.checklist.update(is_done=True)
+        employee = self.as_user(self.employee)
+        first = employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        second = employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 422)
+        self.assertEqual(Approval.objects.filter(task=self.task, status="pending").count(), 1)
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Approval.objects.create(task=self.task, requested_by=self.employee, status="pending")
+
+    def test_stale_revision_does_not_reopen_done_task(self):
+        self.task.checklist.update(is_done=True)
+        employee = self.as_user(self.employee)
+        employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        approval = Approval.objects.get(task=self.task, status="pending")
+        extra = Approval.objects.create(task=self.task, requested_by=self.employee, status="approved")
+        approved = self.as_user(self.manager).post(f"/api/v1/approvals/{approval.id}/approve/", {}, format="json")
+        self.assertEqual(approved.status_code, 200)
+        extra.status = "pending"
+        extra.save(update_fields=["status"])
+        revised = self.as_user(self.manager).post(
+            f"/api/v1/approvals/{extra.id}/request-revision/",
+            {"reason": "Дахин"},
+            format="json",
+        )
+        self.assertEqual(revised.status_code, 409)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "done")
+
+    def test_upload_blocks_real_filename(self):
+        upload = SimpleUploadedFile("payload.exe", b"MZ", content_type="application/octet-stream")
+        response = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": upload, "name": "notes.pdf"},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Attachment.objects.filter(name="notes.pdf").exists())
+
+    def test_file_download_and_client_file(self):
+        upload = SimpleUploadedFile("look.txt", b"hello memento", content_type="text/plain")
+        created = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": upload, "name": "Look notes"},
+            format="multipart",
+        )
+        self.assertEqual(created.status_code, 201)
+        attachment_id = created.json()["id"]
+        listed = self.as_user(self.manager).get("/api/v1/attachments/")
+        self.assertTrue(any(row["id"] == attachment_id for row in listed.json()["results"]))
+        downloaded = self.as_user(self.manager).get(f"/api/v1/attachments/{attachment_id}/download/")
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertIn(b"hello memento", b"".join(downloaded.streaming_content))
+        shared = Attachment.objects.get(id=attachment_id)
+        shared.shared_with.add(self.client)
+        portal = self.as_user(self.client).get("/api/v1/client-portal/summary/")
+        material = next(row for row in portal.json()["materials"] if row["id"] == attachment_id)
+        self.assertEqual(material["kind"], "file")
+        client_file = self.as_user(self.client).get(f"/api/v1/attachments/{attachment_id}/download/")
+        self.assertEqual(client_file.status_code, 200)
+
+    def test_new_project_can_assign_employee(self):
+        today = timezone.localdate()
+        created = self.as_user(self.manager).post(
+            "/api/v1/projects/",
+            {
+                "brand_id": str(self.brand.id),
+                "name": "Шинэ төсөл",
+                "primary_manager_id": str(self.manager.id),
+                "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=7)).isoformat(),
+                "member_ids": [str(self.employee.id)],
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        project_id = created.json()["id"]
+        self.assertTrue(any(row["id"] == str(self.employee.id) for row in created.json()["members"]))
+        task = self.as_user(self.manager).post(
+            "/api/v1/tasks/",
+            {
+                "project_id": project_id,
+                "title": "Эхний ажил",
+                "primary_assignee_id": str(self.employee.id),
+                "due_date": (today + timedelta(days=3)).isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(task.status_code, 201)
+
+    def test_audit_returns_newest_first(self):
+        base = timezone.now()
+        for index in range(101):
+            row = AuditLog.objects.create(
+                organization=self.org,
+                actor=self.admin,
+                action="test",
+                entity_type="note",
+                message=f"row-{index}",
+            )
+            AuditLog.objects.filter(pk=row.pk).update(created_at=base + timedelta(seconds=index))
+        response = self.as_user(self.admin).get("/api/v1/settings/audit-logs/")
+        self.assertEqual(response.status_code, 200)
+        messages = [row["message"] for row in response.json()["results"]]
+        self.assertEqual(messages[0], "row-100")
+        self.assertNotIn("row-0", messages)
+        self.assertEqual(len(messages), 100)

@@ -139,6 +139,7 @@ tr.click:hover { background: #f6efe4; cursor: pointer; }
 .bubble.mine { background: #f6d7c6; margin-left: auto; }
 .thread { display: flex; flex-direction: column; gap: 8px; min-height: 420px; }
 .composer { display: flex; gap: 8px; }
+.checks { display: grid; gap: 6px; }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .day { min-height: 108px; background: white; border-radius: 12px; padding: 6px; border: 1px solid var(--line); }
 .day b { font-size: 12px; }

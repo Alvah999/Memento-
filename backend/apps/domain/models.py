@@ -216,6 +216,15 @@ class Approval(models.Model):
     requested_at = models.DateTimeField(auto_now_add=True)
     decided_at = models.DateTimeField(null=True, blank=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["task"],
+                condition=models.Q(status="pending"),
+                name="one_pending_approval_per_task",
+            )
+        ]
+
 
 class Attachment(models.Model):
     id = models.UUIDField(primary_key=True, default=uid, editable=False)

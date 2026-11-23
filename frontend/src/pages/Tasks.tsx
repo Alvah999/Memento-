@@ -68,8 +68,12 @@ export function TasksPage() {
             </button>
           ))}
           {me?.permissions.manage && <button className="btn copper" onClick={async () => {
-            setProjects((await api<{ results: { id: string; name: string }[] }>("/projects/")).results);
-            setPeople((await api<{ people: { id: string; name: string }[] }>("/directory/")).people);
+            const listed = (await api<{ results: { id: string; name: string }[] }>("/projects/")).results;
+            setProjects(listed);
+            if (listed[0]) {
+              const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${listed[0].id}/`);
+              setPeople(detail.members || []);
+            }
             setOpen(true);
           }}>Ажил үүсгэх</button>}
         </div>
@@ -130,7 +134,12 @@ export function TasksPage() {
       {open && (
         <Modal title="Шинэ ажил" onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
-            <Field label="Төсөл"><select name="project_id" required>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
+            <Field label="Төсөл">
+              <select name="project_id" required onChange={async (event) => {
+                const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${event.target.value}/`);
+                setPeople(detail.members || []);
+              }}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+            </Field>
             <Field label="Нэр"><input name="title" required /></Field>
             <Field label="Хариуцагч"><select name="primary_assignee_id" required>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></Field>
             <Field label="Дуусах"><input name="due_date" type="date" required /></Field>

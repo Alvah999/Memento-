@@ -18,7 +18,7 @@ type Project = {
   brand: { id: string; name: string; color: string };
   manager: { name: string; id: string };
   finance: null | { contract_amount: string; received: string; receivable: string; expense: string; profit: string; payment_status: string };
-  members?: { name: string; project_role: string }[];
+  members?: { id: string; name: string; project_role: string }[];
   tasks?: { id: string; title: string; status: string; due_date: string; assignee: { name: string } }[];
 };
 
@@ -36,8 +36,11 @@ export function ProjectsPage() {
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const member_ids = form.getAll("member_ids").map(String);
+    const body = Object.fromEntries(form.entries());
+    delete body.member_ids;
     try {
-      await api("/projects/", { method: "POST", body: Object.fromEntries(form.entries()) });
+      await api("/projects/", { method: "POST", body: { ...body, member_ids } });
       setOpen(false);
       toast("Төсөл үүслээ.");
       load();
@@ -77,6 +80,13 @@ export function ProjectsPage() {
             <Field label="Брэнд"><select name="brand_id" required>{brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}</select></Field>
             <Field label="Нэр"><input name="name" required /></Field>
             <Field label="Менежер"><select name="primary_manager_id" required>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></Field>
+            <Field label="Баг">
+              <div className="checks">
+                {people.map((person) => (
+                  <label key={person.id}><input type="checkbox" name="member_ids" value={person.id} /> {person.name}</label>
+                ))}
+              </div>
+            </Field>
             <Field label="Эхлэх"><input name="start_date" type="date" required /></Field>
             <Field label="Дуусах"><input name="due_date" type="date" required /></Field>
             <Field label="Гэрээний үнэ"><input name="contract_amount" type="number" min="1" placeholder="1000000" /></Field>
@@ -93,7 +103,11 @@ export function ProjectDetailPage() {
   const { id } = useParams();
   const { me, toast } = useApp();
   const [project, setProject] = useState<Project | null>(null);
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   async function load() { setProject(await api<Project>(`/projects/${id}/`)); }
+  useEffect(() => {
+    if (me?.permissions.manage) api<{ people: { id: string; name: string }[] }>("/directory/").then((data) => setPeople(data.people));
+  }, [me?.permissions.manage]);
   useEffect(() => { load(); }, [id]);
   if (!project) return <div className="page">Ачаалж байна…</div>;
 
@@ -136,7 +150,25 @@ export function ProjectDetailPage() {
             </article>
             <article className="card">
               <h2>Баг</h2>
-              {(project.members || []).map((member) => <p key={member.name}>{member.name} · {member.project_role}</p>)}
+              {(project.members || []).map((member) => <p key={member.id}>{member.name} · {member.project_role}</p>)}
+              {me?.permissions.manage && people.some((person) => !(project.members || []).some((member) => member.id === person.id)) && (
+                <form className="composer" onSubmit={async (event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  try {
+                    await api(`/projects/${project.id}/members/`, { method: "POST", body: { user_id: form.get("user_id") } });
+                    toast("Гишүүн нэмэгдлээ.");
+                    load();
+                  } catch (error) { catchError(error, toast); }
+                }}>
+                  <select name="user_id" required>
+                    {people.filter((person) => !(project.members || []).some((member) => member.id === person.id)).map((person) => (
+                      <option key={person.id} value={person.id}>{person.name}</option>
+                    ))}
+                  </select>
+                  <button className="btn" type="submit">Нэмэх</button>
+                </form>
+              )}
               <p className="muted">{project.description}</p>
               <div className="toolbar" style={{ marginTop: 12 }}>
                 {me?.permissions.manage && project.status === "planned" && <button className="btn" onClick={() => act("start")}>Эхлүүлэх</button>}

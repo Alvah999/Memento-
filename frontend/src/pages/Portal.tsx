@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, download } from "../api";
 import { catchError, useApp } from "../App";
 
 type Material = { id: string; name: string; description: string; kind: string; url: string; brand: string; project: string; version: number };
@@ -57,7 +57,11 @@ function PortalHome({ data, onSent }: { data: Summary; onSent: () => void }) {
           <strong>{material.name} · v{material.version}</strong>
           <p className="muted">{material.brand} · {material.project}</p>
           <p>{material.description}</p>
-          {material.url && <a href={material.url} target="_blank" rel="noreferrer">Нээх</a>}
+          {material.kind === "link" && material.url ? (
+            <a href={material.url} target="_blank" rel="noreferrer">Нээх</a>
+          ) : material.kind === "file" ? (
+            <button type="button" className="btn" onClick={() => download(`/attachments/${material.id}/download/`, material.name).catch((error) => catchError(error, toast))}>Татах</button>
+          ) : null}
           <form onSubmit={(event) => send(event, material.id)} className="composer">
             <select name="type"><option value="feedback">Санал</option><option value="revision">Засварын хүсэлт</option></select>
             <input name="body" placeholder="Саналаа бичнэ үү" required />

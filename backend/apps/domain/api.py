@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import FileResponse, HttpResponse
 from django.utils import timezone
@@ -70,6 +70,11 @@ from .models import (
 )
 
 BLOCKED_EXTENSIONS = {"exe", "dll", "bat", "cmd", "com", "msi", "sh", "apk", "js"}
+
+
+def file_extension(value):
+    base = (value or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return base.rsplit(".", 1)[-1].lower() if "." in base else ""
 pdfmetrics.registerFont(TTFont("DejaVu", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"))
 
 
@@ -375,6 +380,13 @@ class ProjectListView(APIView):
             created_by=request.user,
         )
         ProjectMember.objects.get_or_create(project=project, user=manager, defaults={"project_role": "manager"})
+        raw_members = data.get("member_ids") or []
+        if isinstance(raw_members, str):
+            raw_members = [raw_members]
+        for user_id in raw_members:
+            if str(user_id) == str(manager.id):
+                continue
+            _ensure_member(project, _org_internal(membership, user_id))
         Conversation.objects.create(project=project)
         ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
         audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
@@ -396,6 +408,38 @@ class ProjectDetailView(APIView):
                 for row in project.tasks.filter(parent__isnull=True).select_related("project__brand", "primary_assignee").prefetch_related("checklist", "comments__author", "contributors__user", "subtasks")
             ]
         return Response(payload)
+
+
+class ProjectMemberView(APIView):
+    @guard
+    def post(self, request, project_id):
+        membership = membership_for(request.user)
+        require_roles(membership, MANAGERS)
+        project = project_detail_qs(membership).filter(id=project_id).first()
+        if project is None:
+            raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+        if project.archived or project.status == "done":
+            raise ApiError(422, "closed", "Хаагдсан төсөлд гишүүн нэмэхгүй.")
+        user = _org_internal(membership, request.data.get("user_id"))
+        _ensure_member(project, user)
+        audit(membership, "project.member", "project", project.id, user.email)
+        return Response(project_payload(project, membership, detailed=True))
+
+
+def _org_internal(membership, user_id):
+    row = (
+        Membership.objects.filter(organization=membership.organization, user_id=user_id, status="active")
+        .exclude(role="client")
+        .select_related("user")
+        .first()
+    )
+    if row is None:
+        raise ApiError(400, "validation", "Ажилтан олдсонгүй.")
+    return row.user
+
+
+def _ensure_member(project, user, role="member"):
+    ProjectMember.objects.get_or_create(project=project, user=user, defaults={"project_role": role})
 
 
 class ProjectActionView(APIView):
@@ -580,12 +624,19 @@ class TaskSubmitView(APIView):
         if task.subtasks.exclude(status="done").exists():
             raise ApiError(422, "subtasks", "Дэд ажил дуусаагүй байна.")
         with transaction.atomic():
-            locked = Approval.objects.select_for_update().filter(task=task, status="pending")
-            if locked.exists():
+            locked_task = Task.objects.select_for_update().get(pk=task.pk)
+            if locked_task.status not in {"in_progress", "revision"} or Approval.objects.filter(task=locked_task, status="pending").exists():
                 raise ApiError(409, "conflict", "Хяналт аль хэдийн хүлээгдэж байна.")
-            task.status = "in_review"
-            task.save(update_fields=["status", "updated_at"])
-            approval = Approval.objects.create(task=task, requested_by=request.user, comment=(request.data.get("comment") or "").strip())
+            locked_task.status = "in_review"
+            locked_task.save(update_fields=["status", "updated_at"])
+            try:
+                approval = Approval.objects.create(
+                    task=locked_task,
+                    requested_by=request.user,
+                    comment=(request.data.get("comment") or "").strip(),
+                )
+            except IntegrityError:
+                raise ApiError(409, "conflict", "Хяналт аль хэдийн хүлээгдэж байна.")
         notify(
             task.project.primary_manager,
             "approval",
@@ -674,7 +725,9 @@ class ApprovalActionView(APIView):
                 raise ApiError(404, "not_found", "Хүсэлт олдсонгүй.")
             if approval.status != "pending":
                 raise ApiError(409, "conflict", "Энэ хүсэлтийг аль хэдийн шийдсэн.")
-            task = approval.task
+            task = Task.objects.select_for_update().get(pk=approval.task_id)
+            if task.status != "in_review":
+                raise ApiError(409, "conflict", "Энэ ажил хяналтад байхаа больсон.")
             if action == "approve":
                 approval.status = "approved"
                 approval.comment = (request.data.get("comment") or approval.comment or "").strip()
@@ -710,7 +763,7 @@ class AttachmentListView(APIView):
         qs = Attachment.objects.filter(organization=membership.organization, archived=False).select_related("project", "brand", "uploaded_by")
         if membership.role == "manager":
             projects = project_detail_qs(membership)
-            qs = qs.filter(Q(project__in=projects) | Q(brand__in=brand_qs(membership)))
+            qs = qs.filter(Q(project__in=projects) | Q(brand__in=brand_qs(membership)) | Q(uploaded_by=request.user))
         elif membership.role == "employee":
             projects = project_detail_qs(membership)
             qs = qs.filter(Q(project__in=projects) | Q(uploaded_by=request.user))
@@ -760,8 +813,7 @@ class AttachmentUploadView(APIView):
             raise ApiError(400, "validation", "Файл ба нэр заавал.")
         if upload.size > 50 * 1024 * 1024:
             raise ApiError(413, "too_large", "Файл 50 MB-аас их байна.")
-        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-        if ext in BLOCKED_EXTENSIONS:
+        if file_extension(upload.name) in BLOCKED_EXTENSIONS or file_extension(name) in BLOCKED_EXTENSIONS:
             raise ApiError(400, "blocked_type", "Энэ төрлийн файлыг хориглоно.")
         project = _linked_project(membership, request.data.get("project_id"))
         row = Attachment.objects.create(
@@ -1286,7 +1338,7 @@ class AuditListView(APIView):
                 "actor": row.actor.full_name if row.actor_id else "",
                 "created_at": row.created_at.isoformat(),
             }
-            for row in AuditLog.objects.filter(organization=membership.organization).select_related("actor")[:100]
+            for row in AuditLog.objects.filter(organization=membership.organization).select_related("actor").order_by("-created_at")[:100]
         ]
         return Response(page(rows))
 
