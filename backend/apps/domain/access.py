@@ -1,0 +1,209 @@
+from datetime import date
+from decimal import Decimal
+
+from django.db.models import Q
+from django.utils import timezone
+
+from .models import (
+    Approval,
+    Brand,
+    LedgerEntry,
+    Membership,
+    Project,
+    ProjectFinance,
+    Task,
+)
+
+
+class ApiError(Exception):
+    def __init__(self, status, code, message, details=None):
+        self.status = status
+        self.code = code
+        self.message = message
+        self.details = details or {}
+
+
+MANAGERS = {"super_admin", "ceo", "manager"}
+INTERNAL = {"super_admin", "ceo", "manager", "employee"}
+
+
+def membership_for(user):
+    if not user.is_authenticated:
+        raise ApiError(401, "auth_required", "Нэвтэрнэ үү.")
+    membership = (
+        Membership.objects.filter(user=user, status="active").select_related("organization", "user").first()
+    )
+    if membership is None:
+        raise ApiError(403, "inactive", "Идэвхтэй бүртгэл алга.")
+    return membership
+
+
+def require_roles(membership, roles):
+    if membership.role not in roles:
+        raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+
+
+def person(user):
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "name": user.full_name,
+    }
+
+
+def me_payload(user, membership):
+    role = membership.role
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "name": user.full_name,
+        "phone": user.phone,
+        "role": role,
+        "organization": {
+            "id": str(membership.organization_id),
+            "name": membership.organization.name,
+            "currency": membership.organization.currency,
+            "timezone": membership.organization.timezone,
+        },
+        "permissions": {
+            "finance": role in MANAGERS,
+            "approve": role in MANAGERS,
+            "manage": role in MANAGERS,
+            "org_settings": role in {"super_admin", "ceo"},
+            "audit": role == "super_admin",
+            "client": role == "client",
+        },
+    }
+
+
+def brand_qs(membership):
+    qs = Brand.objects.filter(organization=membership.organization)
+    if membership.role in {"super_admin", "ceo", "employee"}:
+        return qs
+    if membership.role == "manager":
+        return qs.filter(Q(primary_manager=membership.user) | Q(members__user=membership.user)).distinct()
+    return qs.none()
+
+
+def managed_brand_qs(membership):
+    if membership.role in {"super_admin", "ceo"}:
+        return brand_qs(membership)
+    if membership.role == "manager":
+        return brand_qs(membership)
+    return Brand.objects.none()
+
+
+def project_detail_qs(membership):
+    qs = Project.objects.filter(organization=membership.organization)
+    if membership.role in {"super_admin", "ceo"}:
+        return qs
+    if membership.role == "manager":
+        brands = brand_qs(membership)
+        return qs.filter(Q(brand__in=brands) | Q(members__user=membership.user)).distinct()
+    if membership.role == "employee":
+        return qs.filter(members__user=membership.user).distinct()
+    return qs.none()
+
+
+def project_list_qs(membership):
+    if membership.role == "employee":
+        return Project.objects.filter(organization=membership.organization)
+    return project_detail_qs(membership)
+
+
+def can_detail_project(membership, project):
+    return project_detail_qs(membership).filter(pk=project.pk).exists()
+
+
+def task_qs(membership):
+    return Task.objects.filter(project__in=project_detail_qs(membership), archived=False)
+
+
+def assigned(user, task):
+    if task.primary_assignee_id == user.id:
+        return True
+    return task.contributors.filter(user=user).exists()
+
+
+def money(value):
+    return str(Decimal(value or 0).quantize(Decimal("1")))
+
+
+def finance_numbers(project):
+    finance, _ = ProjectFinance.objects.get_or_create(project=project)
+    entries = list(LedgerEntry.objects.filter(project=project))
+    reversed_ids = {entry.reverses_id for entry in entries if entry.reverses_id}
+    payments = Decimal("0")
+    expenses = Decimal("0")
+    for entry in entries:
+        if entry.id in reversed_ids or entry.reverses_id:
+            continue
+        if entry.kind == "payment":
+            payments += entry.amount
+        elif entry.kind == "expense":
+            expenses += entry.amount
+    contract = finance.contract_amount or Decimal("0")
+    receivable = contract - payments
+    profit = contract - expenses
+    if contract <= 0 or payments <= 0:
+        pay_status = "unpaid"
+    elif payments >= contract:
+        pay_status = "paid"
+    else:
+        pay_status = "partial"
+    return {
+        "contract_amount": money(contract),
+        "received": money(payments),
+        "receivable": money(receivable),
+        "expense": money(expenses),
+        "profit": money(profit),
+        "payment_status": pay_status,
+    }
+
+
+def progress_for(project):
+    tasks = Task.objects.filter(project=project, parent__isnull=True, archived=False)
+    total = tasks.count()
+    if total == 0:
+        return 0
+    done = tasks.filter(status="done").count()
+    return round(done * 100 / total)
+
+
+def is_overdue(task, today=None):
+    today = today or timezone.localdate()
+    return task.status != "done" and not task.archived and task.due_date < today
+
+
+def audit(membership, action, entity_type, entity_id, message):
+    from .models import AuditLog
+
+    AuditLog.objects.create(
+        organization=membership.organization,
+        actor=membership.user,
+        action=action,
+        entity_type=entity_type,
+        entity_id=str(entity_id),
+        message=message[:300],
+    )
+
+
+def notify(user, kind, message, url="", dedup_key=""):
+    from .models import Notification
+
+    if dedup_key and Notification.objects.filter(recipient=user, dedup_key=dedup_key).exists():
+        return
+    Notification.objects.create(
+        recipient=user, kind=kind, message=message[:300], url=url, dedup_key=dedup_key
+    )
+
+
+def pending_approvals(membership):
+    tasks = task_qs(membership).filter(status="in_review")
+    return Approval.objects.filter(task__in=tasks, status="pending").select_related(
+        "task", "task__project", "task__project__brand", "task__primary_assignee", "requested_by"
+    )

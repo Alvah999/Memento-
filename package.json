@@ -1,0 +1,8 @@
+{
+  "name": "memento-os",
+  "private": true,
+  "scripts": {
+    "setup": "bash scripts/setup.sh",
+    "postinstall": "npm install --prefix frontend"
+  }
+}

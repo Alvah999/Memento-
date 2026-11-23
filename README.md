@@ -1,1 +1,36 @@
-# Memento-
+# MEMENTO OS
+
+Creative agency workspace for MEMENTO VIVERE. React + Django, one organization, fifteen module surfaces from the v1.0 PRD/SRS.
+
+## Run
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+.venv/bin/python backend/manage.py migrate
+.venv/bin/python backend/manage.py seed_demo
+npm install --prefix frontend
+.venv/bin/python backend/manage.py runserver 127.0.0.1:8000
+npm run dev --prefix frontend
+```
+
+Open http://127.0.0.1:5173
+
+Demo password: `MementoDemo12`
+
+| Email | Role |
+| --- | --- |
+| admin@memento.mn | Super Admin |
+| ceo@memento.mn | CEO |
+| manager@memento.mn | Manager (Салхи, Тэнгэр) |
+| nomin@memento.mn | Employee |
+| baterdene@memento.mn | Employee |
+| client@memento.mn | Client portal |
+
+The seeded campaign `Хаврын кампанит ажил` is priced at 1,000,000 MNT, with 600,000 received and 300,000 expenses: receivable 400,000, estimated profit 700,000.
+
+## What this build includes
+
+Login with lockout, registration approval, role-scoped brands/projects/tasks, kanban and gantt, review and revision, project chat over REST, materials and client sharing, calendar, notifications, finance ledger, Excel/PDF reports, people workload, audit and JSON backup.
+
+Local data is SQLite. Sessions use Argon2id passwords. Chat updates by polling. TOTP, Redis channels, and private object storage are not wired in this workspace build.
