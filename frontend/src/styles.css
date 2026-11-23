@@ -197,3 +197,31 @@ tr.click:hover { background: var(--purple-light); cursor: pointer; }
   .page-head h1 { font-size: 24px; }
   .gantt-row { grid-template-columns: 1fr; }
 }
+
+:root { --conflict: #BE185D; --conflict-soft: #FCE7F3; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.workload { display: grid; gap: 12px; margin-top: 12px; }
+.workload-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.workload-summary { font-size: 12px; }
+.workload-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 12px; }
+.legend-item i { width: 10px; height: 10px; border-radius: 3px; background: var(--purple-light); border: 1px solid var(--line); display: inline-block; }
+.legend-project_concurrency i, .legend-task_concurrency i, .legend-deadline_coincidence i, .legend-capacity_overload i { background: var(--conflict-soft); border-color: var(--conflict); }
+.workload-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+.workload-table { border-collapse: separate; border-spacing: 0; min-width: 720px; }
+.workload-table th, .workload-table td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.workload-table thead th { position: sticky; top: 0; background: var(--white); z-index: 1; font-size: 11px; }
+.workload-table tbody th { position: sticky; left: 0; background: var(--white); z-index: 1; text-align: left; min-width: 150px; }
+.person-cell { display: grid; gap: 2px; }
+.totals-cell { display: grid; gap: 2px; font-size: 11px; color: var(--ink-soft); min-width: 88px; }
+.matrix-cell {
+  width: 100%; min-width: 46px; min-height: 38px; border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  font-size: 11px; font-weight: 650; color: var(--ink); position: relative;
+}
+.matrix-cell .sep { color: var(--ink-soft); font-weight: 500; }
+.matrix-cell.conflict { color: var(--conflict); border-color: #F9A8D4; }
+.conflict-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--conflict); }
+.workload-drawer { margin-top: 8px; }
+.conflict-banner { border: 1px solid #F9A8D4; background: var(--conflict-soft); border-radius: 12px; padding: 12px 14px; }
+.conflict-banner h3 { color: var(--conflict); font-size: 14px; margin-bottom: 6px; }

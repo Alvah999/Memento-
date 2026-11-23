@@ -4,6 +4,7 @@ import { api, mnt, taskStatus } from "../api";
 import { useBrand } from "../brand";
 import { Status } from "../ui";
 import { useApp } from "../App";
+import { WorkloadKpiCard } from "../components/WorkloadMatrix";
 
 type Summary = {
   projects: { total: number; active: number; planned: number; done: number };
@@ -92,6 +93,7 @@ export function DashboardPage() {
         <article className="card kpi"><span className="muted">Хяналтад</span><b>{taskCounts.in_review || 0}</b><span className="muted">{isAll ? data.approvals_pending : "—"} хүлээгдэж буй</span></article>
         <article className="card kpi"><span className="muted">Хугацаа хэтэрсэн</span><b>{taskCounts.overdue || 0}</b></article>
         <article className="card kpi"><span className="muted">Ачаалал</span><b>{data.workload.percent ?? "—"}%</b><span className="muted">{data.workload.hours} / {data.workload.capacity} цаг</span></article>
+        <WorkloadKpiCard />
       </section>
       <section className="grid-2">
         <article className="card">

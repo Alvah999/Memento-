@@ -21,6 +21,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import User
 
+from .workload import build_workload, build_workload_detail
 from .access import (
     ApiError,
     INTERNAL,
@@ -1569,3 +1570,29 @@ class DirectoryView(APIView):
                 "clients": clients,
             }
         )
+
+
+class WorkloadView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        granularity = (request.GET.get("granularity") or "month").strip()
+        anchor = parse_date(request.GET.get("anchor") or "") or timezone.localdate()
+        brand = (request.GET.get("brand") or "").strip() or None
+        if brand and brand.lower() in {"all brands", "all"}:
+            brand = None
+        person_id = (request.GET.get("person") or "").strip() or None
+        return Response(build_workload(membership, granularity=granularity, anchor=anchor, brand=brand, person_id=person_id))
+
+
+class WorkloadDetailView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        person_id = (request.GET.get("person") or "").strip()
+        day = parse_date(request.GET.get("day") or "")
+        if not person_id or day is None:
+            raise ApiError(400, "validation", "person болон day заавал.")
+        return Response(build_workload_detail(membership, person_id=person_id, day=day))

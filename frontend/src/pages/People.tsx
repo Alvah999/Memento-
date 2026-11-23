@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, roleLabel } from "../api";
+import { WorkloadMatrix } from "../components/WorkloadMatrix";
 
 type Person = {
   id: string;
@@ -56,6 +57,11 @@ export function PeoplePage() {
           ))}
         </div>
       </div>
+      <section className="card">
+        <h2>PPL — Workload Summary</h2>
+        <p className="muted">Unique projects, tasks, planned hours and Unknown capacity by period.</p>
+        <WorkloadMatrix />
+      </section>
     </div>
   );
 }

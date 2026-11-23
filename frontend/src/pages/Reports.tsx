@@ -10,6 +10,7 @@ const kinds = [
   ["brands", "Брэнд"],
   ["finance", "Санхүү"],
   ["combined", "Нэгдсэн"],
+  ["workload", "Workload"],
 ];
 
 export function ReportsPage() {
@@ -30,6 +31,26 @@ export function ReportsPage() {
     let cancelled = false;
     (async () => {
       try {
+        if (kind === "workload") {
+          const params = new URLSearchParams({ granularity: "month", anchor: new Date().toISOString().slice(0, 10) });
+          if (!isAll) params.set("brand", brand);
+          const data = await api<{
+            rows: { person: { name: string }; totals: { projects: number; tasks: number; effort_hours: string; workload_percent: number | null } }[];
+            summary: { conflict_people: number; overload_people: number; conflicts: number };
+          }>(`/workload/?${params}`);
+          if (cancelled) return;
+          setHeader(["Person", "Projects", "Tasks", "Effort hours", "Workload %"]);
+          setRows(
+            data.rows.map((row) => [
+              row.person.name,
+              String(row.totals.projects),
+              String(row.totals.tasks),
+              row.totals.effort_hours,
+              row.totals.workload_percent === null ? "Unknown" : String(row.totals.workload_percent),
+            ]),
+          );
+          return;
+        }
         const data = await api<{ header: string[]; rows: string[][] }>(`/reports/${kind}/`);
         if (cancelled) return;
         setHeader(data.header);
@@ -37,10 +58,10 @@ export function ReportsPage() {
       } catch (error) { if (!cancelled) catchError(error, toast); }
     })();
     return () => { cancelled = true; };
-  }, [kind, matches, toast]);
+  }, [kind, matches, toast, isAll, brand]);
 
   const visible = useMemo(() => {
-    if (isAll) return rows;
+    if (isAll || kind === "workload") return rows;
     const brandIndex = header.findIndex((cell) => cell === "Брэнд");
     if (brandIndex >= 0) {
       return rows.filter((row) => String(row[brandIndex] || "").trim().toLowerCase() === brand.toLowerCase());
