@@ -71,6 +71,18 @@ def _bucket_key(granularity: str, day: date, columns: list[date]) -> date | None
     return key if key in set(columns) else None
 
 
+def _bucket_end(granularity: str, key: date) -> date:
+    if granularity == "day":
+        return key
+    if granularity == "week":
+        return key + timedelta(days=6)
+    if granularity == "year":
+        return date(key.year, 12, 31)
+    if key.month == 12:
+        return date(key.year + 1, 1, 1) - timedelta(days=1)
+    return date(key.year, key.month + 1, 1) - timedelta(days=1)
+
+
 def _intervals_overlap(a_start: date, a_end: date, b_start: date, b_end: date) -> bool:
     return a_start <= b_end and b_start <= a_end
 
@@ -139,19 +151,15 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
     person_tasks: dict = defaultdict(list)
 
     for task in tasks:
-        if task.status not in ACTIVE_TASK and task.status != "done":
-            # still count active-ish; done tasks don't load capacity but may appear in period history lightly — skip done for workload
-            if task.status == "done":
-                continue
+        if task.status == "done" or task.status not in ACTIVE_TASK:
+            continue
         start_d, end_d = _task_window(task)
-        # undated: no start and somehow missing due (due is required) — treat missing start as due-only date concurrency
+        cursor = max(start_d, start)
+        last = min(end_d, end)
+        if cursor > last:
+            continue
         for user_id in _assignees(task):
             person_tasks[user_id].append(task)
-            # walk each day in intersection with overall window for bucketing distinct IDs
-            cursor = max(start_d, start)
-            last = min(end_d, end)
-            if cursor > last:
-                continue
             day = cursor
             while day <= last:
                 key = _bucket_key(granularity, day, columns)
@@ -159,31 +167,27 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
                     cell = matrix[user_id][key]
                     cell["project_ids"].add(task.project_id)
                     cell["task_ids"].add(task.id)
-                    if task.status != "done":
-                        cell["effort"] += task.estimated_hours
-                    # date-only same-day concurrency marker when start_date is null
+                    cell["effort"] += task.estimated_hours
                     if task.start_date is None:
                         cell["flags"].add("deadline_coincidence")
                 day += timedelta(days=1)
 
-    # Overlaps per person within period (project + task concurrency)
+    # Overlaps per person within the selected period only
     conflicts = []
     for profile in people:
         uid = profile.user_id
         assigned = [t for t in person_tasks.get(uid, []) if t.status in ACTIVE_TASK]
-        # task concurrency: intersecting windows
         for i, a in enumerate(assigned):
             a_s, a_e = _task_window(a)
             for b in assigned[i + 1 :]:
                 b_s, b_e = _task_window(b)
                 if not _intervals_overlap(a_s, a_e, b_s, b_e):
                     continue
-                kind = "task_concurrency"
-                if a.start_date is None or b.start_date is None:
-                    kind = "deadline_coincidence"
-                # mark buckets
                 cursor = max(a_s, b_s, start)
                 last = min(a_e, b_e, end)
+                if cursor > last:
+                    continue
+                kind = "deadline_coincidence" if a.start_date is None or b.start_date is None else "task_concurrency"
                 day = cursor
                 while day <= last:
                     key = _bucket_key(granularity, day, columns)
@@ -199,7 +203,6 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
                         "right": {"id": str(b.id), "title": b.title, "project": b.project.name, "start": b_s.isoformat(), "end": b_e.isoformat()},
                     }
                 )
-        # project concurrency via distinct project windows for assigned tasks
         project_windows: dict = {}
         for task in assigned:
             pid = task.project_id
@@ -216,6 +219,8 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
                     continue
                 cursor = max(a_s, b_s, start)
                 last = min(a_e, b_e, end)
+                if cursor > last:
+                    continue
                 day = cursor
                 while day <= last:
                     key = _bucket_key(granularity, day, columns)
@@ -231,7 +236,6 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
                         "right": {"id": str(proj_b.id), "title": proj_b.name, "project": proj_b.name, "start": b_s.isoformat(), "end": b_e.isoformat()},
                     }
                 )
-
     rows = []
     conflict_people = 0
     overload_people = 0
@@ -343,13 +347,27 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
     }
 
 
-def build_workload_detail(membership, *, person_id: str, day: date):
+def build_workload_detail(membership, *, person_id: str, day: date, granularity: str = "day", brand: str | None = None):
     require_roles(membership, INTERNAL)
-    tasks = [t for t in _scoped_tasks(membership) if person_id in {str(uid) for uid in _assignees(t)} and t.status in ACTIVE_TASK]
+    granularity = granularity if granularity in {"day", "week", "month", "year"} else "day"
+    range_start = day
+    range_end = _bucket_end(granularity, day)
+    tasks = list(_scoped_tasks(membership))
+    if brand:
+        brand_l = brand.strip().lower()
+        tasks = [t for t in tasks if t.project.brand.name.lower() == brand_l]
+    tasks = [
+        t
+        for t in tasks
+        if t.status in ACTIVE_TASK
+        and not t.project.archived
+        and t.project.status not in CANCELLED
+        and person_id in {str(uid) for uid in _assignees(t)}
+    ]
     items = []
     for task in tasks:
         start_d, end_d = _task_window(task)
-        if not (start_d <= day <= end_d):
+        if not _intervals_overlap(start_d, end_d, range_start, range_end):
             continue
         items.append(
             {
@@ -366,10 +384,17 @@ def build_workload_detail(membership, *, person_id: str, day: date):
                 "url": f"/tasks?task={task.id}",
             }
         )
-    # overlaps among these
     overlaps = []
     for i, a in enumerate(items):
         for b in items[i + 1 :]:
             if _intervals_overlap(date.fromisoformat(a["start"]), date.fromisoformat(a["end"]), date.fromisoformat(b["start"]), date.fromisoformat(b["end"])):
                 overlaps.append({"left_id": a["id"], "right_id": b["id"], "kind": "deadline_coincidence" if a["date_only"] or b["date_only"] else "task_concurrency"})
-    return {"person_id": person_id, "day": day.isoformat(), "items": items, "overlaps": overlaps}
+    return {
+        "person_id": person_id,
+        "day": day.isoformat(),
+        "granularity": granularity,
+        "range_start": range_start.isoformat(),
+        "range_end": range_end.isoformat(),
+        "items": items,
+        "overlaps": overlaps,
+    }

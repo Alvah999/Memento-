@@ -32,7 +32,9 @@ export function ReportsPage() {
     (async () => {
       try {
         if (kind === "workload") {
-          const params = new URLSearchParams({ granularity: "month", anchor: new Date().toISOString().slice(0, 10) });
+          const now = new Date();
+          const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          const params = new URLSearchParams({ granularity: "month", anchor });
           if (!isAll) params.set("brand", brand);
           const data = await api<{
             rows: { person: { name: string }; totals: { projects: number; tasks: number; effort_hours: string; workload_percent: number | null } }[];
@@ -79,7 +81,8 @@ export function ReportsPage() {
   }, [rows, header, isAll, brand, kind, projectNames]);
 
   function exportVisible(format: "xlsx" | "csv") {
-    if (isAll) {
+    const useClientCsv = !isAll || kind === "workload";
+    if (!useClientCsv) {
       download(`/reports/${kind}/?format=${format === "xlsx" ? "xlsx" : "pdf"}`, `memento-${kind}.${format === "xlsx" ? "xlsx" : "pdf"}`).catch((error) => catchError(error, toast));
       return;
     }
@@ -87,7 +90,7 @@ export function ReportsPage() {
     const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `memento-${kind}-${brand}.csv`;
+    link.download = `memento-${kind}-${isAll ? "all" : brand}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   }
@@ -97,8 +100,8 @@ export function ReportsPage() {
       <div className="page-head">
         <div><p className="muted">Эрхийн хүрээний өгөгдөл{isAll ? "" : ` · ${brand}`}</p><h1>Тайлан</h1></div>
         <div className="toolbar">
-          <button className="btn ghost" onClick={() => exportVisible("xlsx")}>{isAll ? "Excel" : "CSV"}</button>
-          {isAll && <button className="btn ghost" onClick={() => download(`/reports/${kind}/?format=pdf`, `memento-${kind}.pdf`).catch((error) => catchError(error, toast))}>PDF</button>}
+          <button className="btn ghost" onClick={() => exportVisible("xlsx")}>{isAll && kind !== "workload" ? "Excel" : "CSV"}</button>
+          {isAll && kind !== "workload" && <button className="btn ghost" onClick={() => download(`/reports/${kind}/?format=pdf`, `memento-${kind}.pdf`).catch((error) => catchError(error, toast))}>PDF</button>}
         </div>
       </div>
       <div className="toolbar">

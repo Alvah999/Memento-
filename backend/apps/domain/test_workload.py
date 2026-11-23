@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.domain.models import Brand, EmployeeProfile, Membership, Organization, Project, ProjectMember, Task
-from apps.domain.workload import build_workload
+from apps.domain.workload import build_workload, build_workload_detail
 
 
 class WorkloadAggregationTests(TestCase):
@@ -57,3 +57,62 @@ class WorkloadAggregationTests(TestCase):
         row = next(item for item in payload["rows"] if item["person"]["id"] == str(self.worker.id))
         self.assertEqual(row["totals"]["projects"], 1)
         self.assertEqual(row["totals"]["tasks"], 10)
+
+    def test_done_tasks_are_excluded(self):
+        from apps.domain.access import membership_for
+
+        today = timezone.localdate()
+        Task.objects.create(
+            project=self.project,
+            title="Done task",
+            due_date=today + timedelta(days=2),
+            start_date=today,
+            estimated_hours=Decimal("40"),
+            primary_assignee=self.worker,
+            created_by=self.admin,
+            status="done",
+        )
+        membership = membership_for(self.admin)
+        payload = build_workload(membership, granularity="month", anchor=today)
+        row = next(item for item in payload["rows"] if item["person"]["id"] == str(self.worker.id))
+        self.assertEqual(row["totals"]["tasks"], 10)
+
+    def test_conflicts_outside_period_are_excluded(self):
+        from apps.domain.access import membership_for
+
+        today = timezone.localdate()
+        far = today + timedelta(days=400)
+        Task.objects.all().delete()
+        Task.objects.create(
+            project=self.project,
+            title="Far A",
+            due_date=far + timedelta(days=5),
+            start_date=far,
+            estimated_hours=Decimal("2"),
+            primary_assignee=self.worker,
+            created_by=self.admin,
+            status="in_progress",
+        )
+        Task.objects.create(
+            project=self.project,
+            title="Far B",
+            due_date=far + timedelta(days=5),
+            start_date=far,
+            estimated_hours=Decimal("2"),
+            primary_assignee=self.worker,
+            created_by=self.admin,
+            status="in_progress",
+        )
+        membership = membership_for(self.admin)
+        payload = build_workload(membership, granularity="month", anchor=today)
+        self.assertEqual(payload["summary"]["conflicts"], 0)
+
+    def test_detail_uses_bucket_range(self):
+        from apps.domain.access import membership_for
+
+        today = timezone.localdate()
+        membership = membership_for(self.admin)
+        month_key = date(today.year, today.month, 1)
+        detail = build_workload_detail(membership, person_id=str(self.worker.id), day=month_key, granularity="month")
+        self.assertEqual(detail["range_start"], month_key.isoformat())
+        self.assertGreaterEqual(len(detail["items"]), 10)

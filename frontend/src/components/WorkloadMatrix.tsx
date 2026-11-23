@@ -27,6 +27,9 @@ type WorkloadPayload = {
 };
 type Detail = {
   day: string;
+  granularity?: string;
+  range_start?: string;
+  range_end?: string;
   items: {
     id: string;
     title: string;
@@ -55,11 +58,18 @@ function heat(density: number, conflict: boolean) {
   return `rgba(113, 72, 216, ${alpha})`;
 }
 
+function localISODate(value = new Date()) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
   const { toast } = useApp();
   const { brand, isAll } = useBrand();
   const [granularity, setGranularity] = useState<(typeof GRANULARITIES)[number][0]>("month");
-  const [anchor, setAnchor] = useState(() => new Date().toISOString().slice(0, 10));
+  const [anchor, setAnchor] = useState(() => localISODate());
   const [data, setData] = useState<WorkloadPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<{ personId: string; day: string; name: string } | null>(null);
@@ -89,7 +99,13 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
       return;
     }
     let stop = false;
-    api<Detail>(`/workload/detail/?person=${selected.personId}&day=${selected.day}`)
+    const params = new URLSearchParams({
+      person: selected.personId,
+      day: selected.day,
+      granularity,
+    });
+    if (!isAll) params.set("brand", brand);
+    api<Detail>(`/workload/detail/?${params}`)
       .then((payload) => {
         if (!stop) setDetail(payload);
       })
@@ -97,7 +113,7 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
     return () => {
       stop = true;
     };
-  }, [selected, toast]);
+  }, [selected, granularity, brand, isAll, toast]);
 
   const columnLabels = useMemo(() => {
     if (!data) return [];
@@ -208,14 +224,18 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
           <div className="page-head" style={{ alignItems: "center" }}>
             <div>
               <p className="muted">{selected.name}</p>
-              <h2>{selected.day}</h2>
+              <h2>
+                {detail?.range_start && detail?.range_end && detail.range_start !== detail.range_end
+                  ? `${detail.range_start} → ${detail.range_end}`
+                  : selected.day}
+              </h2>
             </div>
             <button type="button" className="btn ghost" onClick={() => setSelected(null)}>
               Close
             </button>
           </div>
           {!detail && <div className="empty">Loading details…</div>}
-          {detail && detail.items.length === 0 && <div className="empty">No scheduled assignments on this day.</div>}
+          {detail && detail.items.length === 0 && <div className="empty">No scheduled assignments in this period.</div>}
           {detail && detail.items.length > 0 && (
             <div className="table-wrap">
               <table>
@@ -248,7 +268,7 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
               </table>
               {detail.overlaps.length > 0 && (
                 <p className="muted" style={{ marginTop: 10 }}>
-                  {detail.overlaps.length} overlap pair(s) detected for this day.
+                  {detail.overlaps.length} overlap pair(s) detected for this period.
                 </p>
               )}
             </div>
@@ -264,7 +284,7 @@ export function WorkloadKpiCard() {
   const { brand, isAll } = useBrand();
   const [summary, setSummary] = useState<{ conflict_people: number; overload_people: number; conflicts: number } | null>(null);
   useEffect(() => {
-    const params = new URLSearchParams({ granularity: "month", anchor: new Date().toISOString().slice(0, 10) });
+    const params = new URLSearchParams({ granularity: "month", anchor: localISODate() });
     if (!isAll) params.set("brand", brand);
     api<WorkloadPayload>(`/workload/?${params}`)
       .then((payload) => setSummary(payload.summary))

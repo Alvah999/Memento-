@@ -25,7 +25,7 @@ type Task = {
 
 export function TasksPage() {
   const { me, toast } = useApp();
-  const { matches } = useBrand();
+  const { matches, brand, isAll } = useBrand();
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Task[]>([]);
   const [view, setView] = useState<"table" | "kanban" | "gantt">("kanban");
@@ -44,10 +44,14 @@ export function TasksPage() {
 
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   useEffect(() => {
-    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>("/workload/?granularity=month")
+    const now = new Date();
+    const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const query = new URLSearchParams({ granularity: "month", anchor });
+    if (!isAll) query.set("brand", brand);
+    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>(`/workload/?${query}`)
       .then((data) => setConflicts(data.conflicts.filter((row) => row.kind !== "project_concurrency").slice(0, 6)))
       .catch(() => undefined);
-  }, []);
+  }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
   const span = useMemo(() => {
     const dates = visible.flatMap((row) => [row.start_date || row.due_date, row.due_date]).map((value) => new Date(value).getTime());

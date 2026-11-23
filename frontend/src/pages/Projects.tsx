@@ -25,7 +25,7 @@ type Project = {
 
 export function ProjectsPage() {
   const { me, toast } = useApp();
-  const { matches } = useBrand();
+  const { matches, brand, isAll } = useBrand();
   const [rows, setRows] = useState<Project[]>([]);
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
@@ -36,10 +36,14 @@ export function ProjectsPage() {
   }
   useEffect(() => { load(); }, []);
   useEffect(() => {
-    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>("/workload/?granularity=month")
+    const now = new Date();
+    const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const params = new URLSearchParams({ granularity: "month", anchor });
+    if (!isAll) params.set("brand", brand);
+    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>(`/workload/?${params}`)
       .then((data) => setConflicts(data.conflicts.filter((row) => row.kind === "project_concurrency").slice(0, 5)))
       .catch(() => undefined);
-  }, []);
+  }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.brand.name)), [rows, matches]);
 
   async function create(event: FormEvent<HTMLFormElement>) {

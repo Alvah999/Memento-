@@ -1593,6 +1593,10 @@ class WorkloadDetailView(APIView):
         require_roles(membership, INTERNAL)
         person_id = (request.GET.get("person") or "").strip()
         day = parse_date(request.GET.get("day") or "")
+        granularity = (request.GET.get("granularity") or "day").strip()
+        brand = (request.GET.get("brand") or "").strip() or None
+        if brand and brand.lower() in {"all brands", "all"}:
+            brand = None
         if not person_id or day is None:
             raise ApiError(400, "validation", "person болон day заавал.")
-        return Response(build_workload_detail(membership, person_id=person_id, day=day))
+        return Response(build_workload_detail(membership, person_id=person_id, day=day, granularity=granularity, brand=brand))
