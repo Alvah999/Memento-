@@ -1017,7 +1017,16 @@ class CalendarView(APIView):
             items.append({"kind": "task", "id": str(task.id), "title": task.title, "start": (task.start_date or task.due_date).isoformat(), "end": task.due_date.isoformat(), "status": task.status})
         events = CalendarEvent.objects.filter(organization=membership.organization).filter(Q(project__isnull=True) | Q(project__in=projects))
         for event in events:
-            items.append({"kind": "event", "id": str(event.id), "title": event.title, "start": timezone.localtime(event.starts_at).isoformat(), "end": timezone.localtime(event.ends_at).isoformat()})
+            items.append(
+                {
+                    "kind": "event",
+                    "id": str(event.id),
+                    "title": event.title,
+                    "start": timezone.localtime(event.starts_at).isoformat(),
+                    "end": timezone.localtime(event.ends_at).isoformat(),
+                    "project_id": str(event.project_id) if event.project_id else None,
+                }
+            )
         holidays = [{"date": row.date.isoformat(), "name": row.name} for row in Holiday.objects.filter(organization=membership.organization)]
         return Response({"items": items, "holidays": holidays})
 

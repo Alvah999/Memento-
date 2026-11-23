@@ -1,24 +1,44 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 import { Field, Modal } from "../ui";
 
-type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string };
+type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string; project_id?: string | null };
+type Project = { id: string; name: string; brand: { name: string } };
 
 export function CalendarPage() {
   const { toast } = useApp();
+  const { matches, isAll } = useBrand();
   const [items, setItems] = useState<Item[]>([]);
   const [holidays, setHolidays] = useState<{ date: string; name: string }[]>([]);
   const [cursor, setCursor] = useState(() => new Date());
   const [open, setOpen] = useState(false);
-  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
+  const [tasks, setTasks] = useState<{ id: string; project: { brand: string } }[]>([]);
 
   useEffect(() => {
     api<{ items: Item[]; holidays: { date: string; name: string }[] }>("/calendar/").then((data) => {
       setItems(data.items);
       setHolidays(data.holidays);
     });
+    api<{ results: Project[] }>("/projects/").then((data) => setProjects(data.results));
+    api<{ results: { id: string; project: { brand: string } }[] }>("/tasks/").then((data) => setTasks(data.results));
   }, []);
+
+  const scopedItems = useMemo(() => {
+    if (isAll) return items;
+    const brandProjects = projects.filter((row) => matches(row.brand.name));
+    const projectIds = new Set(brandProjects.map((row) => row.id));
+    const taskIds = new Set(tasks.filter((row) => matches(row.project.brand)).map((row) => row.id));
+    return items.filter((item) => {
+      if (item.kind === "project") return projectIds.has(item.id);
+      if (item.kind === "task") return taskIds.has(item.id);
+      if (item.kind === "event") return !item.project_id || projectIds.has(item.project_id);
+      return false;
+    });
+  }, [items, projects, tasks, matches, isAll]);
 
   const cells = useMemo(() => {
     const year = cursor.getFullYear();
@@ -31,9 +51,9 @@ export function CalendarPage() {
       const date = new Date(start);
       date.setDate(start.getDate() + index);
       const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      return { date, key, inMonth: date.getMonth() === month, items: items.filter((item) => item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key).slice(0, 3) };
+      return { date, key, inMonth: date.getMonth() === month, items: scopedItems.filter((item) => item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key).slice(0, 3) };
     });
-  }, [cursor, items]);
+  }, [cursor, scopedItems]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,7 +85,10 @@ export function CalendarPage() {
         <div className="toolbar">
           <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>Өмнөх</button>
           <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>Дараах</button>
-          <button className="btn copper" onClick={async () => { setProjects((await api<{ results: { id: string; name: string }[] }>("/projects/")).results); setOpen(true); }}>Уулзалт</button>
+          <button className="btn copper" onClick={() => {
+            setPickerProjects(projects.filter((row) => matches(row.brand.name)));
+            setOpen(true);
+          }}>Уулзалт</button>
         </div>
       </div>
       <div className="cal">
@@ -82,7 +105,7 @@ export function CalendarPage() {
         <Modal title="Уулзалт" onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
             <Field label="Нэр"><input name="title" required /></Field>
-            <Field label="Төсөл"><select name="project_id"><option value="">Байхгүй</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
+            <Field label="Төсөл"><select name="project_id"><option value="">Байхгүй</option>{pickerProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
             <Field label="Өдөр"><input name="day" type="date" required /></Field>
             <Field label="Эхлэх"><input name="start" type="time" required defaultValue="10:00" /></Field>
             <Field label="Дуусах"><input name="end" type="time" required defaultValue="11:00" /></Field>

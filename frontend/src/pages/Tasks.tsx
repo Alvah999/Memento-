@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, priorityLabel, taskStatus } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
@@ -24,12 +25,13 @@ type Task = {
 
 export function TasksPage() {
   const { me, toast } = useApp();
+  const { matches } = useBrand();
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Task[]>([]);
   const [view, setView] = useState<"table" | "kanban" | "gantt">("kanban");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
-  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [projects, setProjects] = useState<{ id: string; name: string; brand?: { name: string } }[]>([]);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const selected = params.get("task");
 
@@ -40,11 +42,12 @@ export function TasksPage() {
   }
   useEffect(() => { load(); }, [search]);
 
+  const visible = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
   const span = useMemo(() => {
-    const dates = rows.flatMap((row) => [row.start_date || row.due_date, row.due_date]).map((value) => new Date(value).getTime());
+    const dates = visible.flatMap((row) => [row.start_date || row.due_date, row.due_date]).map((value) => new Date(value).getTime());
     if (!dates.length) return { min: Date.now(), max: Date.now() + 1 };
     return { min: Math.min(...dates), max: Math.max(...dates) };
-  }, [rows]);
+  }, [visible]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,11 +71,13 @@ export function TasksPage() {
             </button>
           ))}
           {me?.permissions.manage && <button className="btn copper" onClick={async () => {
-            const listed = (await api<{ results: { id: string; name: string }[] }>("/projects/")).results;
+            const listed = (await api<{ results: { id: string; name: string; brand: { name: string } }[] }>("/projects/")).results.filter((row) => matches(row.brand.name));
             setProjects(listed);
             if (listed[0]) {
               const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${listed[0].id}/`);
               setPeople(detail.members || []);
+            } else {
+              setPeople([]);
             }
             setOpen(true);
           }}>Ажил үүсгэх</button>}
@@ -84,7 +89,7 @@ export function TasksPage() {
           <table>
             <thead><tr><th>Ажил</th><th>Төсөл</th><th>Төлөв</th><th>Эрэмбэ</th><th>Хариуцагч</th><th>Дуусах</th></tr></thead>
             <tbody>
-              {rows.map((row) => (
+              {visible.map((row) => (
                 <tr key={row.id} className="click" onClick={() => setParams({ task: row.id })}>
                   <td>{row.title}{row.overdue ? " · хугацаа хэтэрсэн" : ""}</td>
                   <td>{row.project.name}</td>
@@ -94,6 +99,7 @@ export function TasksPage() {
                   <td>{row.due_date}</td>
                 </tr>
               ))}
+              {visible.length === 0 && <tr><td colSpan={6} className="empty">Энэ брэндийн ажил алга.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -103,7 +109,7 @@ export function TasksPage() {
           {Object.keys(taskStatus).map((status) => (
             <section key={status} className="col">
               <strong>{taskStatus[status]}</strong>
-              {rows.filter((row) => row.status === status).map((row) => (
+              {visible.filter((row) => row.status === status).map((row) => (
                 <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}>
                   <b>{row.title}</b>
                   <span className="muted">{row.project.brand} · {row.assignee.name}</span>
@@ -116,7 +122,7 @@ export function TasksPage() {
       )}
       {view === "gantt" && (
         <div className="card gantt">
-          {rows.map((row) => {
+          {visible.map((row) => {
             const start = new Date(row.start_date || row.due_date).getTime();
             const end = new Date(row.due_date).getTime();
             const width = Math.max(4, ((end - start) / (span.max - span.min || 1)) * 100);

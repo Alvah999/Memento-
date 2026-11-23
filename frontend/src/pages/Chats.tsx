@@ -1,5 +1,6 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 
 type Chat = { id: string; project: { name: string; brand: string }; read_only: boolean; last_message: string; unread: number };
@@ -7,21 +8,36 @@ type Message = { id: string; body: string; sender: { name: string }; created_at:
 
 export function ChatsPage() {
   const { toast } = useApp();
+  const { matches } = useBrand();
   const [chats, setChats] = useState<Chat[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [body, setBody] = useState("");
+  const visible = useMemo(() => chats.filter((row) => matches(row.project.brand)), [chats, matches]);
 
   async function loadChats() {
     const data = await api<{ results: Chat[] }>("/chats/");
     setChats(data.results);
-    setCurrent((value) => value || data.results[0]?.id || null);
   }
   useEffect(() => { loadChats().catch((error) => catchError(error, toast)); }, []);
+  useEffect(() => {
+    if (visible.some((row) => row.id === current)) return;
+    const next = visible[0]?.id || null;
+    setCurrent(next);
+    if (!next) {
+      setMessages([]);
+      setReadOnly(true);
+      setBody("");
+    }
+  }, [visible, current]);
 
   useEffect(() => {
-    if (!current) return;
+    if (!current) {
+      setMessages([]);
+      setReadOnly(true);
+      return;
+    }
     let stop = false;
     async function pull() {
       const data = await api<{ messages: Message[]; read_only: boolean }>(`/chats/${current}/messages/`);
@@ -52,12 +68,13 @@ export function ChatsPage() {
       <div className="page-head"><div><p className="muted">Төсөл бүр нэг чат</p><h1>Чат</h1></div></div>
       <div className="split">
         <div className="card chat-list">
-          {chats.map((chat) => (
+          {visible.map((chat) => (
             <button key={chat.id} className={`btn ${current === chat.id ? "" : "ghost"}`} onClick={() => setCurrent(chat.id)}>
               {chat.project.name}
               <small style={{ display: "block" }}>{chat.unread ? `${chat.unread} шинэ` : chat.last_message}</small>
             </button>
           ))}
+          {visible.length === 0 && <p className="empty">Энэ брэндийн чат алга.</p>}
         </div>
         <div className="card">
           <div className="thread">

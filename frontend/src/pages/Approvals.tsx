@@ -1,17 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
-type Row = { id: string; comment: string; requested_by: { name: string }; task: { id: string; title: string; status: string; project: { name: string } } };
+type Row = { id: string; comment: string; requested_by: { name: string }; task: { id: string; title: string; status: string; project: { name: string; brand: string } } };
 
 export function ApprovalsPage() {
   const { toast } = useApp();
+  const { matches } = useBrand();
   const [rows, setRows] = useState<Row[]>([]);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   async function load() { setRows((await api<{ results: Row[] }>("/approvals/")).results); }
   useEffect(() => { load().catch((error) => catchError(error, toast)); }, []);
+  const visible = useMemo(() => rows.filter((row) => matches(row.task.project.brand)), [rows, matches]);
 
   async function approve(id: string) {
     try {
@@ -24,9 +27,9 @@ export function ApprovalsPage() {
   return (
     <div className="page">
       <div className="page-head"><div><p className="muted">Нэг батлагч хангалттай</p><h1>Баталгаажуулалт</h1></div></div>
-      {rows.length === 0 && <div className="card empty">Хүлээгдэж буй хяналт алга.</div>}
+      {visible.length === 0 && <div className="card empty">Хүлээгдэж буй хяналт алга.</div>}
       <div className="cards">
-        {rows.map((row) => (
+        {visible.map((row) => (
           <article key={row.id} className="card">
             <Status value={row.task.status} />
             <h2>{row.task.title}</h2>

@@ -1,6 +1,7 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, brandStatus, mnt } from "../api";
+import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
@@ -21,6 +22,7 @@ type Brand = {
 
 export function BrandsPage() {
   const { me, toast } = useApp();
+  const { matches } = useBrand();
   const [rows, setRows] = useState<Brand[]>([]);
   const [open, setOpen] = useState(false);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
@@ -29,6 +31,7 @@ export function BrandsPage() {
     setRows(data.results);
   }
   useEffect(() => { load(); }, []);
+  const visible = useMemo(() => rows.filter((row) => matches(row.name)), [rows, matches]);
   useEffect(() => {
     if (open) api<{ people: { id: string; name: string }[] }>("/directory/").then((data) => setPeople(data.people));
   }, [open]);
@@ -51,7 +54,7 @@ export function BrandsPage() {
         {me?.role === "super_admin" || me?.role === "ceo" ? <button className="btn copper" onClick={() => setOpen(true)}>Брэнд үүсгэх</button> : null}
       </div>
       <div className="cards">
-        {rows.map((row) => (
+        {visible.map((row) => (
           <Link key={row.id} to={`/brands/${row.id}`} className="card brand-card">
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <div className="swatch" style={{ background: row.color }} />
@@ -63,6 +66,7 @@ export function BrandsPage() {
             </div>
           </Link>
         ))}
+        {visible.length === 0 && <div className="card empty">Энэ брэндийн жагсаалт хоосон.</div>}
       </div>
       {open && (
         <Modal title="Шинэ брэнд" onClose={() => setOpen(false)}>
