@@ -25,7 +25,7 @@ type Task = {
 
 export function TasksPage() {
   const { me, toast } = useApp();
-  const { matches } = useBrand();
+  const { matches, brand, isAll } = useBrand();
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Task[]>([]);
   const [view, setView] = useState<"table" | "kanban" | "gantt">("kanban");
@@ -42,6 +42,16 @@ export function TasksPage() {
   }
   useEffect(() => { load(); }, [search]);
 
+  const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
+  useEffect(() => {
+    const now = new Date();
+    const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const query = new URLSearchParams({ granularity: "month", anchor });
+    if (!isAll) query.set("brand", brand);
+    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>(`/workload/?${query}`)
+      .then((data) => setConflicts(data.conflicts.filter((row) => row.kind !== "project_concurrency").slice(0, 6)))
+      .catch(() => undefined);
+  }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
   const span = useMemo(() => {
     const dates = visible.flatMap((row) => [row.start_date || row.due_date, row.due_date]).map((value) => new Date(value).getTime());
@@ -83,6 +93,14 @@ export function TasksPage() {
           }}>Ажил үүсгэх</button>}
         </div>
       </div>
+      {conflicts.length > 0 && (
+        <div className="conflict-banner">
+          <h3>TSK — Task time clashes</h3>
+          {conflicts.map((row, index) => (
+            <p key={index} className="muted">{row.left.title} ↔ {row.right.title} · {row.kind.replace(/_/g, " ")}</p>
+          ))}
+        </div>
+      )}
       <input placeholder="Хайх" value={search} onChange={(event) => setSearch(event.target.value)} />
       {view === "table" && (
         <div className="card table-wrap">

@@ -25,15 +25,25 @@ type Project = {
 
 export function ProjectsPage() {
   const { me, toast } = useApp();
-  const { matches } = useBrand();
+  const { matches, brand, isAll } = useBrand();
   const [rows, setRows] = useState<Project[]>([]);
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   async function load() {
     setRows((await api<{ results: Project[] }>("/projects/")).results);
   }
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const now = new Date();
+    const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const params = new URLSearchParams({ granularity: "month", anchor });
+    if (!isAll) params.set("brand", brand);
+    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>(`/workload/?${params}`)
+      .then((data) => setConflicts(data.conflicts.filter((row) => row.kind === "project_concurrency").slice(0, 5)))
+      .catch(() => undefined);
+  }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.brand.name)), [rows, matches]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -61,6 +71,14 @@ export function ProjectsPage() {
           setOpen(true);
         }}>Төсөл үүсгэх</button>}
       </div>
+      {conflicts.length > 0 && (
+        <div className="conflict-banner">
+          <h3>PRJ — Project schedule conflicts</h3>
+          {conflicts.map((row, index) => (
+            <p key={index} className="muted">{row.left.title} ↔ {row.right.title}</p>
+          ))}
+        </div>
+      )}
       <div className="card table-wrap">
         <table>
           <thead><tr><th>Төсөл</th><th>Брэнд</th><th>Төлөв</th><th>Хугацаа</th><th>Явц</th><th>Менежер</th></tr></thead>

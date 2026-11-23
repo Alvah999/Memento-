@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
+import { WorkloadMatrix } from "../components/WorkloadMatrix";
 import { Field, Modal } from "../ui";
 
 type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string; project_id?: string | null };
@@ -17,6 +18,7 @@ export function CalendarPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<{ id: string; project: { brand: string } }[]>([]);
+  const [view, setView] = useState<"calendar" | "workload">("calendar");
 
   useEffect(() => {
     api<{ items: Item[]; holidays: { date: string; name: string }[] }>("/calendar/").then((data) => {
@@ -83,14 +85,27 @@ export function CalendarPage() {
           <h1>{cursor.toLocaleDateString("mn-MN", { month: "long", year: "numeric" })}</h1>
         </div>
         <div className="toolbar">
-          <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>Өмнөх</button>
-          <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>Дараах</button>
-          <button className="btn copper" onClick={() => {
-            setPickerProjects(projects.filter((row) => matches(row.brand.name)));
-            setOpen(true);
-          }}>Уулзалт</button>
+          <button className={`btn ${view === "calendar" ? "" : "ghost"}`} onClick={() => setView("calendar")}>Calendar</button>
+          <button className={`btn ${view === "workload" ? "" : "ghost"}`} onClick={() => setView("workload")}>Workload</button>
+          {view === "calendar" && (
+            <>
+              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>Өмнөх</button>
+              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>Дараах</button>
+              <button className="btn copper" onClick={() => {
+                setPickerProjects(projects.filter((row) => matches(row.brand.name)));
+                setOpen(true);
+              }}>Уулзалт</button>
+            </>
+          )}
         </div>
       </div>
+      {view === "workload" ? (
+        <section className="card">
+          <h2>CAL — Workload Matrix</h2>
+          <p className="muted">Distinct project/task counts per person and period. Pink marks conflict risk only.</p>
+          <WorkloadMatrix />
+        </section>
+      ) : (
       <div className="cal">
         {["Да", "Мя", "Лх", "Пү", "Ба", "Бя", "Ня"].map((day) => <strong key={day}>{day}</strong>)}
         {cells.map((cell) => (
@@ -101,6 +116,7 @@ export function CalendarPage() {
           </div>
         ))}
       </div>
+      )}
       {open && (
         <Modal title="Уулзалт" onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>

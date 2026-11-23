@@ -10,6 +10,7 @@ const kinds = [
   ["brands", "Брэнд"],
   ["finance", "Санхүү"],
   ["combined", "Нэгдсэн"],
+  ["workload", "Workload"],
 ];
 
 export function ReportsPage() {
@@ -30,6 +31,28 @@ export function ReportsPage() {
     let cancelled = false;
     (async () => {
       try {
+        if (kind === "workload") {
+          const now = new Date();
+          const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          const params = new URLSearchParams({ granularity: "month", anchor });
+          if (!isAll) params.set("brand", brand);
+          const data = await api<{
+            rows: { person: { name: string }; totals: { projects: number; tasks: number; effort_hours: string; workload_percent: number | null } }[];
+            summary: { conflict_people: number; overload_people: number; conflicts: number };
+          }>(`/workload/?${params}`);
+          if (cancelled) return;
+          setHeader(["Person", "Projects", "Tasks", "Effort hours", "Workload %"]);
+          setRows(
+            data.rows.map((row) => [
+              row.person.name,
+              String(row.totals.projects),
+              String(row.totals.tasks),
+              row.totals.effort_hours,
+              row.totals.workload_percent === null ? "Unknown" : String(row.totals.workload_percent),
+            ]),
+          );
+          return;
+        }
         const data = await api<{ header: string[]; rows: string[][] }>(`/reports/${kind}/`);
         if (cancelled) return;
         setHeader(data.header);
@@ -37,10 +60,10 @@ export function ReportsPage() {
       } catch (error) { if (!cancelled) catchError(error, toast); }
     })();
     return () => { cancelled = true; };
-  }, [kind, matches, toast]);
+  }, [kind, matches, toast, isAll, brand]);
 
   const visible = useMemo(() => {
-    if (isAll) return rows;
+    if (isAll || kind === "workload") return rows;
     const brandIndex = header.findIndex((cell) => cell === "Брэнд");
     if (brandIndex >= 0) {
       return rows.filter((row) => String(row[brandIndex] || "").trim().toLowerCase() === brand.toLowerCase());
@@ -58,7 +81,8 @@ export function ReportsPage() {
   }, [rows, header, isAll, brand, kind, projectNames]);
 
   function exportVisible(format: "xlsx" | "csv") {
-    if (isAll) {
+    const useClientCsv = !isAll || kind === "workload";
+    if (!useClientCsv) {
       download(`/reports/${kind}/?format=${format === "xlsx" ? "xlsx" : "pdf"}`, `memento-${kind}.${format === "xlsx" ? "xlsx" : "pdf"}`).catch((error) => catchError(error, toast));
       return;
     }
@@ -66,7 +90,7 @@ export function ReportsPage() {
     const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `memento-${kind}-${brand}.csv`;
+    link.download = `memento-${kind}-${isAll ? "all" : brand}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   }
@@ -76,8 +100,8 @@ export function ReportsPage() {
       <div className="page-head">
         <div><p className="muted">Эрхийн хүрээний өгөгдөл{isAll ? "" : ` · ${brand}`}</p><h1>Тайлан</h1></div>
         <div className="toolbar">
-          <button className="btn ghost" onClick={() => exportVisible("xlsx")}>{isAll ? "Excel" : "CSV"}</button>
-          {isAll && <button className="btn ghost" onClick={() => download(`/reports/${kind}/?format=pdf`, `memento-${kind}.pdf`).catch((error) => catchError(error, toast))}>PDF</button>}
+          <button className="btn ghost" onClick={() => exportVisible("xlsx")}>{isAll && kind !== "workload" ? "Excel" : "CSV"}</button>
+          {isAll && kind !== "workload" && <button className="btn ghost" onClick={() => download(`/reports/${kind}/?format=pdf`, `memento-${kind}.pdf`).catch((error) => catchError(error, toast))}>PDF</button>}
         </div>
       </div>
       <div className="toolbar">
