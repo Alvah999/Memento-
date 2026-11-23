@@ -1,0 +1,95 @@
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { api } from "../api";
+import { catchError, useApp } from "../App";
+import { Field, Modal } from "../ui";
+
+type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string };
+
+export function CalendarPage() {
+  const { toast } = useApp();
+  const [items, setItems] = useState<Item[]>([]);
+  const [holidays, setHolidays] = useState<{ date: string; name: string }[]>([]);
+  const [cursor, setCursor] = useState(() => new Date());
+  const [open, setOpen] = useState(false);
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    api<{ items: Item[]; holidays: { date: string; name: string }[] }>("/calendar/").then((data) => {
+      setItems(data.items);
+      setHolidays(data.holidays);
+    });
+  }, []);
+
+  const cells = useMemo(() => {
+    const year = cursor.getFullYear();
+    const month = cursor.getMonth();
+    const first = new Date(year, month, 1);
+    const start = new Date(first);
+    const mondayIndex = (first.getDay() + 6) % 7;
+    start.setDate(1 - mondayIndex);
+    return Array.from({ length: 42 }, (_, index) => {
+      const date = new Date(start);
+      date.setDate(start.getDate() + index);
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      return { date, key, inMonth: date.getMonth() === month, items: items.filter((item) => item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key).slice(0, 3) };
+    });
+  }, [cursor, items]);
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      await api("/calendar/events/", {
+        method: "POST",
+        body: {
+          title: form.get("title"),
+          project_id: form.get("project_id") || null,
+          starts_at: `${form.get("day")}T${form.get("start")}:00`,
+          ends_at: `${form.get("day")}T${form.get("end")}:00`,
+        },
+      });
+      setOpen(false);
+      toast("Уулзалт нэмэгдлээ.");
+      const data = await api<{ items: Item[] }>("/calendar/");
+      setItems(data.items);
+    } catch (error) { catchError(error, toast); }
+  }
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <p className="muted">Asia/Ulaanbaatar · төсөл ба ажлын хугацаа эх өгөгдлөөс</p>
+          <h1>{cursor.toLocaleDateString("mn-MN", { month: "long", year: "numeric" })}</h1>
+        </div>
+        <div className="toolbar">
+          <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>Өмнөх</button>
+          <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>Дараах</button>
+          <button className="btn copper" onClick={async () => { setProjects((await api<{ results: { id: string; name: string }[] }>("/projects/")).results); setOpen(true); }}>Уулзалт</button>
+        </div>
+      </div>
+      <div className="cal">
+        {["Да", "Мя", "Лх", "Пү", "Ба", "Бя", "Ня"].map((day) => <strong key={day}>{day}</strong>)}
+        {cells.map((cell) => (
+          <div key={cell.key} className="day" style={{ opacity: cell.inMonth ? 1 : 0.45 }}>
+            <b>{cell.date.getDate()}</b>
+            {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
+            <ul>{cell.items.map((item) => <li key={item.kind + item.id}>{item.title}</li>)}</ul>
+          </div>
+        ))}
+      </div>
+      {open && (
+        <Modal title="Уулзалт" onClose={() => setOpen(false)}>
+          <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
+            <Field label="Нэр"><input name="title" required /></Field>
+            <Field label="Төсөл"><select name="project_id"><option value="">Байхгүй</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
+            <Field label="Өдөр"><input name="day" type="date" required /></Field>
+            <Field label="Эхлэх"><input name="start" type="time" required defaultValue="10:00" /></Field>
+            <Field label="Дуусах"><input name="end" type="time" required defaultValue="11:00" /></Field>
+            <button className="btn" type="submit">Хадгалах</button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

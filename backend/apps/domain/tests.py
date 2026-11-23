@@ -1,0 +1,313 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.accounts.models import User
+from apps.domain.models import (
+    Approval,
+    Attachment,
+    AuditLog,
+    Brand,
+    ChecklistItem,
+    ClientBrand,
+    Conversation,
+    EmployeeProfile,
+    LedgerEntry,
+    Membership,
+    Organization,
+    Project,
+    ProjectFinance,
+    ProjectMember,
+    Task,
+)
+
+
+class RuleTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="MEMENTO VIVERE", slug="memento")
+        self.admin = self.make_user("admin@memento.mn", "super_admin")
+        self.manager = self.make_user("manager@memento.mn", "manager")
+        self.employee = self.make_user("nomin@memento.mn", "employee")
+        self.client = self.make_user("client@memento.mn", "client")
+        self.brand = Brand.objects.create(
+            organization=self.org, name="Салхи", client_name="Салхи ХХК", contact_email="c@m.mn",
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        today = timezone.localdate()
+        self.project = Project.objects.create(
+            organization=self.org, brand=self.brand, name="Хавар", status="in_progress",
+            start_date=today - timedelta(days=10), due_date=today + timedelta(days=10),
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        Conversation.objects.create(project=self.project)
+        ProjectMember.objects.create(project=self.project, user=self.manager, project_role="manager")
+        ProjectMember.objects.create(project=self.project, user=self.employee, project_role="member")
+        ProjectFinance.objects.create(project=self.project, contract_amount=Decimal("1000000"))
+        LedgerEntry.objects.create(project=self.project, kind="payment", amount=Decimal("600000"), happened_on=today, created_by=self.manager)
+        LedgerEntry.objects.create(project=self.project, kind="expense", amount=Decimal("300000"), happened_on=today, category="Продакшн", created_by=self.manager)
+        self.task = Task.objects.create(
+            project=self.project, title="Visual", status="in_progress", due_date=today + timedelta(days=2),
+            estimated_hours=Decimal("4"), primary_assignee=self.employee, created_by=self.manager,
+        )
+        ChecklistItem.objects.create(task=self.task, title="Батлах", is_done=False, required=True)
+        ClientBrand.objects.create(brand=self.brand, user=self.client)
+        self.shared = Attachment.objects.create(
+            organization=self.org, brand=self.brand, project=self.project, name="Lookbook", kind="link",
+            external_url="https://example.com/look", uploaded_by=self.manager,
+        )
+        self.shared.shared_with.add(self.client)
+        self.private = Attachment.objects.create(
+            organization=self.org, brand=self.brand, project=self.project, name="Бриф", kind="link",
+            external_url="https://example.com/secret", uploaded_by=self.manager,
+        )
+
+    def make_user(self, email, role):
+        row = User.objects.create_user(username=email, email=email, password="MementoDemo12", first_name="Нэр", last_name="Овог")
+        Membership.objects.create(user=row, organization=self.org, role=role, status="active")
+        if role != "client":
+            EmployeeProfile.objects.create(user=row, organization=self.org, position=role, weekly_hours=40)
+        return row
+
+    def as_user(self, user):
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def test_finance_formula(self):
+        response = self.as_user(self.manager).get("/api/v1/finance/summary/")
+        self.assertEqual(response.status_code, 200)
+        row = response.json()["projects"][0]
+        self.assertEqual(row["receivable"], "400000")
+        self.assertEqual(row["profit"], "700000")
+        self.assertEqual(row["payment_status"], "partial")
+
+    def test_overpay_blocked(self):
+        response = self.as_user(self.manager).post(
+            f"/api/v1/finance/projects/{self.project.id}/payments/",
+            {"amount": "500000", "date": timezone.localdate().isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_employee_cannot_read_finance(self):
+        response = self.as_user(self.employee).get("/api/v1/finance/summary/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_client_isolation_and_feedback(self):
+        client = self.as_user(self.client)
+        self.assertEqual(client.get("/api/v1/tasks/").status_code, 403)
+        self.assertEqual(client.get(f"/api/v1/client-portal/materials/{self.private.id}/").status_code, 404)
+        before = self.task.status
+        response = client.post(
+            f"/api/v1/client-portal/materials/{self.shared.id}/feedback/",
+            {"body": "Өнгийг дулаацуулна уу", "type": "revision"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, before)
+
+    def test_review_requires_checklist_then_approval(self):
+        employee = self.as_user(self.employee)
+        blocked = employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        self.assertEqual(blocked.status_code, 422)
+        item = self.task.checklist.get()
+        done = employee.patch(f"/api/v1/tasks/{self.task.id}/checklists/{item.id}/", {"is_done": True}, format="json")
+        self.assertEqual(done.status_code, 200)
+        submitted = employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        self.assertEqual(submitted.status_code, 200)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "in_review")
+        approval = Approval.objects.get(task=self.task, status="pending")
+        missing = self.as_user(self.manager).post(f"/api/v1/approvals/{approval.id}/request-revision/", {}, format="json")
+        self.assertEqual(missing.status_code, 400)
+        revised = self.as_user(self.manager).post(
+            f"/api/v1/approvals/{approval.id}/request-revision/",
+            {"reason": "Гарчиг томорно"},
+            format="json",
+        )
+        self.assertEqual(revised.status_code, 200)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "revision")
+
+    def test_archive_blocked_while_receivable(self):
+        self.project.status = "done"
+        self.project.save()
+        Task.objects.filter(project=self.project).update(status="done")
+        response = self.as_user(self.admin).post(f"/api/v1/projects/{self.project.id}/archive/", {}, format="json")
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Авлага", response.json()["error"]["message"])
+
+    def test_second_submit_does_not_duplicate_approval(self):
+        self.task.checklist.update(is_done=True)
+        employee = self.as_user(self.employee)
+        first = employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        second = employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 422)
+        self.assertEqual(Approval.objects.filter(task=self.task, status="pending").count(), 1)
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Approval.objects.create(task=self.task, requested_by=self.employee, status="pending")
+
+    def test_stale_revision_does_not_reopen_done_task(self):
+        self.task.checklist.update(is_done=True)
+        employee = self.as_user(self.employee)
+        employee.post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        approval = Approval.objects.get(task=self.task, status="pending")
+        extra = Approval.objects.create(task=self.task, requested_by=self.employee, status="approved")
+        approved = self.as_user(self.manager).post(f"/api/v1/approvals/{approval.id}/approve/", {}, format="json")
+        self.assertEqual(approved.status_code, 200)
+        extra.status = "pending"
+        extra.save(update_fields=["status"])
+        revised = self.as_user(self.manager).post(
+            f"/api/v1/approvals/{extra.id}/request-revision/",
+            {"reason": "Дахин"},
+            format="json",
+        )
+        self.assertEqual(revised.status_code, 409)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "done")
+
+    def test_upload_blocks_real_filename(self):
+        upload = SimpleUploadedFile("payload.exe", b"MZ", content_type="application/octet-stream")
+        response = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": upload, "name": "notes.pdf"},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Attachment.objects.filter(name="notes.pdf").exists())
+
+    def test_file_download_and_client_file(self):
+        upload = SimpleUploadedFile("look.txt", b"hello memento", content_type="text/plain")
+        created = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": upload, "name": "Look notes"},
+            format="multipart",
+        )
+        self.assertEqual(created.status_code, 201)
+        attachment_id = created.json()["id"]
+        listed = self.as_user(self.manager).get("/api/v1/attachments/")
+        self.assertTrue(any(row["id"] == attachment_id for row in listed.json()["results"]))
+        downloaded = self.as_user(self.manager).get(f"/api/v1/attachments/{attachment_id}/download/")
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertIn(b"hello memento", b"".join(downloaded.streaming_content))
+        shared = Attachment.objects.get(id=attachment_id)
+        shared.shared_with.add(self.client)
+        portal = self.as_user(self.client).get("/api/v1/client-portal/summary/")
+        material = next(row for row in portal.json()["materials"] if row["id"] == attachment_id)
+        self.assertEqual(material["kind"], "file")
+        client_file = self.as_user(self.client).get(f"/api/v1/attachments/{attachment_id}/download/")
+        self.assertEqual(client_file.status_code, 200)
+
+    def test_new_project_can_assign_employee(self):
+        today = timezone.localdate()
+        created = self.as_user(self.manager).post(
+            "/api/v1/projects/",
+            {
+                "brand_id": str(self.brand.id),
+                "name": "Шинэ төсөл",
+                "primary_manager_id": str(self.manager.id),
+                "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=7)).isoformat(),
+                "member_ids": [str(self.employee.id)],
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        project_id = created.json()["id"]
+        self.assertTrue(any(row["id"] == str(self.employee.id) for row in created.json()["members"]))
+        task = self.as_user(self.manager).post(
+            "/api/v1/tasks/",
+            {
+                "project_id": project_id,
+                "title": "Эхний ажил",
+                "primary_assignee_id": str(self.employee.id),
+                "due_date": (today + timedelta(days=3)).isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(task.status_code, 201)
+
+    def test_audit_returns_newest_first(self):
+        base = timezone.now()
+        for index in range(101):
+            row = AuditLog.objects.create(
+                organization=self.org,
+                actor=self.admin,
+                action="test",
+                entity_type="note",
+                message=f"row-{index}",
+            )
+            AuditLog.objects.filter(pk=row.pk).update(created_at=base + timedelta(seconds=index))
+        response = self.as_user(self.admin).get("/api/v1/settings/audit-logs/")
+        self.assertEqual(response.status_code, 200)
+        messages = [row["message"] for row in response.json()["results"]]
+        self.assertEqual(messages[0], "row-100")
+        self.assertNotIn("row-0", messages)
+        self.assertEqual(len(messages), 100)
+
+    def test_repeat_payment_key_does_not_double(self):
+        client = self.as_user(self.manager)
+        payload = {"amount": "100000", "date": timezone.localdate().isoformat()}
+        first = client.post(f"/api/v1/finance/projects/{self.project.id}/payments/", payload, format="json", HTTP_IDEMPOTENCY_KEY="pay-1")
+        second = client.post(f"/api/v1/finance/projects/{self.project.id}/payments/", payload, format="json", HTTP_IDEMPOTENCY_KEY="pay-1")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(LedgerEntry.objects.filter(project=self.project, kind="payment", idempotency_key="pay-1").count(), 1)
+        summary = client.get("/api/v1/finance/summary/")
+        self.assertEqual(summary.json()["projects"][0]["received"], "700000")
+
+    def test_html_upload_blocked_and_media_is_private(self):
+        upload = SimpleUploadedFile("page.html", b"<script>1</script>", content_type="text/html")
+        response = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": upload, "name": "notes.pdf"},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.as_user(self.employee).get("/media/attachments/page.html").status_code, 404)
+
+    def test_share_requires_brand_client(self):
+        other = self.make_user("other-client@memento.mn", "client")
+        denied = self.as_user(self.manager).post(
+            f"/api/v1/attachments/{self.shared.id}/share/",
+            {"user_id": str(other.id)},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 422)
+        allowed = self.as_user(self.manager).post(
+            f"/api/v1/attachments/{self.private.id}/share/",
+            {"user_id": str(self.client.id)},
+            format="json",
+        )
+        self.assertEqual(allowed.status_code, 200)
+        visible = self.as_user(self.client).get("/api/v1/client-portal/summary/")
+        names = [row["name"] for row in visible.json()["materials"]]
+        self.assertIn("Бриф", names)
+        self.assertNotIn("Lookbook", [row["name"] for row in self.as_user(other).get("/api/v1/client-portal/summary/").json()["materials"]])
+
+    def test_employee_sees_only_member_work_and_no_clients(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нууц", client_name="Нууц ХХК", contact_email="secret@m.mn",
+            primary_manager=self.admin, created_by=self.admin,
+        )
+        today = timezone.localdate()
+        Project.objects.create(
+            organization=self.org, brand=other_brand, name="Нууц төсөл", status="in_progress",
+            start_date=today, due_date=today + timedelta(days=3),
+            primary_manager=self.admin, created_by=self.admin,
+        )
+        employee = self.as_user(self.employee)
+        projects = [row["name"] for row in employee.get("/api/v1/projects/").json()["results"]]
+        brands = [row["name"] for row in employee.get("/api/v1/brands/").json()["results"]]
+        self.assertIn("Хавар", projects)
+        self.assertNotIn("Нууц төсөл", projects)
+        self.assertNotIn("Нууц", brands)
+        self.assertEqual(employee.get("/api/v1/directory/").json()["clients"], [])
