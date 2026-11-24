@@ -105,11 +105,13 @@ function mergeWorkload(payloads: WorkloadPayload[]): WorkloadPayload {
   return { columns, rows: [...byPerson.values()], summary };
 }
 
+const WEEKDAY_MN = ["Ня", "Да", "Мя", "Лх", "Пү", "Ба", "Бя"];
+
 function formatColumnLabel(key: string, span: Span) {
   const date = new Date(`${key}T00:00:00`);
   if (span === "year") return date.toLocaleString("mn-MN", { month: "short" });
   if (span === "month") return date.toLocaleDateString("mn-MN", { month: "short", day: "numeric" });
-  return date.toLocaleDateString("mn-MN", { weekday: "short", day: "numeric" });
+  return `${date.getDate()} ${WEEKDAY_MN[date.getDay()]}`;
 }
 
 export function OverlapExplorer() {
