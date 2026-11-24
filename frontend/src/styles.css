@@ -438,11 +438,11 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .cal-large {
   flex: 1;
-  grid-auto-rows: minmax(120px, 1fr);
+  grid-template-rows: auto repeat(6, minmax(110px, 1fr));
   min-height: min(72vh, 820px);
   gap: 8px;
 }
-.cal-weekday { padding: 0 4px 2px; font-size: 11px; }
+.cal-weekday { padding: 0 4px 2px; font-size: 11px; align-self: end; }
 .day {
   min-height: 108px;
   background: var(--day-cell);

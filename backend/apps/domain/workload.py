@@ -158,6 +158,8 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
         last = min(end_d, end)
         if cursor > last:
             continue
+        span_days = max(1, (end_d - start_d).days + 1)
+        daily_effort = (task.estimated_hours or Decimal("0")) / Decimal(span_days)
         for user_id in _assignees(task):
             person_tasks[user_id].append(task)
             day = cursor
@@ -167,7 +169,7 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
                     cell = matrix[user_id][key]
                     cell["project_ids"].add(task.project_id)
                     cell["task_ids"].add(task.id)
-                    cell["effort"] += task.estimated_hours
+                    cell["effort"] += daily_effort
                     if task.start_date is None:
                         cell["flags"].add("deadline_coincidence")
                 day += timedelta(days=1)
@@ -294,7 +296,8 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
         capacity = profile.weekly_hours or None
         if capacity is None:
             summary_percent = None
-        elif granularity == "month":
+        elif granularity == "month" or granularity == "day":
+            # day matrix spans one calendar month; compare period effort to ~4 weeks capacity
             summary_percent = round(float(effort * 100 / (Decimal(capacity) * Decimal("4")))) if capacity else None
         elif granularity == "week":
             # 8 weeks shown — use average open effort vs weekly capacity on current week only
@@ -302,7 +305,7 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
             week_cell = matrix[uid][current_week] if current_week in set(columns) else None
             summary_percent = None if not week_cell or not capacity else round(float(week_cell["effort"] * 100 / capacity))
         else:
-            summary_percent = None if not capacity else round(float(effort * 100 / (Decimal(capacity) * (Decimal("52") if granularity == "year" else Decimal("1")))))
+            summary_percent = None if not capacity else round(float(effort * 100 / (Decimal(capacity) * Decimal("52"))))
         rows.append(
             {
                 "person": {

@@ -178,9 +178,9 @@ export function CalendarPage() {
               <button type="button" className="btn ghost" onClick={() => setCursor(new Date())}>Өнөөдөр</button>
               <button type="button" className="btn ghost" onClick={() => shift(1)}>→</button>
               <strong className="cal-period">
-                {scale === "day" && cursor.toLocaleDateString("mn-MN", { year: "numeric", month: "long", day: "numeric" })}
-                {scale === "month" && cursor.toLocaleDateString("mn-MN", { month: "long", year: "numeric" })}
-                {scale === "year" && `${cursor.getFullYear()} он`}
+                {scale === "day" && `${cursor.getFullYear()}.${String(cursor.getMonth() + 1).padStart(2, "0")}.${String(cursor.getDate()).padStart(2, "0")}`}
+                {scale === "month" && `${cursor.getFullYear()}.${String(cursor.getMonth() + 1).padStart(2, "0")}`}
+                {scale === "year" && `${cursor.getFullYear()}`}
               </strong>
               <button
                 type="button"
@@ -256,7 +256,7 @@ export function CalendarPage() {
                 {yearMonths.map((month) => (
                   <section key={month.month} className="cal-year-month">
                     <header>
-                      <strong>{month.label}</strong>
+                      <strong>{cursor.getFullYear()}.{String(month.month + 1).padStart(2, "0")}</strong>
                       <button type="button" className="btn ghost" onClick={() => { setCursor(new Date(cursor.getFullYear(), month.month, 1)); setScale("month"); }}>
                         Сар
                       </button>

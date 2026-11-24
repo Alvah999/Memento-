@@ -113,14 +113,29 @@ function formatColumnLabel(key: string, span: Span) {
   return `${date.getDate()} ${WEEKDAY_MN[date.getDay()]}`;
 }
 
-export function OverlapExplorer() {
+export function OverlapExplorer({
+  embedded = false,
+  scale,
+  anchorDate,
+}: {
+  embedded?: boolean;
+  scale?: Span;
+  anchorDate?: string;
+} = {}) {
   const { toast } = useApp();
   const { brand, isAll } = useBrand();
-  const [span, setSpan] = useState<Span>("day");
-  const [anchor, setAnchor] = useState(() => localISODate());
+  const [span, setSpan] = useState<Span>(scale || "day");
+  const [anchor, setAnchor] = useState(() => anchorDate || localISODate());
   const [data, setData] = useState<WorkloadPayload | null>(null);
   const [selected, setSelected] = useState<{ personId: string; name: string; day: string } | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
+
+  useEffect(() => {
+    if (scale) setSpan(scale);
+  }, [scale]);
+  useEffect(() => {
+    if (anchorDate) setAnchor(anchorDate);
+  }, [anchorDate]);
 
   const granularity = span === "day" ? "day" : span === "month" ? "week" : "month";
 
@@ -186,18 +201,20 @@ export function OverlapExplorer() {
   return (
     <div className={`overlap ${selected ? "with-detail" : ""}`}>
       <div className="overlap-main">
-        <div className="timeline-toolbar">
-          <div className="toolbar">
-            <div className="segmented" role="group" aria-label="Үе">
-              {(["day", "month", "year"] as Span[]).map((value) => (
-                <button key={value} type="button" className={`btn ${span === value ? "active" : "ghost"}`} onClick={() => setSpan(value)}>
-                  {SPAN_LABEL[value]}
-                </button>
-              ))}
+        {!embedded && (
+          <div className="timeline-toolbar">
+            <div className="toolbar">
+              <div className="segmented" role="group" aria-label="Үе">
+                {(["day", "month", "year"] as Span[]).map((value) => (
+                  <button key={value} type="button" className={`btn ${span === value ? "active" : "ghost"}`} onClick={() => setSpan(value)}>
+                    {SPAN_LABEL[value]}
+                  </button>
+                ))}
+              </div>
+              <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label="Өдөр" />
             </div>
-            <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label="Өдөр" />
           </div>
-        </div>
+        )}
 
         <div className="overlap-scroll" role="grid" aria-label="Давхцлын хайлт">
           <table className="overlap-table">

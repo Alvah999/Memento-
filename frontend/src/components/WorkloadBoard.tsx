@@ -155,7 +155,7 @@ export function WorkloadBoard() {
       </div>
 
       {showOverlap ? (
-        <OverlapExplorer />
+        <OverlapExplorer embedded scale={scale} anchorDate={anchor} />
       ) : (
         <div className="workload-layout">
           <aside className="workload-people" aria-label="Хүмүүс">
@@ -230,7 +230,7 @@ export function WorkloadBoard() {
             )}
 
             {person && selectedDay && (
-              <div className="workload-detail">
+              <div className="workload-detail" ref={(node) => node?.scrollIntoView({ behavior: "smooth", block: "nearest" })}>
                 <div className="page-head" style={{ alignItems: "center" }}>
                   <h2 style={{ fontSize: 16 }}>{selectedDay}</h2>
                   <button type="button" className="btn ghost" onClick={() => setSelectedDay(null)}>Хаах</button>
