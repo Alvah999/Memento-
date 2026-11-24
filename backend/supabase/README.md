@@ -1,0 +1,40 @@
+# MEMENTO OS × Supabase
+
+Supabase project **memento-os** hosts the production Postgres database for the Django API.
+
+| | |
+|---|---|
+| Project ref | `rtlmuclxvwdmoziwnzri` |
+| Region | `ap-southeast-1` |
+| API URL | `https://rtlmuclxvwdmoziwnzri.supabase.co` |
+
+## Setup
+
+1. Copy `backend/.env.example` → `backend/.env`
+2. In the Supabase dashboard → **Project Settings → Database**, copy the URI into `SUPABASE_DB_URL`
+3. Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (Project Settings → API)
+4. Set a strong `DJANGO_SECRET_KEY`
+5. Install deps and migrate (schema is already applied; this is a no-op if `django_migrations` is filled):
+
+```bash
+cd backend
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver 127.0.0.1:8000
+```
+
+Without `SUPABASE_DB_URL`, Django falls back to local SQLite (`db.sqlite3`) for offline demos.
+
+## Schema
+
+SQL under `migrations/` mirrors the Django model schema (accounts + domain + Django system tables). Apply order:
+
+1. `20261124_01_django_tables.sql`
+2. `20261124_02_django_constraints.sql`
+3. `20261124_03_django_migrations_log.sql`
+
+New model changes should go through normal `python manage.py makemigrations` / `migrate` against Supabase.
+
+## Auth model
+
+The web app continues to use the **Django / DRF session API**. Supabase Auth is not required for the first cut; Postgres is the managed database.

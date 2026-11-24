@@ -45,12 +45,39 @@ ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 AUTH_USER_MODEL = "accounts.User"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+# Prefer Supabase/Postgres via SUPABASE_DB_URL (or DATABASE_URL). Fall back to SQLite for local demos.
+_db_url = os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL") or ""
+if _db_url.startswith("postgres://"):
+    _db_url = "postgresql://" + _db_url[len("postgres://") :]
+if _db_url.startswith("postgresql://"):
+    # django.db.backends.postgresql + psycopg3
+    import urllib.parse as _urlparse
+
+    _parsed = _urlparse.urlparse(_db_url)
+    _qs = dict(_urlparse.parse_qsl(_parsed.query))
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": (_parsed.path or "/postgres").lstrip("/") or "postgres",
+            "USER": _urlparse.unquote(_parsed.username or "postgres"),
+            "PASSWORD": _urlparse.unquote(_parsed.password or ""),
+            "HOST": _parsed.hostname or "",
+            "PORT": str(_parsed.port or 5432),
+            "OPTIONS": {"sslmode": _qs.get("sslmode", "require")},
+            "CONN_MAX_AGE": int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "60")),
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+
+# Supabase project metadata (optional; used by ops/docs and future clients)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
+SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
