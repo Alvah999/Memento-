@@ -155,7 +155,7 @@ export function WorkloadBoard() {
       </div>
 
       {showOverlap ? (
-        <OverlapExplorer embedded scale={scale} anchorDate={anchor} />
+        <OverlapExplorer embedded scale={scale === "year" ? "year" : "day"} anchorDate={anchor} />
       ) : (
         <div className="workload-layout">
           <aside className="workload-people" aria-label="Хүмүүс">
