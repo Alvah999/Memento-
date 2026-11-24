@@ -57,9 +57,10 @@ export function PeoplePage() {
           ))}
         </div>
       </div>
-      <section className="card">
-        <h2>PPL — Workload Summary</h2>
-        <p className="muted">Unique projects, tasks, planned hours and Unknown capacity by period.</p>
+      <section className="panel-surface">
+        <p className="eyebrow">PPL · Workload Summary</p>
+        <h2>People × period</h2>
+        <p className="muted">Unique projects, tasks, planned hours and Unknown capacity by period. Pink = conflict risk only.</p>
         <WorkloadMatrix />
       </section>
     </div>

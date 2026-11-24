@@ -184,7 +184,9 @@ function Shell() {
           <BrandSwitcher />
         </div>
         <nav>
+          <div className="nav-section">Workspace</div>
           {primary.map(renderLink)}
+          <div className="nav-section">Admin</div>
           <div className={`nav-group ${managementOpen ? "open" : ""}`}>
             <button
               type="button"
@@ -202,7 +204,11 @@ function Shell() {
               {management.map(renderLink)}
             </div>
           </div>
-          <NavLink to="/portal" className={({ isActive }) => (isActive ? "active" : "")} onClick={() => setOpen(false)}>
+          <NavLink
+            to="/portal"
+            className={({ isActive }) => `portal-link${isActive ? " active" : ""}`}
+            onClick={() => setOpen(false)}
+          >
             <span className="nav-label">
               <Globe2 size={16} strokeWidth={1.9} aria-hidden="true" />
               Client Portal

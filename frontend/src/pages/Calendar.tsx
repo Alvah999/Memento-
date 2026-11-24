@@ -100,9 +100,10 @@ export function CalendarPage() {
         </div>
       </div>
       {view === "workload" ? (
-        <section className="card">
-          <h2>CAL — Workload Matrix</h2>
-          <p className="muted">Distinct project/task counts per person and period. Pink marks conflict risk only.</p>
+        <section className="panel-surface">
+          <p className="eyebrow">CAL · Workload & Overlap</p>
+          <h2>Workload Matrix</h2>
+          <p className="muted">Person × period · distinct project/task counts. Pink = conflict risk only.</p>
           <WorkloadMatrix />
         </section>
       ) : (

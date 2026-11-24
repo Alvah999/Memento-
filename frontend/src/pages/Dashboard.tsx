@@ -83,8 +83,9 @@ export function DashboardPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <p className="muted">{me.organization.name} · {brand}</p>
+          <p className="eyebrow">MEMENTO OS · {brand}</p>
           <h1>{me.permissions.finance ? "Өнөөдрийн зураг" : "Миний ажил"}</h1>
+          <p className="muted">{me.organization.name}</p>
         </div>
         <p className="muted">Шинэчлэгдсэн {data.refreshed_at.slice(0, 16).replace("T", " ")}</p>
       </div>

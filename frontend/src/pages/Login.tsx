@@ -35,12 +35,13 @@ export function LoginPage() {
   return (
     <div className="auth">
       <section className="auth-hero">
-        <div className="mark"><i>M</i> MEMENTO OS</div>
-        <div>
+        <div className="mark"><i>M</i> MEMENTO VIVERE</div>
+        <div className="brand-lockup">
+          <div className="product">MEMENTO<span>OS</span></div>
           <h1>Ажлаа нэг дор.</h1>
-          <p>Брэнд, төсөл, ажил, материал, хяналт, санхүү. MEMENTO VIVERE-ийн дотоод систем.</p>
+          <p>Брэнд, төсөл, ажил, материал, хяналт, санхүү — creative agency workspace.</p>
         </div>
-        <p>Нууц үг: MementoDemo12</p>
+        <p className="muted">Demo нууц үг: MementoDemo12</p>
       </section>
       <section className="auth-panel">
         <form className="panel" onSubmit={submit}>
