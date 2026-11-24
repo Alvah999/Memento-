@@ -12,6 +12,7 @@ type Cell = {
 };
 type Row = {
   person: { id: string; name: string; email: string; department: string };
+  totals: { projects: number; tasks: number; effort_hours: string; workload_percent: number | null };
   cells: Cell[];
 };
 type WorkloadPayload = {
@@ -146,9 +147,9 @@ export function OverlapExplorer() {
             <tbody>
               {data.rows.map((row) => {
                 const cellMap = new Map(row.cells.map((cell) => [cell.key, cell]));
-                const totalProjects = row.cells.reduce((sum, cell) => sum + cell.projects, 0);
-                const totalTasks = row.cells.reduce((sum, cell) => sum + cell.tasks, 0);
-                const hot = totalProjects >= 5 || row.cells.some((cell) => cell.flags.includes("conflict"));
+                const totalProjects = row.totals.projects;
+                const totalTasks = row.totals.tasks;
+                const hot = totalProjects >= 5 || row.cells.some((cell) => cell.flags.includes("conflict") || cell.flags.includes("capacity_overload"));
                 return (
                   <tr key={row.person.id}>
                     <th scope="row">
@@ -161,7 +162,8 @@ export function OverlapExplorer() {
                     </th>
                     {columns.map((key) => {
                       const cell = cellMap.get(key) || { key, projects: 0, tasks: 0, flags: [] as string[] };
-                      const high = cell.projects + cell.tasks >= 6 || cell.flags.includes("conflict");
+                      const overlaps = cell.projects + cell.tasks;
+                      const high = overlaps >= 6 || cell.flags.includes("conflict") || cell.flags.includes("capacity_overload");
                       const active = selected?.personId === row.person.id && selected.day === key;
                       return (
                         <td key={key}>
@@ -170,9 +172,9 @@ export function OverlapExplorer() {
                             className={`overlap-cell ${high ? "high" : ""} ${active ? "active" : ""}`}
                             onClick={() => setSelected({ personId: row.person.id, name: row.person.name, day: key })}
                           >
-                            <span className="bar project" style={{ width: `${Math.min(100, cell.projects * 18)}%` }} />
-                            <span className="bar task" style={{ width: `${Math.min(100, cell.tasks * 12)}%` }} />
-                            <em>{Math.max(cell.projects, cell.tasks)} overlaps</em>
+                            <span className="bar project" style={{ width: `${Math.min(100, Math.max(cell.projects ? 12 : 0, cell.projects * 18))}%` }} />
+                            <span className="bar task" style={{ width: `${Math.min(100, Math.max(cell.tasks ? 12 : 0, cell.tasks * 12))}%` }} />
+                            <em>{overlaps} overlaps</em>
                           </button>
                         </td>
                       );

@@ -729,13 +729,14 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
 .timeline-selected { display: flex; justify-content: flex-start; }
 
 .overlap { display: grid; gap: 14px; }
-.overlap.with-detail { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); align-items: start; }
-.overlap-main { display: grid; gap: 12px; min-width: 0; }
+.overlap.with-detail { grid-template-columns: minmax(0, 1fr) minmax(260px, 300px); align-items: start; }
+.overlap-main { display: grid; gap: 12px; min-width: 0; overflow: hidden; }
 .overlap-scroll {
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--white);
+  max-width: 100%;
 }
 .overlap-table { border-collapse: separate; border-spacing: 0; min-width: 760px; width: 100%; }
 .overlap-table th, .overlap-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
