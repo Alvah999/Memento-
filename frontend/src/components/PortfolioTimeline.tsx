@@ -19,6 +19,12 @@ type Project = {
 
 type Scale = "month" | "quarter" | "year";
 
+const SCALE_LABEL: Record<Scale, string> = {
+  month: "Сар",
+  quarter: "Улирал",
+  year: "Жил",
+};
+
 function localISODate(value = new Date()) {
   const y = value.getFullYear();
   const m = String(value.getMonth() + 1).padStart(2, "0");
@@ -40,7 +46,7 @@ function periodWindow(scale: Scale, anchor: Date) {
     const end = new Date(anchor.getFullYear(), 11, 31);
     const columns: Date[] = [];
     for (let month = 0; month < 12; month += 1) columns.push(new Date(anchor.getFullYear(), month, 1));
-    return { start, end, columns, label: (d: Date) => d.toLocaleString("en", { month: "short" }) };
+    return { start, end, columns, label: (d: Date) => d.toLocaleString("mn-MN", { month: "short" }) };
   }
   if (scale === "quarter") {
     const q = Math.floor(anchor.getMonth() / 3);
@@ -54,7 +60,7 @@ function periodWindow(scale: Scale, anchor: Date) {
       start,
       end,
       columns,
-      label: (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      label: (d: Date) => d.toLocaleDateString("mn-MN", { month: "short", day: "numeric" }),
     };
   }
   const start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
@@ -129,25 +135,25 @@ export function PortfolioTimeline() {
     <div className="timeline">
       <div className="timeline-toolbar">
         <div className="muted">
-          {isAll ? "All Brands" : brand} · {active} active projects · ~{taskEstimate} tasks · {atRisk} at risk
+          {isAll ? "Бүх брэнд" : brand} · {active} идэвхтэй төсөл · ~{taskEstimate} ажил · {atRisk} эрсдэлтэй
         </div>
         <div className="toolbar">
-          <div className="segmented" role="group" aria-label="Timeline scale">
+          <div className="segmented" role="group" aria-label="Хуваарийн хэмжээ">
             {(["month", "quarter", "year"] as Scale[]).map((value) => (
               <button key={value} type="button" className={`btn ${scale === value ? "active" : "ghost"}`} onClick={() => setScale(value)}>
-                {value[0].toUpperCase() + value.slice(1)}
+                {SCALE_LABEL[value]}
               </button>
             ))}
           </div>
           <button type="button" className="btn ghost" onClick={() => setAnchor(shiftAnchor(scale, anchor, -1))}>←</button>
-          <button type="button" className="btn ghost" onClick={() => setAnchor(new Date())}>Today</button>
+          <button type="button" className="btn ghost" onClick={() => setAnchor(new Date())}>Өнөөдөр</button>
           <button type="button" className="btn ghost" onClick={() => setAnchor(shiftAnchor(scale, anchor, 1))}>→</button>
         </div>
       </div>
 
-      <div className="timeline-scroll" role="grid" aria-label="Portfolio timeline">
+      <div className="timeline-scroll" role="grid" aria-label="Портфолио хуваарь">
         <div className="timeline-head">
-          <div className="timeline-label">Project / Owner</div>
+          <div className="timeline-label">Төсөл / Хариуцагч</div>
           <div className="timeline-scale" style={{ gridTemplateColumns: `repeat(${period.columns.length}, minmax(36px, 1fr))` }}>
             {period.columns.map((column) => (
               <div key={column.toISOString()} className="muted">{period.label(column)}</div>
@@ -185,13 +191,13 @@ export function PortfolioTimeline() {
             })}
           </div>
         ))}
-        {groups.length === 0 && <div className="empty">No projects in this brand scope.</div>}
+        {groups.length === 0 && <div className="empty">Энэ брэндийн хүрээнд төсөл алга.</div>}
       </div>
 
-      <p className="muted timeline-legend">Purple = progress · Pink = at risk · Select a project for task details</p>
+      <p className="muted timeline-legend">Нил ягаан = явц · Ягаан = эрсдэл · Төсөл сонгоод дэлгэрэнгүйг нээнэ</p>
       {selected && (
         <div className="timeline-selected">
-          <Link className="btn" to={`/projects/${selected}`}>Open project detail</Link>
+          <Link className="btn" to={`/projects/${selected}`}>Төслийн дэлгэрэнгүй</Link>
         </div>
       )}
     </div>

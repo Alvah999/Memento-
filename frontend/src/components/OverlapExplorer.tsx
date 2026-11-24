@@ -38,15 +38,17 @@ type Detail = {
 
 type Span = "week" | "month" | "year";
 
+const SPAN_LABEL: Record<Span, string> = {
+  week: "Долоо хоног",
+  month: "Сар",
+  year: "Жил",
+};
+
 function localISODate(value = new Date()) {
   const y = value.getFullYear();
   const m = String(value.getMonth() + 1).padStart(2, "0");
   const d = String(value.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
-}
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 function weekBounds(anchor: string) {
@@ -105,9 +107,9 @@ function mergeWorkload(payloads: WorkloadPayload[]): WorkloadPayload {
 
 function formatColumnLabel(key: string, span: Span) {
   const date = new Date(`${key}T00:00:00`);
-  if (span === "year") return date.toLocaleString("en", { month: "short" });
-  if (span === "month") return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  return date.toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
+  if (span === "year") return date.toLocaleString("mn-MN", { month: "short" });
+  if (span === "month") return date.toLocaleDateString("mn-MN", { month: "short", day: "numeric" });
+  return date.toLocaleDateString("mn-MN", { weekday: "short", day: "numeric" });
 }
 
 export function OverlapExplorer() {
@@ -178,32 +180,32 @@ export function OverlapExplorer() {
     return data.columns;
   }, [data, span, anchor]);
 
-  if (!data) return <div className="empty">Loading overlap explorer…</div>;
+  if (!data) return <div className="empty">Давхцлыг ачаалж байна…</div>;
 
   return (
     <div className={`overlap ${selected ? "with-detail" : ""}`}>
       <div className="overlap-main">
         <div className="timeline-toolbar">
           <div className="muted">
-            {data.summary.people} people · {data.summary.conflicts} conflicts · {data.summary.overload_people} overload
+            {data.summary.people} хүн · {data.summary.conflicts} зөрчил · {data.summary.overload_people} хэт ачаалал
           </div>
           <div className="toolbar">
-            <div className="segmented" role="group" aria-label="Overlap period">
+            <div className="segmented" role="group" aria-label="Давхцлын үе">
               {(["week", "month", "year"] as Span[]).map((value) => (
                 <button key={value} type="button" className={`btn ${span === value ? "active" : "ghost"}`} onClick={() => setSpan(value)}>
-                  {value[0].toUpperCase() + value.slice(1)}
+                  {SPAN_LABEL[value]}
                 </button>
               ))}
             </div>
-            <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label="Anchor date" />
+            <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label="Сонгосон өдөр" />
           </div>
         </div>
 
-        <div className="overlap-scroll" role="grid" aria-label="Overlap explorer">
+        <div className="overlap-scroll" role="grid" aria-label="Давхцлын хайлт">
           <table className="overlap-table">
             <thead>
               <tr>
-                <th scope="col">Employee / Active work</th>
+                <th scope="col">Ажилтан / Идэвхтэй ажил</th>
                 {columns.map((key) => (
                   <th key={key} scope="col">{formatColumnLabel(key, span)}</th>
                 ))}
@@ -221,7 +223,7 @@ export function OverlapExplorer() {
                       <div className="person-cell">
                         <strong>{row.person.name}</strong>
                         <span className={hot ? "load-hot" : "muted"}>
-                          {plural(totalProjects, "project", "projects")} · {plural(totalTasks, "task", "tasks")}
+                          {totalProjects} төсөл · {totalTasks} ажил
                         </span>
                       </div>
                     </th>
@@ -245,7 +247,7 @@ export function OverlapExplorer() {
                               className="overlap-mark task"
                               style={{ width: `${Math.min(100, Math.max(cell.tasks ? 12 : 0, cell.tasks * 12))}%` }}
                             />
-                            <em>{plural(overlaps, "overlap", "overlaps")}</em>
+                            <em>{overlaps} давхцал</em>
                           </button>
                         </td>
                       );
@@ -255,40 +257,40 @@ export function OverlapExplorer() {
               })}
               {data.rows.length === 0 && (
                 <tr>
-                  <td colSpan={1 + columns.length} className="empty">No people in scope.</td>
+                  <td colSpan={1 + columns.length} className="empty">Хүрээнд хүн алга.</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-        <div className="cal-legend" aria-label="Overlap legend">
-          <span><i style={{ background: "var(--purple)" }} /> Project activity</span>
-          <span><i style={{ background: "#4C93E8" }} /> Task overlap</span>
-          <span><i style={{ background: "var(--conflict-soft)", border: "1px solid var(--conflict)" }} /> High simultaneous load</span>
+        <div className="cal-legend" aria-label="Давхцлын тайлбар">
+          <span><i style={{ background: "var(--purple)" }} /> Төслийн идэвх</span>
+          <span><i style={{ background: "#4C93E8" }} /> Ажлын давхцал</span>
+          <span><i style={{ background: "var(--conflict-soft)", border: "1px solid var(--conflict)" }} /> Өндөр зэрэгцээ ачаалал</span>
         </div>
       </div>
 
       {selected && (
-        <aside className="overlap-detail" aria-label="Selected overlap">
+        <aside className="overlap-detail" aria-label="Сонгосон давхцал">
           <div className="page-head" style={{ alignItems: "flex-start" }}>
             <div>
-              <p className="lede">Selected overlap</p>
+              <p className="lede">Сонгосон давхцал</p>
               <h2 style={{ fontSize: 18 }}>
                 {formatColumnLabel(selected.day, span)} · {selected.name}
               </h2>
             </div>
-            <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Close</button>
+            <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Хаах</button>
           </div>
-          {!detail && <div className="empty">Loading…</div>}
+          {!detail && <div className="empty">Ачаалж байна…</div>}
           {detail && (
             <>
               <div className="stat-card">
-                <span className="muted">Active on this period</span>
+                <span className="muted">Энэ үед идэвхтэй</span>
                 <b style={{ fontSize: 18 }}>
-                  {plural(new Set(detail.items.map((item) => item.project.id)).size, "project", "projects")} · {plural(detail.items.length, "task", "tasks")}
+                  {new Set(detail.items.map((item) => item.project.id)).size} төсөл · {detail.items.length} ажил
                 </b>
               </div>
-              <h3 style={{ fontSize: 14, marginTop: 8 }}>Simultaneous projects</h3>
+              <h3 style={{ fontSize: 14, marginTop: 8 }}>Зэрэгцээ төслүүд</h3>
               <div className="overlap-list">
                 {[...new Map(detail.items.map((item) => [item.project.id, item])).values()].map((item) => (
                   <div key={item.project.id} className={`overlap-item ${item.status === "revision" || item.status === "in_review" ? "warn" : ""}`}>
@@ -296,10 +298,10 @@ export function OverlapExplorer() {
                     <span className="muted">{item.title}</span>
                   </div>
                 ))}
-                {detail.items.length === 0 && <div className="muted">No overlapping assignments in this cell.</div>}
+                {detail.items.length === 0 && <div className="muted">Энэ нүдэнд давхцсан хуваарилалт алга.</div>}
               </div>
               <Link className="btn" to="/calendar" onClick={() => setSelected(null)} style={{ marginTop: 12 }}>
-                View all overlapping work
+                Бүх давхцлыг харах
               </Link>
             </>
           )}

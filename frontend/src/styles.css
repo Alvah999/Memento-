@@ -32,12 +32,15 @@
   --space-4: 16px;
   --space-5: 32px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --font-ui: "Plus Jakarta Sans", "Segoe UI", sans-serif;
-  --font-display: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+  /* Onest + Noto Sans: full Cyrillic coverage for Mongolian UI */
+  --font-ui: "Onest", "Noto Sans", "Segoe UI", sans-serif;
+  --font-display: "Onest", "Noto Sans", "Segoe UI", sans-serif;
   color: var(--ink);
   font-family: var(--font-ui);
   background: var(--white);
   font-size: 13px;
+  font-feature-settings: "kern" 1;
+  text-rendering: optimizeLegibility;
 }
 
 * { box-sizing: border-box; }

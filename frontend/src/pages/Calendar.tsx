@@ -12,11 +12,25 @@ type Project = { id: string; name: string; brand: { name: string } };
 type View = "calendar" | "timeline" | "workload" | "overlap";
 
 const VIEW_META: Record<View, { crumb: string; title: string; subtitle?: string }> = {
-  calendar: { crumb: "Projects / Tasks / Events", title: "Calendar" },
-  timeline: { crumb: "Calendar / Portfolio timeline", title: "All work at a glance", subtitle: "Project schedule across brands · progress and at-risk bars" },
-  workload: { crumb: "Calendar / People workload", title: "Who is working on how many projects?", subtitle: "Unique active projects per person" },
-  overlap: { crumb: "Calendar / Overlap explorer", title: "Projects + tasks overlap", subtitle: "See simultaneous assignments, due dates and workload pressure" },
+  calendar: { crumb: "Төсөл / Ажил / Үйл явдал", title: "Хуанли" },
+  timeline: {
+    crumb: "Хуанли / Портфолио хуваарь",
+    title: "Бүх ажлыг нэг хараагаар",
+    subtitle: "Брэндүүдийн төслийн хуваарь · явц ба эрсдэлийн мөр",
+  },
+  workload: {
+    crumb: "Хуанли / Хүмүүсийн ачаалал",
+    title: "Хэн хэдэн төсөл дээр ажиллаж байна?",
+    subtitle: "Хүн бүрийн идэвхтэй төслийн тоо",
+  },
+  overlap: {
+    crumb: "Хуанли / Давхцлын хайлт",
+    title: "Төсөл + ажлын давхцал",
+    subtitle: "Зэрэгцээ хуваарилалт, эцсийн хугацаа, ачааллын дарамт",
+  },
 };
+
+const WEEKDAYS = ["Ня", "Да", "Мя", "Лх", "Пү", "Ба", "Бя"];
 
 export function CalendarPage() {
   const { toast } = useApp();
@@ -80,9 +94,10 @@ export function CalendarPage() {
         },
       });
       setOpen(false);
-      toast("Уулзалт нэмэгдлээ.");
-      const data = await api<{ items: Item[] }>("/calendar/");
+      toast("Хуваарь хадгалагдлаа.");
+      const data = await api<{ items: Item[]; holidays: { date: string; name: string }[] }>("/calendar/");
       setItems(data.items);
+      setHolidays(data.holidays);
     } catch (error) {
       catchError(error, toast);
     }
@@ -98,23 +113,23 @@ export function CalendarPage() {
           <h1>{meta.title}</h1>
           {view === "calendar" ? (
             <p className="muted" style={{ marginTop: 6, fontWeight: 700, color: "var(--ink)", fontSize: 14 }}>
-              {cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+              {cursor.toLocaleDateString("mn-MN", { month: "long", year: "numeric" })}
             </p>
           ) : (
             meta.subtitle && <p className="muted">{meta.subtitle}</p>
           )}
         </div>
         <div className="toolbar">
-          <div className="segmented" role="tablist" aria-label="Calendar views">
-            <button type="button" className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>Month</button>
-            <button type="button" className={`btn ${view === "timeline" ? "active" : "ghost"}`} onClick={() => setView("timeline")}>Timeline</button>
-            <button type="button" className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>Workload</button>
-            <button type="button" className={`btn ${view === "overlap" ? "active" : "ghost"}`} onClick={() => setView("overlap")}>Overlap</button>
+          <div className="segmented" role="tablist" aria-label="Хуанлийн харагдац">
+            <button type="button" className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>Сар</button>
+            <button type="button" className={`btn ${view === "timeline" ? "active" : "ghost"}`} onClick={() => setView("timeline")}>Хуваарь</button>
+            <button type="button" className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>Ачаалал</button>
+            <button type="button" className={`btn ${view === "overlap" ? "active" : "ghost"}`} onClick={() => setView("overlap")}>Давхцал</button>
           </div>
           {view === "calendar" && (
             <>
               <button type="button" className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>←</button>
-              <button type="button" className="btn ghost" onClick={() => setCursor(new Date())}>Today</button>
+              <button type="button" className="btn ghost" onClick={() => setCursor(new Date())}>Өнөөдөр</button>
               <button type="button" className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>→</button>
               <button
                 type="button"
@@ -124,7 +139,7 @@ export function CalendarPage() {
                   setOpen(true);
                 }}
               >
-                + New event
+                + Шинэ үйл явдал
               </button>
             </>
           )}
@@ -137,7 +152,7 @@ export function CalendarPage() {
                 setOpen(true);
               }}
             >
-              + Add schedule
+              + Хуваарь нэмэх
             </button>
           )}
         </div>
@@ -147,15 +162,15 @@ export function CalendarPage() {
       {view === "workload" && (
         <section className="panel-surface">
           <WorkloadMatrix />
-          <p className="muted" style={{ marginTop: 12 }}>Daily count = distinct active projects assigned to the employee on that date</p>
-          <p className="muted">Month / Year tabs aggregate distinct projects per employee in selected period, not summed daily counts.</p>
+          <p className="muted" style={{ marginTop: 12 }}>Өдрийн тоо = тухайн өдөр хуваарилагдсан өөр өөр идэвхтэй төслүүд</p>
+          <p className="muted">Сар / Жил таб нь өдөр бүрийн нийлбэр биш, тухайн үеийн өвөрмөц төслүүдийг харуулна.</p>
         </section>
       )}
       {view === "overlap" && <OverlapExplorer />}
       {view === "calendar" && (
         <>
           <div className="cal">
-            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
+            {WEEKDAYS.map((day) => (
               <strong key={day} className="muted">{day}</strong>
             ))}
             {cells.map((cell) => (
@@ -172,31 +187,31 @@ export function CalendarPage() {
               </div>
             ))}
           </div>
-          <div className="cal-legend" aria-label="Legend">
-            <span><i style={{ background: "var(--chip-project)" }} /> Project</span>
-            <span><i style={{ background: "var(--chip-task)" }} /> Task</span>
-            <span><i style={{ background: "var(--chip-meeting)" }} /> Meeting</span>
-            <span><i style={{ background: "var(--chip-approval)" }} /> Approval</span>
+          <div className="cal-legend" aria-label="Тайлбар">
+            <span><i style={{ background: "var(--chip-project)" }} /> Төсөл</span>
+            <span><i style={{ background: "var(--chip-task)" }} /> Ажил</span>
+            <span><i style={{ background: "var(--chip-meeting)" }} /> Уулзалт</span>
+            <span><i style={{ background: "var(--chip-approval)" }} /> Зөвшөөрөл</span>
           </div>
         </>
       )}
 
       {open && (
-        <Modal title="Schedule" onClose={() => setOpen(false)}>
+        <Modal title="Хуваарь" onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
-            <Field label="Title"><input name="title" required /></Field>
-            <Field label="Project">
+            <Field label="Гарчиг"><input name="title" required /></Field>
+            <Field label="Төсөл">
               <select name="project_id">
-                <option value="">None</option>
+                <option value="">Байхгүй</option>
                 {pickerProjects.map((project) => (
                   <option key={project.id} value={project.id}>{project.name}</option>
                 ))}
               </select>
             </Field>
-            <Field label="Day"><input name="day" type="date" required /></Field>
-            <Field label="Start"><input name="start" type="time" required defaultValue="10:00" /></Field>
-            <Field label="End"><input name="end" type="time" required defaultValue="11:00" /></Field>
-            <button className="btn" type="submit">Save</button>
+            <Field label="Өдөр"><input name="day" type="date" required /></Field>
+            <Field label="Эхлэх"><input name="start" type="time" required defaultValue="10:00" /></Field>
+            <Field label="Дуусах"><input name="end" type="time" required defaultValue="11:00" /></Field>
+            <button className="btn" type="submit">Хадгалах</button>
           </form>
         </Modal>
       )}

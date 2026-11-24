@@ -76,7 +76,7 @@ export function BrandSwitcher() {
           setOpen((value) => !value);
         }}
       >
-        <span>{brand}</span>
+        <span>{brand === "All Brands" ? "Бүх брэнд" : brand}</span>
         <svg className="chevron" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
           <path d="M3.2 5.2 7 9l3.8-3.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -97,7 +97,7 @@ export function BrandSwitcher() {
                     setOpen(false);
                   }}
                 >
-                  <span>{option}</span>
+                  <span>{option === "All Brands" ? "Бүх брэнд" : option}</span>
                   {selected && (
                     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                       <path d="M2.5 7.2 5.4 10l6-6.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
