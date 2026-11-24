@@ -55,9 +55,14 @@ p { margin: 0; }
 
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* Opacity-only: avoids creating a containing block for position:fixed overlays */
+@keyframes page-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
@@ -315,11 +320,11 @@ input:focus, select:focus, textarea:focus {
   padding: var(--space-5);
   display: grid;
   gap: var(--space-4);
-  animation: rise-in 0.35s var(--ease) both;
+  animation: page-in 0.35s var(--ease) both;
 }
 .page-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-end; }
 .page-head h1 { font-size: 30px; }
-.page-head .eyebrow {
+.eyebrow {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -531,12 +536,7 @@ tr.click:hover { background: var(--purple-light); cursor: pointer; }
   gap: 10px;
   align-items: center;
   justify-content: space-between;
-  position: sticky;
-  top: 64px;
-  z-index: 2;
   padding: 8px 0;
-  background: linear-gradient(180deg, rgba(251, 249, 255, 0.95), rgba(251, 249, 255, 0.75));
-  backdrop-filter: blur(6px);
 }
 .workload-summary { font-size: 12px; }
 .workload-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; }
