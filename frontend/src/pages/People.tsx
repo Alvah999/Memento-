@@ -58,9 +58,9 @@ export function PeoplePage() {
         </div>
       </div>
       <section className="panel-surface">
-        <p className="eyebrow">PPL · Workload Summary</p>
-        <h2>People × period</h2>
-        <p className="muted">Unique projects, tasks, planned hours and Unknown capacity by period. Pink = conflict risk only.</p>
+        <p className="lede">Calendar / People workload</p>
+        <h2>Who is working on how many projects?</h2>
+        <p className="muted">Unique active projects per person · pink marks high / conflict load</p>
         <WorkloadMatrix />
       </section>
     </div>
