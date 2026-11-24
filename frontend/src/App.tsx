@@ -38,20 +38,20 @@ import { CrmPage } from "./pages/Crm";
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean; show?: (me: Me) => boolean };
 
 const PRIMARY_NAV: NavItem[] = [
-  { path: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { path: "/projects", label: "Projects", icon: FolderKanban },
-  { path: "/tasks", label: "Tasks", icon: ListTodo },
-  { path: "/files", label: "Materials", icon: Files },
-  { path: "/chats", label: "Chats", icon: MessageSquare },
-  { path: "/calendar", label: "Calendar", icon: CalendarDays },
+  { path: "/", label: "Самбар", icon: LayoutDashboard, end: true },
+  { path: "/projects", label: "Төсөл", icon: FolderKanban },
+  { path: "/tasks", label: "Ажил", icon: ListTodo },
+  { path: "/files", label: "Материал", icon: Files },
+  { path: "/chats", label: "Чат", icon: MessageSquare },
+  { path: "/calendar", label: "Хуанли", icon: CalendarDays },
 ];
 
 const MANAGEMENT_NAV: NavItem[] = [
-  { path: "/people", label: "People", icon: Users },
+  { path: "/people", label: "Хүмүүс", icon: Users },
   { path: "/crm", label: "CRM", icon: Contact, show: (me) => me.permissions.manage },
-  { path: "/finance", label: "Finance", icon: Wallet, show: (me) => me.permissions.finance },
-  { path: "/reports", label: "Reports", icon: FileBarChart2, show: (me) => me.permissions.finance },
-  { path: "/settings", label: "Settings", icon: Settings },
+  { path: "/finance", label: "Санхүү", icon: Wallet, show: (me) => me.permissions.finance },
+  { path: "/reports", label: "Тайлан", icon: FileBarChart2, show: (me) => me.permissions.finance },
+  { path: "/settings", label: "Тохиргоо", icon: Settings },
 ];
 
 const MANAGEMENT_PATHS = MANAGEMENT_NAV.map((item) => item.path);
@@ -184,7 +184,7 @@ function Shell() {
           <BrandSwitcher />
         </div>
         <nav>
-          <div className="nav-section">Workspace</div>
+          <div className="nav-section">Ажлын хэсэг</div>
           {primary.map(renderLink)}
           <div className={`nav-group ${managementOpen ? "open" : ""}`}>
             <button
@@ -195,7 +195,7 @@ function Shell() {
             >
               <span className="nav-label">
                 <Users size={16} strokeWidth={1.9} aria-hidden="true" />
-                Management
+                Удирдлага
               </span>
               <ChevronDown className="nav-chevron" size={14} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -210,7 +210,7 @@ function Shell() {
           >
             <span className="nav-label">
               <Globe2 size={16} strokeWidth={1.9} aria-hidden="true" />
-              Client Portal
+              Харилцагчийн портал
             </span>
           </NavLink>
         </nav>
@@ -231,7 +231,7 @@ function Shell() {
             Цэс
           </button>
           <div style={{ position: "relative", flex: 1 }}>
-            <input className="search" placeholder="Search brands, projects, tasks…" value={q} onChange={(event) => onSearch(event.target.value)} />
+            <input className="search" placeholder="Брэнд, төсөл, ажил хайх…" value={q} onChange={(event) => onSearch(event.target.value)} />
             {hits.length > 0 && (
               <div className="card" style={{ position: "absolute", top: 48, width: "min(420px, 70vw)", zIndex: 6, background: "var(--white)", border: "1px solid var(--line)" }}>
                 {hits.map((hit) => (

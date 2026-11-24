@@ -1,12 +1,52 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
-import { WorkloadMatrix } from "../components/WorkloadMatrix";
+import { WorkloadBoard } from "../components/WorkloadBoard";
+import { PortfolioTimeline } from "../components/PortfolioTimeline";
 import { Field, Modal } from "../ui";
 
-type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string; project_id?: string | null };
+type Item = {
+  kind: string;
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  status?: string;
+  project_id?: string | null;
+  project_name?: string;
+  color?: string;
+};
 type Project = { id: string; name: string; brand: { name: string } };
+type View = "calendar" | "timeline" | "workload";
+type Scale = "day" | "month" | "year";
+
+const WEEKDAYS = ["Ня", "Да", "Мя", "Лх", "Пү", "Ба", "Бя"];
+
+function iso(value: Date) {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+}
+
+function overlapsDay(item: Item, key: string) {
+  return item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key;
+}
+
+function overlapsRange(item: Item, start: string, end: string) {
+  return item.start.slice(0, 10) <= end && item.end.slice(0, 10) >= start;
+}
+
+type ProjectChip = { id: string; name: string };
+
+function projectsForItems(items: Item[]): ProjectChip[] {
+  const map = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind === "project") map.set(item.id, item.title);
+    else if (item.kind === "task" && item.project_id) map.set(item.project_id, item.project_name || item.title);
+    else if (item.kind === "event" && item.project_id && item.project_name) map.set(item.project_id, item.project_name);
+  }
+  return [...map.entries()].map(([id, name]) => ({ id, name }));
+}
 
 export function CalendarPage() {
   const { toast } = useApp();
@@ -14,11 +54,12 @@ export function CalendarPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [holidays, setHolidays] = useState<{ date: string; name: string }[]>([]);
   const [cursor, setCursor] = useState(() => new Date());
+  const [scale, setScale] = useState<Scale>("month");
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState<{ id: string; project: { brand: string } }[]>([]);
-  const [view, setView] = useState<"calendar" | "workload">("calendar");
+  const [view, setView] = useState<View>("calendar");
+  const [selected, setSelected] = useState<{ projectId: string; name: string; start: string; end: string } | null>(null);
 
   useEffect(() => {
     api<{ items: Item[]; holidays: { date: string; name: string }[] }>("/calendar/").then((data) => {
@@ -26,23 +67,24 @@ export function CalendarPage() {
       setHolidays(data.holidays);
     });
     api<{ results: Project[] }>("/projects/").then((data) => setProjects(data.results));
-    api<{ results: { id: string; project: { brand: string } }[] }>("/tasks/").then((data) => setTasks(data.results));
   }, []);
 
   const scopedItems = useMemo(() => {
     if (isAll) return items;
     const brandProjects = projects.filter((row) => matches(row.brand.name));
     const projectIds = new Set(brandProjects.map((row) => row.id));
-    const taskIds = new Set(tasks.filter((row) => matches(row.project.brand)).map((row) => row.id));
-    return items.filter((item) => {
-      if (item.kind === "project") return projectIds.has(item.id);
-      if (item.kind === "task") return taskIds.has(item.id);
-      if (item.kind === "event") return !item.project_id || projectIds.has(item.project_id);
-      return false;
-    });
-  }, [items, projects, tasks, matches, isAll]);
+    const nameById = new Map(brandProjects.map((row) => [row.id, row.name]));
+    return items
+      .map((item) => (item.kind === "task" && item.project_id ? { ...item, project_name: item.project_name || nameById.get(item.project_id) } : item))
+      .filter((item) => {
+        if (item.kind === "project") return projectIds.has(item.id);
+        if (item.kind === "task") return !!item.project_id && projectIds.has(item.project_id);
+        if (item.kind === "event") return !item.project_id || projectIds.has(item.project_id);
+        return false;
+      });
+  }, [items, projects, matches, isAll]);
 
-  const cells = useMemo(() => {
+  const monthCells = useMemo(() => {
     const year = cursor.getFullYear();
     const month = cursor.getMonth();
     const first = new Date(year, month, 1);
@@ -51,10 +93,44 @@ export function CalendarPage() {
     return Array.from({ length: 42 }, (_, index) => {
       const date = new Date(start);
       date.setDate(start.getDate() + index);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      return { date, key, inMonth: date.getMonth() === month, items: scopedItems.filter((item) => item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key).slice(0, 3) };
+      const key = iso(date);
+      const dayItems = scopedItems.filter((item) => overlapsDay(item, key));
+      return { date, key, inMonth: date.getMonth() === month, projects: projectsForItems(dayItems), holiday: holidays.find((row) => row.date === key)?.name };
+    });
+  }, [cursor, scopedItems, holidays]);
+
+  const dayKey = iso(cursor);
+  const dayProjects = useMemo(() => projectsForItems(scopedItems.filter((item) => overlapsDay(item, dayKey))), [scopedItems, dayKey]);
+
+  const yearMonths = useMemo(() => {
+    const year = cursor.getFullYear();
+    return Array.from({ length: 12 }, (_, month) => {
+      const start = iso(new Date(year, month, 1));
+      const end = iso(new Date(year, month + 1, 0));
+      const monthItems = scopedItems.filter((item) => overlapsRange(item, start, end));
+      return { month, start, end, label: new Date(year, month, 1).toLocaleString("mn-MN", { month: "long" }), projects: projectsForItems(monthItems) };
     });
   }, [cursor, scopedItems]);
+
+  const selectedTasks = useMemo(() => {
+    if (!selected) return [];
+    return scopedItems.filter(
+      (item) =>
+        item.kind === "task" &&
+        item.project_id === selected.projectId &&
+        overlapsRange(item, selected.start, selected.end),
+    );
+  }, [selected, scopedItems]);
+
+  function shift(direction: -1 | 1) {
+    if (scale === "day") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + direction));
+    else if (scale === "year") setCursor(new Date(cursor.getFullYear() + direction, 0, 1));
+    else setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + direction, 1));
+  }
+
+  function openProject(project: ProjectChip, start: string, end: string) {
+    setSelected({ projectId: project.id, name: project.name, start, end });
+  }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,75 +146,173 @@ export function CalendarPage() {
         },
       });
       setOpen(false);
-      toast("Уулзалт нэмэгдлээ.");
-      const data = await api<{ items: Item[] }>("/calendar/");
+      toast("Хадгаллаа.");
+      const data = await api<{ items: Item[]; holidays: { date: string; name: string }[] }>("/calendar/");
       setItems(data.items);
-    } catch (error) { catchError(error, toast); }
+      setHolidays(data.holidays);
+    } catch (error) {
+      catchError(error, toast);
+    }
   }
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="lede">{view === "workload" ? "Calendar / People workload" : "Projects / Tasks / Events"}</p>
-          <h1>{view === "workload" ? "Who is working on how many projects?" : "Calendar"}</h1>
-          {view === "workload" ? (
-            <p className="muted">Illustrative workload counts · unique active projects per person</p>
-          ) : (
-            <p className="muted" style={{ marginTop: 6, fontWeight: 700, color: "var(--ink)", fontSize: 14 }}>
-              {cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-            </p>
-          )}
-        </div>
+    <div className={`page calendar-page ${view === "calendar" ? "calendar-focus" : ""}`}>
+      <div className="page-head calendar-head">
+        <h1>Хуанли</h1>
         <div className="toolbar">
-          <div className="segmented">
-            <button className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>Month</button>
-            <button className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>Workload</button>
+          <div className="segmented" role="tablist" aria-label="Харагдац">
+            <button type="button" className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>Хуанли</button>
+            <button type="button" className={`btn ${view === "timeline" ? "active" : "ghost"}`} onClick={() => setView("timeline")}>Хуваарь</button>
+            <button type="button" className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>Ачаалал</button>
           </div>
           {view === "calendar" && (
             <>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>←</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date())}>Today</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>→</button>
-              <button className="btn" onClick={() => {
+              <div className="segmented" role="group" aria-label="Хэмжээ">
+                {(["day", "month", "year"] as Scale[]).map((value) => (
+                  <button key={value} type="button" className={`btn ${scale === value ? "active" : "ghost"}`} onClick={() => setScale(value)}>
+                    {value === "day" ? "Өдөр" : value === "month" ? "Сар" : "Жил"}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="btn ghost" onClick={() => shift(-1)}>←</button>
+              <button type="button" className="btn ghost" onClick={() => setCursor(new Date())}>Өнөөдөр</button>
+              <button type="button" className="btn ghost" onClick={() => shift(1)}>→</button>
+              <strong className="cal-period">
+                {scale === "day" && `${cursor.getFullYear()}.${String(cursor.getMonth() + 1).padStart(2, "0")}.${String(cursor.getDate()).padStart(2, "0")}`}
+                {scale === "month" && `${cursor.getFullYear()}.${String(cursor.getMonth() + 1).padStart(2, "0")}`}
+                {scale === "year" && `${cursor.getFullYear()}`}
+              </strong>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setPickerProjects(projects.filter((row) => matches(row.brand.name)));
+                  setOpen(true);
+                }}
+              >
+                + Нэмэх
+              </button>
+            </>
+          )}
+          {view === "timeline" && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
                 setPickerProjects(projects.filter((row) => matches(row.brand.name)));
                 setOpen(true);
-              }}>+ New event</button>
-            </>
+              }}
+            >
+              + Нэмэх
+            </button>
           )}
         </div>
       </div>
-      {view === "workload" ? (
-        <section className="panel-surface">
-          <WorkloadMatrix />
-          <p className="muted" style={{ marginTop: 12 }}>Daily count = distinct active projects assigned to the employee on that date</p>
-          <p className="muted">Month / Year tabs aggregate distinct projects per employee in selected period, not summed daily counts.</p>
-        </section>
-      ) : (
-      <>
-      <div className="cal">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <strong key={day} className="muted">{day}</strong>)}
-        {cells.map((cell) => (
-          <div key={cell.key} className="day" style={{ opacity: cell.inMonth ? 1 : 0.45 }}>
-            <b>{cell.date.getDate()}</b>
-            {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
-            <ul>{cell.items.map((item) => <li key={item.kind + item.id} className={`kind-${item.kind}`}>{item.title}</li>)}</ul>
+
+      {view === "timeline" && <PortfolioTimeline />}
+      {view === "workload" && <WorkloadBoard />}
+
+      {view === "calendar" && (
+        <div className={`cal-shell ${selected ? "with-detail" : ""}`}>
+          <div className="cal-main">
+            {scale === "day" && (
+              <div className="cal-day">
+                {dayProjects.length === 0 && <div className="empty">Төсөл алга</div>}
+                {dayProjects.map((project) => (
+                  <button key={project.id} type="button" className="cal-project-row" onClick={() => openProject(project, dayKey, dayKey)}>
+                    {project.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {scale === "month" && (
+              <div className="cal cal-large">
+                {WEEKDAYS.map((day) => (
+                  <strong key={day} className="muted cal-weekday">{day}</strong>
+                ))}
+                {monthCells.map((cell) => (
+                  <div key={cell.key} className={`day ${cell.inMonth ? "" : "out"}`}>
+                    <div className="day-top">
+                      <b>{cell.date.getDate()}</b>
+                      {cell.holiday && <span className="muted day-holiday">{cell.holiday}</span>}
+                    </div>
+                    <ul>
+                      {cell.projects.map((project) => (
+                        <li key={project.id}>
+                          <button type="button" className="cal-project" onClick={() => openProject(project, cell.key, cell.key)}>
+                            {project.name}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {scale === "year" && (
+              <div className="cal-year">
+                {yearMonths.map((month) => (
+                  <section key={month.month} className="cal-year-month">
+                    <header>
+                      <strong>{cursor.getFullYear()}.{String(month.month + 1).padStart(2, "0")}</strong>
+                      <button type="button" className="btn ghost" onClick={() => { setCursor(new Date(cursor.getFullYear(), month.month, 1)); setScale("month"); }}>
+                        Сар
+                      </button>
+                    </header>
+                    <ul>
+                      {month.projects.slice(0, 8).map((project) => (
+                        <li key={project.id}>
+                          <button type="button" className="cal-project" onClick={() => openProject(project, month.start, month.end)}>
+                            {project.name}
+                          </button>
+                        </li>
+                      ))}
+                      {month.projects.length > 8 && <li className="muted">+{month.projects.length - 8}</li>}
+                      {month.projects.length === 0 && <li className="muted">—</li>}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
-        ))}
-      </div>
-      <div className="cal-legend" aria-label="Legend">
-        <span><i style={{ background: "var(--chip-project)" }} /> Project</span>
-        <span><i style={{ background: "var(--chip-task)" }} /> Task</span>
-        <span><i style={{ background: "var(--chip-meeting)" }} /> Meeting</span>
-        <span><i style={{ background: "var(--chip-approval)" }} /> Approval</span>
-      </div>
-      </>
+
+          {selected && (
+            <aside className="cal-detail" aria-label="Төслийн ажил">
+              <div className="page-head" style={{ alignItems: "flex-start" }}>
+                <div>
+                  <h2 style={{ fontSize: 18 }}>{selected.name}</h2>
+                </div>
+                <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Хаах</button>
+              </div>
+              <div className="cal-task-list">
+                {selectedTasks.map((task) => (
+                  <Link key={task.id} className="cal-task" to={`/tasks?task=${task.id}`}>
+                    <strong>{task.title}</strong>
+                    <span className="muted">{task.start.slice(0, 10)} → {task.end.slice(0, 10)}</span>
+                  </Link>
+                ))}
+                {selectedTasks.length === 0 && <div className="empty">Ажил алга</div>}
+              </div>
+              <Link className="btn" to={`/projects/${selected.projectId}`}>Төсөл</Link>
+            </aside>
+          )}
+        </div>
       )}
+
       {open && (
-        <Modal title="Уулзалт" onClose={() => setOpen(false)}>
+        <Modal title="Нэмэх" onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
-            <Field label="Нэр"><input name="title" required /></Field>
-            <Field label="Төсөл"><select name="project_id"><option value="">Байхгүй</option>{pickerProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
+            <Field label="Гарчиг"><input name="title" required /></Field>
+            <Field label="Төсөл">
+              <select name="project_id">
+                <option value="">—</option>
+                {pickerProjects.map((project) => (
+                  <option key={project.id} value={project.id}>{project.name}</option>
+                ))}
+              </select>
+            </Field>
             <Field label="Өдөр"><input name="day" type="date" required /></Field>
             <Field label="Эхлэх"><input name="start" type="time" required defaultValue="10:00" /></Field>
             <Field label="Дуусах"><input name="end" type="time" required defaultValue="11:00" /></Field>
