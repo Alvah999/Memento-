@@ -47,8 +47,15 @@ function periodWindow(scale: Scale, anchor: Date) {
     const start = new Date(anchor.getFullYear(), q * 3, 1);
     const end = new Date(anchor.getFullYear(), q * 3 + 3, 0);
     const columns: Date[] = [];
-    for (let day = 1; day <= end.getDate(); day += 7) columns.push(new Date(anchor.getFullYear(), q * 3, day));
-    return { start, end, columns, label: (d: Date) => String(d.getDate()) };
+    for (let cursor = new Date(start); cursor <= end; cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7)) {
+      columns.push(new Date(cursor));
+    }
+    return {
+      start,
+      end,
+      columns,
+      label: (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    };
   }
   const start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
   const end = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0);
@@ -57,12 +64,29 @@ function periodWindow(scale: Scale, anchor: Date) {
   return { start, end, columns, label: (d: Date) => String(d.getDate()) };
 }
 
+function shiftAnchor(scale: Scale, anchor: Date, direction: -1 | 1) {
+  if (scale === "year") return new Date(anchor.getFullYear() + direction, 0, 1);
+  if (scale === "quarter") return new Date(anchor.getFullYear(), anchor.getMonth() + direction * 3, 1);
+  return new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1);
+}
+
 function isAtRisk(project: Project, today: Date) {
   if (project.status === "done" || project.archived) return false;
   const due = parseDay(project.due_date);
   if (due < today && project.progress < 100) return true;
   if (project.priority === "urgent" || project.priority === "high") return project.progress < 80;
   return false;
+}
+
+function barGeometry(project: Project, periodStart: Date, periodEnd: Date, span: number) {
+  const start = parseDay(project.start_date);
+  const end = parseDay(project.due_date);
+  if (end < periodStart || start > periodEnd) return null;
+  const clippedStart = start < periodStart ? periodStart : start;
+  const clippedEnd = end > periodEnd ? periodEnd : end;
+  const left = Math.max(0, Math.min(100, (daysBetween(periodStart, clippedStart) / span) * 100));
+  const width = Math.max(2, Math.min(100 - left, ((daysBetween(clippedStart, clippedEnd) + 1) / span) * 100));
+  return { left, width };
 }
 
 export function PortfolioTimeline() {
@@ -115,9 +139,9 @@ export function PortfolioTimeline() {
               </button>
             ))}
           </div>
-          <button type="button" className="btn ghost" onClick={() => setAnchor(new Date(anchor.getFullYear(), anchor.getMonth() - 1, 1))}>←</button>
+          <button type="button" className="btn ghost" onClick={() => setAnchor(shiftAnchor(scale, anchor, -1))}>←</button>
           <button type="button" className="btn ghost" onClick={() => setAnchor(new Date())}>Today</button>
-          <button type="button" className="btn ghost" onClick={() => setAnchor(new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1))}>→</button>
+          <button type="button" className="btn ghost" onClick={() => setAnchor(shiftAnchor(scale, anchor, 1))}>→</button>
         </div>
       </div>
 
@@ -135,10 +159,7 @@ export function PortfolioTimeline() {
           <div key={group.name} className="timeline-group">
             <div className="timeline-group-title">{group.name}</div>
             {group.projects.map((project) => {
-              const start = parseDay(project.start_date);
-              const end = parseDay(project.due_date);
-              const left = Math.max(0, Math.min(100, (daysBetween(period.start, start) / span) * 100));
-              const width = Math.max(2, Math.min(100 - left, ((daysBetween(start, end) + 1) / span) * 100));
+              const geometry = barGeometry(project, period.start, period.end, span);
               const risk = isAtRisk(project, today);
               const progress = Math.max(0, Math.min(100, project.progress || 0));
               return (
@@ -153,9 +174,11 @@ export function PortfolioTimeline() {
                     <span className="muted">{project.manager.name}</span>
                   </div>
                   <div className="timeline-track">
-                    <div className={`timeline-bar ${risk ? "risk" : ""}`} style={{ left: `${left}%`, width: `${width}%` }}>
-                      <span style={{ width: `${progress}%` }} />
-                    </div>
+                    {geometry && (
+                      <div className={`timeline-bar ${risk ? "risk" : ""}`} style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }}>
+                        <span style={{ width: `${progress}%` }} />
+                      </div>
+                    )}
                   </div>
                 </button>
               );

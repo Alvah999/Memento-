@@ -772,14 +772,16 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   padding: 6px;
   position: relative;
 }
-.overlap-cell .bar {
+.overlap-cell .overlap-mark {
+  position: relative;
+  top: auto;
   display: block;
   height: 5px;
   border-radius: 99px;
   max-width: 100%;
 }
-.overlap-cell .bar.project { background: var(--purple); }
-.overlap-cell .bar.task { background: #4C93E8; }
+.overlap-cell .overlap-mark.project { background: var(--purple); }
+.overlap-cell .overlap-mark.task { background: #4C93E8; }
 .overlap-cell em {
   font-style: normal;
   font-size: 10px;

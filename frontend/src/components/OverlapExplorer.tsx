@@ -49,10 +49,64 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function formatDayLabel(key: string, span: Span) {
+function weekBounds(anchor: string) {
+  const monday = new Date(`${anchor}T00:00:00`);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(monday);
+    day.setDate(monday.getDate() + index);
+    return localISODate(day);
+  });
+}
+
+function monthAnchorsForKeys(keys: string[]) {
+  const months = new Set<string>();
+  for (const key of keys) {
+    months.add(`${key.slice(0, 7)}-01`);
+  }
+  return [...months];
+}
+
+function mergeWorkload(payloads: WorkloadPayload[]): WorkloadPayload {
+  const columns = [...new Set(payloads.flatMap((payload) => payload.columns))].sort();
+  const byPerson = new Map<string, Row>();
+  for (const payload of payloads) {
+    for (const row of payload.rows) {
+      const existing = byPerson.get(row.person.id);
+      if (!existing) {
+        byPerson.set(row.person.id, { ...row, cells: [...row.cells] });
+        continue;
+      }
+      const cellMap = new Map(existing.cells.map((cell) => [cell.key, cell]));
+      for (const cell of row.cells) cellMap.set(cell.key, cell);
+      existing.cells = [...cellMap.values()];
+      existing.totals = {
+        projects: Math.max(existing.totals.projects, row.totals.projects),
+        tasks: Math.max(existing.totals.tasks, row.totals.tasks),
+        effort_hours: existing.totals.effort_hours,
+        workload_percent:
+          existing.totals.workload_percent === null
+            ? row.totals.workload_percent
+            : Math.max(existing.totals.workload_percent, row.totals.workload_percent ?? 0),
+      };
+    }
+  }
+  const summary = payloads.reduce(
+    (acc, payload) => ({
+      people: Math.max(acc.people, payload.summary.people),
+      conflict_people: Math.max(acc.conflict_people, payload.summary.conflict_people),
+      overload_people: Math.max(acc.overload_people, payload.summary.overload_people),
+      conflicts: Math.max(acc.conflicts, payload.summary.conflicts),
+    }),
+    { people: 0, conflict_people: 0, overload_people: 0, conflicts: 0 },
+  );
+  return { columns, rows: [...byPerson.values()], summary };
+}
+
+function formatColumnLabel(key: string, span: Span) {
   const date = new Date(`${key}T00:00:00`);
-  if (span === "year") return String(date.getFullYear());
-  if (span === "month") return date.toLocaleString("en", { month: "short" });
+  if (span === "year") return date.toLocaleString("en", { month: "short" });
+  if (span === "month") return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return date.toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
 }
 
@@ -69,17 +123,32 @@ export function OverlapExplorer() {
 
   useEffect(() => {
     let stop = false;
-    const params = new URLSearchParams({ granularity, anchor });
-    if (!isAll) params.set("brand", brand);
-    api<WorkloadPayload>(`/workload/?${params}`)
-      .then((payload) => {
+    async function load() {
+      try {
+        const paramsFor = (dayAnchor: string) => {
+          const params = new URLSearchParams({ granularity, anchor: dayAnchor });
+          if (!isAll) params.set("brand", brand);
+          return params;
+        };
+        if (span === "week") {
+          const week = weekBounds(anchor);
+          const payloads = await Promise.all(
+            monthAnchorsForKeys(week).map((monthAnchor) => api<WorkloadPayload>(`/workload/?${paramsFor(monthAnchor)}`)),
+          );
+          if (!stop) setData(mergeWorkload(payloads));
+          return;
+        }
+        const payload = await api<WorkloadPayload>(`/workload/?${paramsFor(anchor)}`);
         if (!stop) setData(payload);
-      })
-      .catch((error) => catchError(error, toast));
+      } catch (error) {
+        catchError(error, toast);
+      }
+    }
+    load();
     return () => {
       stop = true;
     };
-  }, [granularity, anchor, brand, isAll, toast]);
+  }, [granularity, anchor, brand, isAll, toast, span]);
 
   useEffect(() => {
     if (!selected) {
@@ -105,15 +174,7 @@ export function OverlapExplorer() {
 
   const columns = useMemo(() => {
     if (!data) return [];
-    if (span === "week") {
-      const monday = new Date(`${anchor}T00:00:00`);
-      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-      return Array.from({ length: 7 }, (_, index) => {
-        const day = new Date(monday);
-        day.setDate(monday.getDate() + index);
-        return localISODate(day);
-      }).filter((key) => data.columns.includes(key));
-    }
+    if (span === "week") return weekBounds(anchor);
     return data.columns;
   }, [data, span, anchor]);
 
@@ -144,7 +205,7 @@ export function OverlapExplorer() {
               <tr>
                 <th scope="col">Employee / Active work</th>
                 {columns.map((key) => (
-                  <th key={key} scope="col">{formatDayLabel(key, span)}</th>
+                  <th key={key} scope="col">{formatColumnLabel(key, span)}</th>
                 ))}
               </tr>
             </thead>
@@ -176,8 +237,14 @@ export function OverlapExplorer() {
                             className={`overlap-cell ${high ? "high" : ""} ${active ? "active" : ""}`}
                             onClick={() => setSelected({ personId: row.person.id, name: row.person.name, day: key })}
                           >
-                            <span className="bar project" style={{ width: `${Math.min(100, Math.max(cell.projects ? 12 : 0, cell.projects * 18))}%` }} />
-                            <span className="bar task" style={{ width: `${Math.min(100, Math.max(cell.tasks ? 12 : 0, cell.tasks * 12))}%` }} />
+                            <span
+                              className="overlap-mark project"
+                              style={{ width: `${Math.min(100, Math.max(cell.projects ? 12 : 0, cell.projects * 18))}%` }}
+                            />
+                            <span
+                              className="overlap-mark task"
+                              style={{ width: `${Math.min(100, Math.max(cell.tasks ? 12 : 0, cell.tasks * 12))}%` }}
+                            />
                             <em>{plural(overlaps, "overlap", "overlaps")}</em>
                           </button>
                         </td>
@@ -207,7 +274,7 @@ export function OverlapExplorer() {
             <div>
               <p className="lede">Selected overlap</p>
               <h2 style={{ fontSize: 18 }}>
-                {formatDayLabel(selected.day, "week")} · {selected.name}
+                {formatColumnLabel(selected.day, span)} · {selected.name}
               </h2>
             </div>
             <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Close</button>
