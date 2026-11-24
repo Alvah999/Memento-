@@ -45,6 +45,10 @@ function localISODate(value = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 function formatDayLabel(key: string, span: Span) {
   const date = new Date(`${key}T00:00:00`);
   if (span === "year") return String(date.getFullYear());
@@ -156,7 +160,7 @@ export function OverlapExplorer() {
                       <div className="person-cell">
                         <strong>{row.person.name}</strong>
                         <span className={hot ? "load-hot" : "muted"}>
-                          {totalProjects} projects · {totalTasks} tasks
+                          {plural(totalProjects, "project", "projects")} · {plural(totalTasks, "task", "tasks")}
                         </span>
                       </div>
                     </th>
@@ -174,7 +178,7 @@ export function OverlapExplorer() {
                           >
                             <span className="bar project" style={{ width: `${Math.min(100, Math.max(cell.projects ? 12 : 0, cell.projects * 18))}%` }} />
                             <span className="bar task" style={{ width: `${Math.min(100, Math.max(cell.tasks ? 12 : 0, cell.tasks * 12))}%` }} />
-                            <em>{overlaps} overlaps</em>
+                            <em>{plural(overlaps, "overlap", "overlaps")}</em>
                           </button>
                         </td>
                       );
@@ -214,7 +218,7 @@ export function OverlapExplorer() {
               <div className="stat-card">
                 <span className="muted">Active on this period</span>
                 <b style={{ fontSize: 18 }}>
-                  {new Set(detail.items.map((item) => item.project.id)).size} projects · {detail.items.length} tasks
+                  {plural(new Set(detail.items.map((item) => item.project.id)).size, "project", "projects")} · {plural(detail.items.length, "task", "tasks")}
                 </b>
               </div>
               <h3 style={{ fontSize: 14, marginTop: 8 }}>Simultaneous projects</h3>
