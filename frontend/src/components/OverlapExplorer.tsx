@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useBrand } from "../brand";
 import { catchError, useApp } from "../App";
@@ -36,10 +35,10 @@ type Detail = {
   overlaps: { left_id: string; right_id: string; kind: string }[];
 };
 
-type Span = "week" | "month" | "year";
+type Span = "day" | "month" | "year";
 
 const SPAN_LABEL: Record<Span, string> = {
-  week: "Долоо хоног",
+  day: "Өдөр",
   month: "Сар",
   year: "Жил",
 };
@@ -117,13 +116,13 @@ function formatColumnLabel(key: string, span: Span) {
 export function OverlapExplorer() {
   const { toast } = useApp();
   const { brand, isAll } = useBrand();
-  const [span, setSpan] = useState<Span>("week");
+  const [span, setSpan] = useState<Span>("day");
   const [anchor, setAnchor] = useState(() => localISODate());
   const [data, setData] = useState<WorkloadPayload | null>(null);
   const [selected, setSelected] = useState<{ personId: string; name: string; day: string } | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
 
-  const granularity = span === "week" ? "day" : span === "month" ? "week" : "month";
+  const granularity = span === "day" ? "day" : span === "month" ? "week" : "month";
 
   useEffect(() => {
     let stop = false;
@@ -134,7 +133,7 @@ export function OverlapExplorer() {
           if (!isAll) params.set("brand", brand);
           return params;
         };
-        if (span === "week") {
+        if (span === "day") {
           const week = weekBounds(anchor);
           const payloads = await Promise.all(
             monthAnchorsForKeys(week).map((monthAnchor) => api<WorkloadPayload>(`/workload/?${paramsFor(monthAnchor)}`)),
@@ -163,7 +162,7 @@ export function OverlapExplorer() {
     const params = new URLSearchParams({
       person: selected.personId,
       day: selected.day,
-      granularity: span === "week" ? "day" : span === "month" ? "week" : "month",
+      granularity: span === "day" ? "day" : span === "month" ? "week" : "month",
     });
     if (!isAll) params.set("brand", brand);
     api<Detail>(`/workload/detail/?${params}`)
@@ -178,28 +177,25 @@ export function OverlapExplorer() {
 
   const columns = useMemo(() => {
     if (!data) return [];
-    if (span === "week") return weekBounds(anchor);
+    if (span === "day") return weekBounds(anchor);
     return data.columns;
   }, [data, span, anchor]);
 
-  if (!data) return <div className="empty">Давхцлыг ачаалж байна…</div>;
+  if (!data) return <div className="empty">…</div>;
 
   return (
     <div className={`overlap ${selected ? "with-detail" : ""}`}>
       <div className="overlap-main">
         <div className="timeline-toolbar">
-          <div className="muted">
-            {data.summary.people} хүн · {data.summary.conflicts} зөрчил · {data.summary.overload_people} хэт ачаалал
-          </div>
           <div className="toolbar">
-            <div className="segmented" role="group" aria-label="Давхцлын үе">
-              {(["week", "month", "year"] as Span[]).map((value) => (
+            <div className="segmented" role="group" aria-label="Үе">
+              {(["day", "month", "year"] as Span[]).map((value) => (
                 <button key={value} type="button" className={`btn ${span === value ? "active" : "ghost"}`} onClick={() => setSpan(value)}>
                   {SPAN_LABEL[value]}
                 </button>
               ))}
             </div>
-            <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label="Сонгосон өдөр" />
+            <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label="Өдөр" />
           </div>
         </div>
 
@@ -207,7 +203,7 @@ export function OverlapExplorer() {
           <table className="overlap-table">
             <thead>
               <tr>
-                <th scope="col">Ажилтан / Идэвхтэй ажил</th>
+                <th scope="col">Хүн</th>
                 {columns.map((key) => (
                   <th key={key} scope="col">{formatColumnLabel(key, span)}</th>
                 ))}
@@ -265,47 +261,29 @@ export function OverlapExplorer() {
             </tbody>
           </table>
         </div>
-        <div className="cal-legend" aria-label="Давхцлын тайлбар">
-          <span><i style={{ background: "var(--purple)" }} /> Төслийн идэвх</span>
-          <span><i style={{ background: "#4C93E8" }} /> Ажлын давхцал</span>
-          <span><i style={{ background: "var(--conflict-soft)", border: "1px solid var(--conflict)" }} /> Өндөр зэрэгцээ ачаалал</span>
-        </div>
       </div>
 
       {selected && (
-        <aside className="overlap-detail" aria-label="Сонгосон давхцал">
+        <aside className="overlap-detail" aria-label="Давхцал">
           <div className="page-head" style={{ alignItems: "flex-start" }}>
             <div>
-              <p className="lede">Сонгосон давхцал</p>
               <h2 style={{ fontSize: 18 }}>
                 {formatColumnLabel(selected.day, span)} · {selected.name}
               </h2>
             </div>
             <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Хаах</button>
           </div>
-          {!detail && <div className="empty">Ачаалж байна…</div>}
+          {!detail && <div className="empty">…</div>}
           {detail && (
-            <>
-              <div className="stat-card">
-                <span className="muted">Энэ үед идэвхтэй</span>
-                <b style={{ fontSize: 18 }}>
-                  {new Set(detail.items.map((item) => item.project.id)).size} төсөл · {detail.items.length} ажил
-                </b>
-              </div>
-              <h3 style={{ fontSize: 14, marginTop: 8 }}>Зэрэгцээ төслүүд</h3>
-              <div className="overlap-list">
-                {[...new Map(detail.items.map((item) => [item.project.id, item])).values()].map((item) => (
-                  <div key={item.project.id} className={`overlap-item ${item.status === "revision" || item.status === "in_review" ? "warn" : ""}`}>
-                    <strong>{item.project.brand} · {item.project.name}</strong>
-                    <span className="muted">{item.title}</span>
-                  </div>
-                ))}
-                {detail.items.length === 0 && <div className="muted">Энэ нүдэнд давхцсан хуваарилалт алга.</div>}
-              </div>
-              <Link className="btn" to="/calendar" onClick={() => setSelected(null)} style={{ marginTop: 12 }}>
-                Бүх давхцлыг харах
-              </Link>
-            </>
+            <div className="overlap-list">
+              {[...new Map(detail.items.map((item) => [item.project.id, item])).values()].map((item) => (
+                <div key={item.project.id} className={`overlap-item ${item.status === "revision" || item.status === "in_review" ? "warn" : ""}`}>
+                  <strong>{item.project.name}</strong>
+                  <span className="muted">{item.title}</span>
+                </div>
+              ))}
+              {detail.items.length === 0 && <div className="muted">—</div>}
+            </div>
           )}
         </aside>
       )}

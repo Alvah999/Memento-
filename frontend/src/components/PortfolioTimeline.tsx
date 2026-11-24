@@ -129,13 +129,11 @@ export function PortfolioTimeline() {
 
   const active = visible.filter((row) => row.status === "in_progress" || row.status === "planned" || row.status === "in_review").length;
   const atRisk = visible.filter((row) => isAtRisk(row, today)).length;
-  const taskEstimate = visible.reduce((sum, row) => sum + Math.max(1, Math.round((row.progress || 0) / 10) + 3), 0);
-
   return (
     <div className="timeline">
       <div className="timeline-toolbar">
         <div className="muted">
-          {isAll ? "Бүх брэнд" : brand} · {active} идэвхтэй төсөл · ~{taskEstimate} ажил · {atRisk} эрсдэлтэй
+          {isAll ? "Бүх брэнд" : brand} · {active} төсөл · {atRisk} эрсдэл
         </div>
         <div className="toolbar">
           <div className="segmented" role="group" aria-label="Хуваарийн хэмжээ">
@@ -194,10 +192,9 @@ export function PortfolioTimeline() {
         {groups.length === 0 && <div className="empty">Энэ брэндийн хүрээнд төсөл алга.</div>}
       </div>
 
-      <p className="muted timeline-legend">Нил ягаан = явц · Ягаан = эрсдэл · Төсөл сонгоод дэлгэрэнгүйг нээнэ</p>
       {selected && (
         <div className="timeline-selected">
-          <Link className="btn" to={`/projects/${selected}`}>Төслийн дэлгэрэнгүй</Link>
+          <Link className="btn" to={`/projects/${selected}`}>Төсөл</Link>
         </div>
       )}
     </div>

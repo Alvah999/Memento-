@@ -1015,7 +1015,18 @@ class CalendarView(APIView):
             items.append({"kind": "project", "id": str(project.id), "title": project.name, "start": project.start_date.isoformat(), "end": project.due_date.isoformat(), "color": project.brand.color})
         tasks = task_qs(membership).filter(parent__isnull=True).select_related("project__brand")
         for task in tasks:
-            items.append({"kind": "task", "id": str(task.id), "title": task.title, "start": (task.start_date or task.due_date).isoformat(), "end": task.due_date.isoformat(), "status": task.status})
+            items.append(
+                {
+                    "kind": "task",
+                    "id": str(task.id),
+                    "title": task.title,
+                    "start": (task.start_date or task.due_date).isoformat(),
+                    "end": task.due_date.isoformat(),
+                    "status": task.status,
+                    "project_id": str(task.project_id),
+                    "project_name": task.project.name,
+                }
+            )
         events = CalendarEvent.objects.filter(organization=membership.organization).filter(Q(project__isnull=True) | Q(project__in=projects))
         for event in events:
             items.append(
