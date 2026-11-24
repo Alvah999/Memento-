@@ -184,6 +184,7 @@ function Shell() {
           <BrandSwitcher />
         </div>
         <nav>
+          <div className="nav-section">Workspace</div>
           {primary.map(renderLink)}
           <div className={`nav-group ${managementOpen ? "open" : ""}`}>
             <button
@@ -202,7 +203,11 @@ function Shell() {
               {management.map(renderLink)}
             </div>
           </div>
-          <NavLink to="/portal" className={({ isActive }) => (isActive ? "active" : "")} onClick={() => setOpen(false)}>
+          <NavLink
+            to="/portal"
+            className={({ isActive }) => `portal-link${isActive ? " active" : ""}`}
+            onClick={() => setOpen(false)}
+          >
             <span className="nav-label">
               <Globe2 size={16} strokeWidth={1.9} aria-hidden="true" />
               Client Portal
@@ -226,9 +231,9 @@ function Shell() {
             Цэс
           </button>
           <div style={{ position: "relative", flex: 1 }}>
-            <input className="search" placeholder="Брэнд, төсөл, ажил хайх" value={q} onChange={(event) => onSearch(event.target.value)} />
+            <input className="search" placeholder="Search brands, projects, tasks…" value={q} onChange={(event) => onSearch(event.target.value)} />
             {hits.length > 0 && (
-              <div className="card" style={{ position: "absolute", top: 48, width: "min(420px, 70vw)", zIndex: 6 }}>
+              <div className="card" style={{ position: "absolute", top: 48, width: "min(420px, 70vw)", zIndex: 6, background: "var(--white)", border: "1px solid var(--line)" }}>
                 {hits.map((hit) => (
                   <button
                     key={hit.kind + hit.id}
@@ -249,11 +254,8 @@ function Shell() {
             )}
           </div>
           <div className="who">
-            <div>
-              <strong>{me.name}</strong>
-              <div className="muted">{roleLabel[me.role]}</div>
-            </div>
-            <div className="avatar">{me.first_name.slice(0, 1)}</div>
+            <strong>{me.name}</strong>
+            <div className="muted">{roleLabel[me.role]}</div>
           </div>
         </header>
         <Routes>

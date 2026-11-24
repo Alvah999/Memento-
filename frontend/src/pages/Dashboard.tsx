@@ -4,8 +4,6 @@ import { api, mnt, taskStatus } from "../api";
 import { useBrand } from "../brand";
 import { Status } from "../ui";
 import { useApp } from "../App";
-import { WorkloadKpiCard } from "../components/WorkloadMatrix";
-
 type Summary = {
   projects: { total: number; active: number; planned: number; done: number };
   tasks: Record<string, number>;
@@ -78,29 +76,62 @@ export function DashboardPage() {
     };
   }, [me?.permissions.finance, isAll, data, financeRows, matches]);
 
+  const brandRows = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of scopedProjects) {
+      const name = row.brand.name;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  }, [scopedProjects]);
+
   if (!data || !me) return <div className="page">Ачаалж байна…</div>;
+  const activeProjects = isAll ? data.projects.active : scopedProjects.filter((row) => row.status === "in_progress").length;
+  const openTasks = Object.entries(taskCounts).reduce((sum, [key, value]) => (key === "done" || key === "overdue" ? sum : sum + value), 0);
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <p className="muted">{me.organization.name} · {brand}</p>
-          <h1>{me.permissions.finance ? "Өнөөдрийн зураг" : "Миний ажил"}</h1>
+          <p className="lede">Overview of projects, tasks and approvals{brand !== "All Brands" ? ` · ${brand}` : ""}</p>
+          <h1>Dashboard</h1>
         </div>
         <p className="muted">Шинэчлэгдсэн {data.refreshed_at.slice(0, 16).replace("T", " ")}</p>
       </div>
       <section className="kpis">
-        <article className="card kpi"><span className="muted">Төсөл</span><b>{isAll ? data.projects.total : scopedProjects.length}</b><span className="muted">{(isAll ? data.projects.active : scopedProjects.filter((row) => row.status === "in_progress").length)} хэрэгжиж буй</span></article>
-        <article className="card kpi"><span className="muted">Хяналтад</span><b>{taskCounts.in_review || 0}</b><span className="muted">{isAll ? data.approvals_pending : "—"} хүлээгдэж буй</span></article>
-        <article className="card kpi"><span className="muted">Хугацаа хэтэрсэн</span><b>{taskCounts.overdue || 0}</b></article>
-        <article className="card kpi"><span className="muted">Ачаалал</span><b>{data.workload.percent ?? "—"}%</b><span className="muted">{data.workload.hours} / {data.workload.capacity} цаг</span></article>
-        <WorkloadKpiCard />
+        <article className="stat-card"><span className="muted">Active projects</span><b>{activeProjects}</b></article>
+        <article className="stat-card"><span className="muted">Open tasks</span><b>{openTasks}</b></article>
+        <article className="stat-card"><span className="muted">Pending approvals</span><b>{isAll ? data.approvals_pending : taskCounts.in_review || 0}</b></article>
       </section>
       <section className="grid-2">
-        <article className="card">
-          <h2>Ойрын ажил</h2>
+        <article className="list-panel">
+          <h2>Projects by brand</h2>
+          {brandRows.map(([name, count]) => (
+            <div key={name} className="row">{name} · {count}</div>
+          ))}
+          {brandRows.length === 0 && <div className="row">No projects</div>}
+        </article>
+        <article className="list-panel">
+          <h2>Upcoming deadlines</h2>
+          {upcoming.slice(0, 6).map((row) => (
+            <div key={row.id} className="row" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>
+              <Link to={`/tasks?task=${row.id}`}>{row.title}</Link>
+              <span className="muted"> · {row.due_date}</span>
+            </div>
+          ))}
+          {upcoming.length === 0 && <div className="row">No open deadlines</div>}
+          {finance && (
+            <div className="row" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>
+              Receivable {mnt(finance.receivable)} · profit {mnt(finance.profit)}
+            </div>
+          )}
+        </article>
+      </section>
+      {upcoming.length > 0 && (
+        <section className="list-panel">
+          <h2>Task detail</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Ажил</th><th>Төлөв</th><th>Дуусах</th><th>Хариуцагч</th></tr></thead>
+              <thead><tr><th>Task</th><th>Status</th><th>Due</th><th>Owner</th></tr></thead>
               <tbody>
                 {upcoming.map((row) => (
                   <tr key={row.id}>
@@ -110,29 +141,11 @@ export function DashboardPage() {
                     <td>{row.assignee.name}</td>
                   </tr>
                 ))}
-                {upcoming.length === 0 && <tr><td colSpan={4} className="empty">Нээлттэй ажил алга.</td></tr>}
               </tbody>
             </table>
           </div>
-        </article>
-        <article className="card">
-          <h2>Ажлын төлөв</h2>
-          {Object.keys(taskStatus).map((key) => (
-            <div key={key} style={{ marginTop: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}><span>{taskStatus[key]}</span><b>{taskCounts[key] || 0}</b></div>
-              <div className="barline"><span style={{ width: `${Math.min(100, (taskCounts[key] || 0) * 20)}%` }} /></div>
-            </div>
-          ))}
-          {finance && (
-            <div style={{ marginTop: 18 }}>
-              <h3>Санхүү</h3>
-              <p>Авлага <b>{mnt(finance.receivable)}</b></p>
-              <p>Тооцоолсон ашиг <b>{mnt(finance.profit)}</b></p>
-              <p className="muted">Үнэ {mnt(finance.contract_amount)} · төлсөн {mnt(finance.received)} · зардал {mnt(finance.expense)}</p>
-            </div>
-          )}
-        </article>
-      </section>
+        </section>
+      )}
     </div>
   );
 }

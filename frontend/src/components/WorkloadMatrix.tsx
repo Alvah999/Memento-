@@ -51,11 +51,10 @@ const GRANULARITIES = [
   ["year", "Year"],
 ] as const;
 
-function heat(density: number, conflict: boolean) {
-  if (conflict) return "var(--conflict-soft)";
-  if (density <= 0) return "transparent";
-  const alpha = Math.min(0.55, 0.08 + density * 0.4);
-  return `rgba(113, 72, 216, ${alpha})`;
+function heatClass(projects: number, conflict: boolean) {
+  if (conflict || projects >= 7) return "heat-high conflict";
+  if (projects >= 3) return "heat-mid";
+  return "";
 }
 
 function localISODate(value = new Date()) {
@@ -132,9 +131,9 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`workload ${compact ? "compact" : ""}`}>
       <div className="workload-toolbar">
-        <div className="toolbar">
+        <div className="segmented" role="group" aria-label="Period">
           {GRANULARITIES.map(([value, label]) => (
-            <button key={value} type="button" className={`btn ${granularity === value ? "" : "ghost"}`} onClick={() => setGranularity(value)}>
+            <button key={value} type="button" className={`btn ${granularity === value ? "active" : "ghost"}`} onClick={() => setGranularity(value)}>
               {label}
             </button>
           ))}
@@ -189,18 +188,11 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
                     <td key={cell.key}>
                       <button
                         type="button"
-                        className={`matrix-cell ${conflict ? "conflict" : ""}`}
-                        style={{ background: heat(cell.density, conflict) }}
+                        className={`matrix-cell ${heatClass(cell.projects, conflict)}`}
                         title={`${cell.projects} projects · ${cell.tasks} tasks`}
                         onClick={() => setSelected({ personId: row.person.id, day: cell.key, name: row.person.name })}
                       >
-                        <span className="count-p" aria-label={`${cell.projects} projects`}>
-                          {cell.projects}
-                        </span>
-                        <span className="sep">/</span>
-                        <span className="count-t" aria-label={`${cell.tasks} tasks`}>
-                          {cell.tasks}
-                        </span>
+                        <span aria-label={`${cell.projects} projects`}>{cell.projects} projects</span>
                         {conflict && <span className="conflict-dot" aria-label="Conflict" />}
                       </button>
                     </td>

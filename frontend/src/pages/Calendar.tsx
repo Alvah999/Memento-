@@ -47,8 +47,7 @@ export function CalendarPage() {
     const month = cursor.getMonth();
     const first = new Date(year, month, 1);
     const start = new Date(first);
-    const mondayIndex = (first.getDay() + 6) % 7;
-    start.setDate(1 - mondayIndex);
+    start.setDate(1 - first.getDay());
     return Array.from({ length: 42 }, (_, index) => {
       const date = new Date(start);
       date.setDate(start.getDate() + index);
@@ -81,41 +80,59 @@ export function CalendarPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <p className="muted">Asia/Ulaanbaatar · төсөл ба ажлын хугацаа эх өгөгдлөөс</p>
-          <h1>{cursor.toLocaleDateString("mn-MN", { month: "long", year: "numeric" })}</h1>
+          <p className="lede">{view === "workload" ? "Calendar / People workload" : "Projects / Tasks / Events"}</p>
+          <h1>{view === "workload" ? "Who is working on how many projects?" : "Calendar"}</h1>
+          {view === "workload" ? (
+            <p className="muted">Illustrative workload counts · unique active projects per person</p>
+          ) : (
+            <p className="muted" style={{ marginTop: 6, fontWeight: 700, color: "var(--ink)", fontSize: 14 }}>
+              {cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+            </p>
+          )}
         </div>
         <div className="toolbar">
-          <button className={`btn ${view === "calendar" ? "" : "ghost"}`} onClick={() => setView("calendar")}>Calendar</button>
-          <button className={`btn ${view === "workload" ? "" : "ghost"}`} onClick={() => setView("workload")}>Workload</button>
+          <div className="segmented">
+            <button className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>Month</button>
+            <button className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>Workload</button>
+          </div>
           {view === "calendar" && (
             <>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>Өмнөх</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>Дараах</button>
-              <button className="btn copper" onClick={() => {
+              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>←</button>
+              <button className="btn ghost" onClick={() => setCursor(new Date())}>Today</button>
+              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>→</button>
+              <button className="btn" onClick={() => {
                 setPickerProjects(projects.filter((row) => matches(row.brand.name)));
                 setOpen(true);
-              }}>Уулзалт</button>
+              }}>+ New event</button>
             </>
           )}
         </div>
       </div>
       {view === "workload" ? (
-        <section className="card">
-          <h2>CAL — Workload Matrix</h2>
-          <p className="muted">Distinct project/task counts per person and period. Pink marks conflict risk only.</p>
+        <section className="panel-surface">
           <WorkloadMatrix />
+          <p className="muted" style={{ marginTop: 12 }}>Daily count = distinct active projects assigned to the employee on that date</p>
+          <p className="muted">Month / Year tabs aggregate distinct projects per employee in selected period, not summed daily counts.</p>
         </section>
       ) : (
+      <>
       <div className="cal">
-        {["Да", "Мя", "Лх", "Пү", "Ба", "Бя", "Ня"].map((day) => <strong key={day}>{day}</strong>)}
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <strong key={day} className="muted">{day}</strong>)}
         {cells.map((cell) => (
           <div key={cell.key} className="day" style={{ opacity: cell.inMonth ? 1 : 0.45 }}>
             <b>{cell.date.getDate()}</b>
             {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
-            <ul>{cell.items.map((item) => <li key={item.kind + item.id}>{item.title}</li>)}</ul>
+            <ul>{cell.items.map((item) => <li key={item.kind + item.id} className={`kind-${item.kind}`}>{item.title}</li>)}</ul>
           </div>
         ))}
       </div>
+      <div className="cal-legend" aria-label="Legend">
+        <span><i style={{ background: "var(--chip-project)" }} /> Project</span>
+        <span><i style={{ background: "var(--chip-task)" }} /> Task</span>
+        <span><i style={{ background: "var(--chip-meeting)" }} /> Meeting</span>
+        <span><i style={{ background: "var(--chip-approval)" }} /> Approval</span>
+      </div>
+      </>
       )}
       {open && (
         <Modal title="Уулзалт" onClose={() => setOpen(false)}>
