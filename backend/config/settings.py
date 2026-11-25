@@ -155,9 +155,16 @@ _csrf_defaults = [
     "http://127.0.0.1:5173",
     "http://localhost:5173",
     "https://memento-os.vercel.app",
+    "https://memento-os-omega.vercel.app",
     "https://memento-os-api.vercel.app",
+    "https://memento-os-aaminkhuslen-gmailcoms-projects.vercel.app",
+    "https://memento-os-api-aaminkhuslen-gmailcoms-projects.vercel.app",
 ]
 _csrf_extra = [o.strip() for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+# Also trust the current Vercel request host when present (preview + production aliases).
+_csrf_host = os.environ.get("VERCEL_URL", "").strip()
+if _csrf_host:
+    _csrf_extra.append(f"https://{_csrf_host.removeprefix('https://')}")
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(_csrf_defaults + _csrf_extra))
 CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SAMESITE = "Lax"
