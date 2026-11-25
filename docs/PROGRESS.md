@@ -1,11 +1,24 @@
 # Progress Log
 
+## 2026-11-25 (Asia/Ulaanbaatar) — Preview CORS / same-origin API
+
+### Issue
+Vercel Preview (`memento-9spw4mfjd-…`) → `memento-os-api` lacked `Access-Control-Allow-Origin` because only exact CSRF defaults were allowed, and `VITE_API_BASE` bypassed the SPA `/api` rewrite.
+
+### Fix
+- Allowlist MEMENTO preview hosts in `config/origins.py` (block `memento-os.vercel.app`)
+- CORS middleware before CommonMiddleware; credentialed ACAO for allowlisted origins
+- Frontend prefers same-origin `/api` on MEMENTO `*.vercel.app`
+- Preview env: production keeps absolute `VITE_API_BASE`; this PR Preview forces Preview API until prod API ships allowlist
+
+---
+
 ## 2026-11-25 (Asia/Ulaanbaatar) — staging adapters + release readiness
 
 ### Security / stack
 
 - #15 security re-review: **clear** (CI SUCCESS). Bugbot MFA issues resolved.
-- Merge order: **#14 → #15 → staging-adapters**. Both #14 and #15 APPROVED + MERGEABLE.
+- Merge order: **#14 → #15 → #17 → #18**. Both #14 and #15 APPROVED + MERGEABLE.
 - Did **not** merge or touch production.
 
 ### Adapters added (this branch)
@@ -33,6 +46,7 @@
 1. Approve staging branch cost (or provide staging project).  
 2. Approve merge of #14 then #15 when ready.  
 3. Figma upgrade/exports for UI audit.
+4. Approve production API deploy of CORS allowlist so all Previews can use same-origin `/api` rewrite.
 
 ---
 
