@@ -24,5 +24,6 @@ export {
   supabasePortalSummary,
   supabasePortalFeedback,
   supabaseSendPortalFeedback,
+  supabaseDownloadAttachment,
 } from "./modules";
 export { mapSupabaseError } from "./errors";

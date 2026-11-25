@@ -17,5 +17,8 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/already_member|duplicate/i.test(message)) {
     throw new ApiError(409, "Энэ бүртгэл аль хэдийн гишүүн.");
   }
+  if (/read_only/i.test(message)) {
+    throw new ApiError(422, "Дууссан төслийн чат зөвхөн уншина.");
+  }
   throw new ApiError(400, message);
 }

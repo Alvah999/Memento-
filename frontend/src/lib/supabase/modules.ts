@@ -1,6 +1,6 @@
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
-import { supabaseListAttachments, supabaseListBrands, supabaseMe } from "./services";
+import { supabaseListBrands, supabaseMe } from "./services";
 
 type Sb = ReturnType<typeof getSupabase>;
 /** Untyped table access until generated types cover all dual-run tables. */
@@ -68,6 +68,7 @@ export type PortalSummary = {
     brand: string;
     project: string;
     version: number;
+    storage_path?: string | null;
   }[];
   feedback_count: number;
 };
@@ -87,60 +88,88 @@ function personName(profile: { first_name?: string; last_name?: string } | null 
   return `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—";
 }
 
+function chatReadOnly(
+  project: { status?: string; archived?: boolean } | null | undefined,
+  client: boolean,
+): boolean {
+  if (client) return true;
+  return Boolean(project?.archived || project?.status === "done");
+}
+
+async function loadConversationProject(conversationId: string): Promise<{
+  status?: string;
+  archived?: boolean;
+  name?: string;
+} | null> {
+  const { data, error } = await from("conversations")
+    .select("id, projects(name, status, archived)")
+    .eq("id", conversationId)
+    .maybeSingle();
+  if (error) mapSupabaseError(error);
+  const project = (data as { projects?: { name?: string; status?: string; archived?: boolean } | null } | null)
+    ?.projects;
+  return project || null;
+}
+
 export async function supabaseListChats(): Promise<ChatListRow[]> {
   const me = await supabaseMe();
   const { data, error } = await from("conversations").select(
-    "id, project_id, projects(name, brands(name))",
+    "id, project_id, projects(name, status, archived, brands(name))",
   );
   if (error) mapSupabaseError(error);
 
-  const conversationIds = ((data || []) as { id: string }[]).map((row) => row.id);
-  const lastByConversation = new Map<string, { body: string; created_at: string }>();
-  const unreadByConversation = new Map<string, number>();
+  const rows = (data || []) as Record<string, unknown>[];
+  const { data: cursors, error: cursorError } = await from("read_cursors")
+    .select("conversation_id, last_read_at")
+    .eq("user_id", me.id);
+  if (cursorError) mapSupabaseError(cursorError);
+  const cursorMap = new Map(
+    ((cursors || []) as { conversation_id: string; last_read_at: string }[]).map((row) => [
+      row.conversation_id,
+      row.last_read_at,
+    ]),
+  );
 
-  if (conversationIds.length) {
-    const { data: messages, error: msgError } = await from("messages")
-      .select("id, conversation_id, body, created_at")
-      .in("conversation_id", conversationIds)
-      .order("created_at", { ascending: false });
-    if (msgError) mapSupabaseError(msgError);
+  // Per-conversation last message + unread (avoids PostgREST 1000-row cap truncating older threads).
+  const stats = await Promise.all(
+    rows.map(async (row) => {
+      const id = String(row.id);
+      const { data: lastRows, error: lastError } = await from("messages")
+        .select("body, created_at, sender_id")
+        .eq("conversation_id", id)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (lastError) mapSupabaseError(lastError);
+      const last = ((lastRows || []) as { body: string; created_at: string; sender_id: string }[])[0];
 
-    const { data: cursors, error: cursorError } = await from("read_cursors")
-      .select("conversation_id, last_read_at")
-      .eq("user_id", me.id);
-    if (cursorError) mapSupabaseError(cursorError);
-    const cursorMap = new Map(
-      ((cursors || []) as { conversation_id: string; last_read_at: string }[]).map((row) => [
-        row.conversation_id,
-        row.last_read_at,
-      ]),
-    );
+      let unreadQuery = from("messages")
+        .select("id", { count: "exact", head: true })
+        .eq("conversation_id", id)
+        .neq("sender_id", me.id);
+      const lastRead = cursorMap.get(id);
+      if (lastRead) unreadQuery = unreadQuery.gt("created_at", lastRead);
+      const { count, error: unreadError } = await unreadQuery;
+      if (unreadError) mapSupabaseError(unreadError);
 
-    for (const row of (messages || []) as {
-      id: string;
-      conversation_id: string;
-      body: string;
-      created_at: string;
-    }[]) {
-      if (!lastByConversation.has(row.conversation_id)) {
-        lastByConversation.set(row.conversation_id, { body: row.body, created_at: row.created_at });
-      }
-      const lastRead = cursorMap.get(row.conversation_id);
-      if (!lastRead || row.created_at > lastRead) {
-        unreadByConversation.set(row.conversation_id, (unreadByConversation.get(row.conversation_id) || 0) + 1);
-      }
-    }
-  }
+      return { id, last: last?.body || "", unread: count || 0 };
+    }),
+  );
+  const statsById = new Map(stats.map((row) => [row.id, row]));
 
-  return ((data || []) as Record<string, unknown>[]).map((row) => {
-    const project = row.projects as { name?: string; brands?: { name?: string } | null } | null;
-    const last = lastByConversation.get(String(row.id));
+  return rows.map((row) => {
+    const project = row.projects as {
+      name?: string;
+      status?: string;
+      archived?: boolean;
+      brands?: { name?: string } | null;
+    } | null;
+    const stat = statsById.get(String(row.id));
     return {
       id: String(row.id),
       project: { name: project?.name || "", brand: project?.brands?.name || "" },
-      read_only: me.permissions.client,
-      last_message: last?.body || "",
-      unread: unreadByConversation.get(String(row.id)) || 0,
+      read_only: chatReadOnly(project, me.permissions.client),
+      last_message: stat?.last || "",
+      unread: stat?.unread || 0,
     };
   });
 }
@@ -150,13 +179,14 @@ export async function supabaseListMessages(conversationId: string): Promise<{
   read_only: boolean;
 }> {
   const me = await supabaseMe();
+  const project = await loadConversationProject(conversationId);
   const { data, error } = await from("messages")
     .select("id, body, created_at, sender_id, profiles:sender_id(first_name, last_name)")
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: true });
   if (error) mapSupabaseError(error);
   return {
-    read_only: me.permissions.client,
+    read_only: chatReadOnly(project, me.permissions.client),
     messages: ((data || []) as Record<string, unknown>[]).map((row) => {
       const profile = row.profiles as { first_name?: string; last_name?: string } | null;
       return {
@@ -173,6 +203,10 @@ export async function supabaseListMessages(conversationId: string): Promise<{
 export async function supabaseSendMessage(conversationId: string, body: string): Promise<void> {
   const me = await supabaseMe();
   if (me.permissions.client) mapSupabaseError({ message: "forbidden", code: "42501" });
+  const project = await loadConversationProject(conversationId);
+  if (chatReadOnly(project, false)) {
+    mapSupabaseError({ message: "read_only", code: "42501" });
+  }
   const { error } = await from("messages").insert({
     conversation_id: conversationId,
     sender_id: me.id,
@@ -210,9 +244,10 @@ export function supabaseSubscribeMessages(conversationId: string, onChange: () =
 }
 
 export async function supabaseFinanceSummary(): Promise<FinanceSummary> {
-  const { data: projects, error } = await from("projects")
-    .select("id, name, brand_id, brands(name), project_finances(contract_amount)")
-    .eq("archived", false);
+  // Include archived projects to match Django project_detail_qs finance totals.
+  const { data: projects, error } = await from("projects").select(
+    "id, name, brand_id, brands(name), project_finances(contract_amount)",
+  );
   if (error) mapSupabaseError(error);
 
   const projectIds = ((projects || []) as { id: string }[]).map((row) => row.id);
@@ -290,12 +325,13 @@ export async function supabaseCrmBrands(): Promise<CrmBrandRow[]> {
   const brands = await supabaseListBrands();
   const details = await Promise.all(
     brands.map(async (brand) => {
+      const status = brand.status || "active";
       const { data, error } = await getSupabase().rpc("rpc_brand_contacts", { p_brand_id: brand.id });
       if (error) {
         return {
           id: brand.id,
           name: brand.name,
-          status: "active",
+          status,
           contacts_hidden: true,
         } satisfies CrmBrandRow;
       }
@@ -303,7 +339,6 @@ export async function supabaseCrmBrands(): Promise<CrmBrandRow[]> {
         client_name?: string;
         contact_email?: string;
         contact_phone?: string;
-        status?: string;
       } | null;
       return {
         id: brand.id,
@@ -311,7 +346,7 @@ export async function supabaseCrmBrands(): Promise<CrmBrandRow[]> {
         client_name: payload?.client_name || "",
         contact_email: payload?.contact_email || "",
         contact_phone: payload?.contact_phone || "",
-        status: payload?.status || "active",
+        status,
         contacts_hidden: false,
       } satisfies CrmBrandRow;
     }),
@@ -362,23 +397,73 @@ export async function supabasePortalSummary(): Promise<PortalSummary> {
       color: String(brand!.color || "#7148D8"),
     }));
 
-  const attachments = await supabaseListAttachments();
-  const materials = attachments.map((row) => ({
-    id: row.id,
-    name: row.name,
-    description: "",
-    kind: row.kind,
-    url: row.url,
-    brand: row.brand_name || "",
-    project: row.project_name || "",
-    version: 1,
-  }));
+  // Only unarchived attachments explicitly shared with this client.
+  const { data: shares, error: shareError } = await from("attachment_shares")
+    .select(
+      "attachment_id, attachments(id, name, description, kind, external_url, storage_path, version, archived, brands(name), projects(name))",
+    )
+    .eq("user_id", me.id);
+  if (shareError) mapSupabaseError(shareError);
+
+  const materials = ((shares || []) as Record<string, unknown>[])
+    .map((row) => row.attachments as Record<string, unknown> | null)
+    .filter((attachment): attachment is Record<string, unknown> => Boolean(attachment) && !attachment!.archived)
+    .map((attachment) => {
+      const brand = attachment.brands as { name?: string } | null;
+      const project = attachment.projects as { name?: string } | null;
+      return {
+        id: String(attachment.id),
+        name: String(attachment.name || ""),
+        description: String(attachment.description || ""),
+        kind: String(attachment.kind || "file"),
+        url: String(attachment.external_url || ""),
+        brand: brand?.name || "",
+        project: project?.name || "",
+        version: Number(attachment.version || 1),
+        storage_path: attachment.storage_path ? String(attachment.storage_path) : null,
+      };
+    });
 
   const { count } = await from("client_feedback")
     .select("id", { count: "exact", head: true })
     .eq("author_id", me.id);
 
   return { brands, materials, feedback_count: count || 0 };
+}
+
+export async function supabaseDownloadAttachment(attachmentId: string, filename: string): Promise<void> {
+  const { data, error } = await from("attachments")
+    .select("id, name, kind, external_url, storage_path")
+    .eq("id", attachmentId)
+    .maybeSingle();
+  if (error) mapSupabaseError(error);
+  const row = data as {
+    name?: string;
+    kind?: string;
+    external_url?: string | null;
+    storage_path?: string | null;
+  } | null;
+  if (!row) throw mapSupabaseError({ message: "not_found", code: "P0002" });
+
+  if (row.kind === "link" && row.external_url) {
+    window.open(row.external_url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  if (!row.storage_path) mapSupabaseError({ message: "file_missing", code: "P0002" });
+
+  const { data: signed, error: signError } = await getSupabase()
+    .storage.from("materials")
+    .createSignedUrl(row.storage_path!, 60);
+  if (signError || !signed?.signedUrl) mapSupabaseError(signError || { message: "signed_url_failed" });
+
+  const response = await fetch(signed.signedUrl);
+  if (!response.ok) mapSupabaseError({ message: "download_failed" });
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename || row.name || "file";
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 export async function supabasePortalFeedback(): Promise<

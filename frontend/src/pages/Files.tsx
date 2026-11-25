@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { api, download } from "../api";
+import { api } from "../api";
 import { useBrand } from "../brand";
-import { listAttachments, listProjects, type AttachmentListRow } from "../lib/data";
+import { downloadAttachment, listAttachments, listProjects, type AttachmentListRow } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { Field, Modal } from "../ui";
 
@@ -64,7 +64,7 @@ export function FilesPage() {
                   {row.kind === "link" ? (
                     <a href={row.url} target="_blank" rel="noreferrer">{row.name}</a>
                   ) : (
-                    <button type="button" className="btn ghost" onClick={() => download(`/attachments/${row.id}/download/`, row.name).catch((error) => catchError(error, toast))}>{row.name}</button>
+                    <button type="button" className="btn ghost" onClick={() => downloadAttachment(row.id, row.name).catch((error) => catchError(error, toast))}>{row.name}</button>
                   )}
                 </td>
                 <td>{row.project_name}</td>
