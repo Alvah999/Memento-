@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useBrand } from "../brand";
+import { listApprovals, type ApprovalListRow } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
-type Row = { id: string; comment: string; requested_by: { name: string }; task: { id: string; title: string; status: string; project: { name: string; brand: string } } };
+type Row = ApprovalListRow;
 
 export function ApprovalsPage() {
   const { toast } = useApp();
@@ -12,7 +13,7 @@ export function ApprovalsPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  async function load() { setRows((await api<{ results: Row[] }>("/approvals/")).results); }
+  async function load() { setRows(await listApprovals()); }
   useEffect(() => { load().catch((error) => catchError(error, toast)); }, []);
   const visible = useMemo(() => rows.filter((row) => matches(row.task.project.brand)), [rows, matches]);
 

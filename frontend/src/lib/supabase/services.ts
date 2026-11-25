@@ -233,6 +233,89 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   });
 }
 
+export type ApprovalListRow = {
+  id: string;
+  comment: string;
+  requested_by: { name: string };
+  task: { id: string; title: string; status: string; project: { name: string; brand: string } };
+};
+
+export type AttachmentListRow = {
+  id: string;
+  name: string;
+  kind: string;
+  url: string;
+  brand_id: string | null;
+  brand_name: string | null;
+  project_name: string | null;
+  uploader: { name: string };
+  created_at: string;
+  shared: { id: string; name: string }[];
+};
+
+export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
+  const { data, error } = await getSupabase()
+    .from("approvals")
+    .select(
+      "id, comment, status, requested_by_id, tasks(id, title, status, projects(name, brands(name))), profiles:requested_by_id(first_name, last_name)",
+    )
+    .eq("status", "pending")
+    .order("requested_at", { ascending: true });
+  if (error) mapSupabaseError(error);
+  return ((data || []) as Record<string, unknown>[]).map((row) => {
+    const task = row.tasks as
+      | { id?: string; title?: string; status?: string; projects?: { name?: string; brands?: { name?: string } | null } | null }
+      | null;
+    const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+    return {
+      id: String(row.id),
+      comment: String(row.comment || ""),
+      requested_by: {
+        name: profile ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—" : "—",
+      },
+      task: {
+        id: String(task?.id || ""),
+        title: String(task?.title || ""),
+        status: String(task?.status || ""),
+        project: {
+          name: task?.projects?.name || "",
+          brand: task?.projects?.brands?.name || "",
+        },
+      },
+    };
+  });
+}
+
+export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
+  const { data, error } = await getSupabase()
+    .from("attachments")
+    .select(
+      "id, name, kind, external_url, storage_path, brand_id, project_id, created_at, uploaded_by_id, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
+    )
+    .order("created_at", { ascending: false });
+  if (error) mapSupabaseError(error);
+  return ((data || []) as Record<string, unknown>[]).map((row) => {
+    const brand = row.brands as { name?: string } | null;
+    const project = row.projects as { name?: string } | null;
+    const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+    const kind = String(row.kind || "file");
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      kind,
+      url: String(row.external_url || ""),
+      brand_id: row.brand_id ? String(row.brand_id) : null,
+      brand_name: brand?.name || null,
+      project_name: project?.name || null,
+      uploader: {
+        name: profile ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—" : "—",
+      },
+      created_at: String(row.created_at || ""),
+      shared: [],
+    };
+  });
+}
+
 export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
   const [projects, tasks] = await Promise.all([supabaseListProjects(), supabaseListTasks()]);
   const { count: approvalsPending } = await getSupabase()

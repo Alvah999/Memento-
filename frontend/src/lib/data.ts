@@ -2,14 +2,18 @@ import { api, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
 import {
   supabaseDashboardSummary,
+  supabaseListApprovals,
+  supabaseListAttachments,
   supabaseListProjects,
   supabaseListTasks,
+  type ApprovalListRow,
+  type AttachmentListRow,
   type DashboardSummary,
   type ProjectListRow,
   type TaskListRow,
 } from "./supabase/services";
 
-export type { DashboardSummary, ProjectListRow, TaskListRow };
+export type { ApprovalListRow, AttachmentListRow, DashboardSummary, ProjectListRow, TaskListRow };
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   if (dataBackend() === "supabase") return supabaseDashboardSummary();
@@ -46,4 +50,16 @@ export async function getFinanceSummary(): Promise<{
     return { projects: [] };
   }
   return api("/finance/summary/");
+}
+
+export async function listApprovals(): Promise<ApprovalListRow[]> {
+  if (dataBackend() === "supabase") return supabaseListApprovals();
+  const data = await api<{ results: ApprovalListRow[] }>("/approvals/");
+  return data.results;
+}
+
+export async function listAttachments(): Promise<AttachmentListRow[]> {
+  if (dataBackend() === "supabase") return supabaseListAttachments();
+  const data = await api<{ results: AttachmentListRow[] }>("/attachments/");
+  return data.results;
 }
