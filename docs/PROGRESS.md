@@ -15,12 +15,12 @@
   - `fetchMe` / `signIn` / `signOut` / `registerAccount` / `changePassword` switch on `VITE_DATA_BACKEND`
   - Seoul RPCs `rpc_submit_registration`, `rpc_registration_status` (migration `20261125_13`)
   - Pending / rejected / suspended gate on login
-- **Module cutover start**: `frontend/src/lib/data.ts` + PostgREST list/summary for Dashboard and Projects table under Supabase flag (default remains Django).
+- **Module cutover start**: `frontend/src/lib/data.ts` + PostgREST list/summary for Dashboard, Projects, Tasks, Approvals, Materials under Supabase flag (default remains Django). Mutations still Django until RPCs land.
 
 ### Next
 
 1. Obtain Figma exports or MCP upgrade → Welcome / Auth / Projects Kanban+Gantt.
-2. Finish module adapters (Tasks, Materials, Chats, CRM, Finance, Reports, Portal).
+2. Finish remaining adapters (Chats Realtime, CRM, Finance ledger, Reports Edge, Portal).
 3. Automated RLS pgTAP / Deno tests.
 4. Vercel Preview against staging — then request prod approval.
 
