@@ -37,18 +37,16 @@ New model changes should go through normal `python manage.py makemigrations` / `
 
 ## Vercel hosting
 
-Preferred public API URL is **same-origin** on the SPA host:
+Best API URL for this setup: **`https://memento-os-api.vercel.app`** (Django on Vercel, `sin1`).
 
-`https://memento-os.vercel.app/api/v1/...`
+SPA: **`https://memento-os-omega.vercel.app`** with `VITE_API_BASE=https://memento-os-api.vercel.app` (credentialed CORS + `SameSite=None` cookies).
 
-The Vite app keeps relative `/api` calls. `frontend/vercel.json` rewrites those to the Django project `memento-os-api` (`https://memento-os-api.vercel.app`). Session cookies stay first-party on the SPA origin.
+| Project | Root | Framework | Production URL |
+|---|---|---|---|
+| `memento-os` | `frontend/` | Vite | https://memento-os-omega.vercel.app |
+| `memento-os-api` | `backend/` | Django | https://memento-os-api.vercel.app |
 
-| Project | Root | Framework |
-|---|---|---|
-| `memento-os` | `frontend/` | Vite |
-| `memento-os-api` | `backend/` | Django |
-
-Production env on the API project: `SUPABASE_DB_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DJANGO_ALLOWED_HOSTS=.vercel.app`, `DJANGO_CSRF_TRUSTED_ORIGINS`.
+API env: `SUPABASE_DB_URL` (session pooler on `aws-1-ap-southeast-1`), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DJANGO_ALLOWED_HOSTS=.vercel.app`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_CROSS_SITE_COOKIES=1`.
 
 ## Cursor MCP + skills
 
