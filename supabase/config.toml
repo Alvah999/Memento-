@@ -1,0 +1,28 @@
+# Supabase CLI project config (Seoul)
+# Link with: supabase link --project-ref njblvebphfsahfhsupfo
+
+project_id = "njblvebphfsahfhsupfo"
+
+[api]
+enabled = true
+
+[db]
+major_version = 17
+
+[auth]
+enabled = true
+enable_signup = true
+enable_confirmations = true
+
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[storage]
+enabled = true
+
+[realtime]
+enabled = true

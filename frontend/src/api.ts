@@ -25,26 +25,43 @@ export class ApiError extends Error {
   }
 }
 
+/** Empty in local Vite (proxy). On Vercel set VITE_API_BASE to the Django host when rewrite proxy is unavailable. */
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") || "";
+
+/** Cached from /auth/csrf/ body — required when csrftoken cookie is on another origin. */
+let cachedCsrf = "";
+
+function apiUrl(path: string) {
+  return `${API_BASE}/api/v1${path}`;
+}
+
 function csrfToken() {
+  if (cachedCsrf) return cachedCsrf;
   const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : "";
 }
 
 export async function ensureCsrf() {
-  await fetch("/api/v1/auth/csrf/", { credentials: "include" });
+  const response = await fetch(apiUrl("/auth/csrf/"), { credentials: "include" });
+  if (!response.ok) return;
+  const data = (await response.json().catch(() => null)) as { csrfToken?: string } | null;
+  if (data?.csrfToken) cachedCsrf = data.csrfToken;
 }
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const method = options.method || "GET";
-  if (method !== "GET") headers["X-CSRFToken"] = csrfToken();
+  if (method !== "GET") {
+    if (!csrfToken()) await ensureCsrf();
+    headers["X-CSRFToken"] = csrfToken();
+  }
   let body: BodyInit | undefined;
   if (options.form) body = options.form;
   else if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(options.body);
   }
-  const response = await fetch(`/api/v1${path}`, { method, credentials: "include", headers, body });
+  const response = await fetch(apiUrl(path), { method, credentials: "include", headers, body });
   if (response.status === 204) return undefined as T;
   const type = response.headers.get("content-type") || "";
   if (!type.includes("application/json")) {
@@ -57,7 +74,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
 }
 
 export async function download(path: string, filename: string) {
-  const response = await fetch(`/api/v1${path}`, { credentials: "include" });
+  const response = await fetch(apiUrl(path), { credentials: "include" });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new ApiError(response.status, data.error?.message || "Таталт амжилтгүй.");
