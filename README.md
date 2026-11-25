@@ -1,6 +1,15 @@
 # MEMENTO OS
 
-Creative agency workspace for MEMENTO VIVERE. React + Django, one organization, fifteen module surfaces from the v1.0 PRD/SRS.
+Creative agency workspace for MEMENTO VIVERE. React + Vite SPA with a **dual-run** backend: Django REST (current production) and Supabase-first (Seoul) under active migration.
+
+## Architecture migration (in progress)
+
+- Plan & matrix: [`docs/SUPABASE_MIGRATION_PLAN.md`](docs/SUPABASE_MIGRATION_PLAN.md), [`docs/SUPABASE_MIGRATION_MATRIX.md`](docs/SUPABASE_MIGRATION_MATRIX.md)
+- Seoul project: `memento-os-seoul` (`njblvebphfsahfhsupfo`, `ap-northeast-2`) — SQL in [`supabase/migrations/`](supabase/migrations/)
+- SPA default: `VITE_DATA_BACKEND=django` (do not remove Django until cutover checks pass)
+- Brand switcher loads brands by **UUID** from the API (UI unchanged)
+- Deploy notes: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+
 
 ## Run
 
