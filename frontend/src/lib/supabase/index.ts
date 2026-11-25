@@ -8,6 +8,8 @@ export {
   supabaseChangePassword,
   supabaseListProjects,
   supabaseListTasks,
+  supabaseListApprovals,
+  supabaseListAttachments,
   supabaseDashboardSummary,
 } from "./services";
 export { mapSupabaseError } from "./errors";

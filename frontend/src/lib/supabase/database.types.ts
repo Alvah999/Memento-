@@ -86,10 +86,66 @@ export type Database = {
           id: string;
           task_id: string;
           status: string;
+          comment: string;
+          requested_by_id: string;
+          requested_at: string;
         };
         Insert: Record<string, unknown>;
         Update: Record<string, unknown>;
-        Relationships: Relationships;
+        Relationships: [
+          {
+            foreignKeyName: "approvals_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "tasks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "approvals_requested_by_id_fkey";
+            columns: ["requested_by_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      attachments: {
+        Row: {
+          id: string;
+          name: string;
+          kind: string;
+          external_url: string | null;
+          storage_path: string | null;
+          brand_id: string | null;
+          project_id: string | null;
+          uploaded_by_id: string | null;
+          created_at: string;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [
+          {
+            foreignKeyName: "attachments_brand_id_fkey";
+            columns: ["brand_id"];
+            isOneToOne: false;
+            referencedRelation: "brands";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attachments_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attachments_uploaded_by_id_fkey";
+            columns: ["uploaded_by_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       memberships: {
         Row: {

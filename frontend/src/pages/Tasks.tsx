@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, priorityLabel, taskStatus } from "../api";
 import { useBrand } from "../brand";
+import { listProjects, listTasks } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
@@ -36,11 +37,13 @@ export function TasksPage() {
   const selected = params.get("task");
 
   async function load() {
-    const query = new URLSearchParams();
-    if (search) query.set("search", search);
-    setRows((await api<{ results: Task[] }>(`/tasks/?${query}`)).results);
+    const rows = await listTasks({ me });
+    const filtered = search
+      ? rows.filter((row) => row.title.toLowerCase().includes(search.toLowerCase()))
+      : rows;
+    setRows(filtered as Task[]);
   }
-  useEffect(() => { load(); }, [search]);
+  useEffect(() => { load(); }, [search, me]);
 
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   useEffect(() => {
@@ -81,11 +84,15 @@ export function TasksPage() {
             </button>
           ))}
           {me?.permissions.manage && <button className="btn copper" onClick={async () => {
-            const listed = (await api<{ results: { id: string; name: string; brand: { name: string } }[] }>("/projects/")).results.filter((row) => matches(row.brand.name));
+            const listed = (await listProjects()).filter((row) => matches(row.brand.name));
             setProjects(listed);
             if (listed[0]) {
-              const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${listed[0].id}/`);
-              setPeople(detail.members || []);
+              try {
+                const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${listed[0].id}/`);
+                setPeople(detail.members || []);
+              } catch {
+                setPeople([]);
+              }
             } else {
               setPeople([]);
             }
