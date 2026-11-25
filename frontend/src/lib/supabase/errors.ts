@@ -2,6 +2,9 @@ import { ApiError } from "../../api";
 
 export function mapSupabaseError(error: { message?: string; code?: string } | null): never {
   const message = error?.message || "Алдаа гарлаа.";
+  if (/read_only/i.test(message)) {
+    throw new ApiError(422, "Дууссан төслийн чат зөвхөн уншина.");
+  }
   if (error?.code === "42501" || /mfa_required|forbidden|not_a_member|suspended|rejected/i.test(message)) {
     if (/mfa_required/i.test(message)) throw new ApiError(403, "MFA шаардлагатай.");
     if (/suspended/i.test(message)) throw new ApiError(403, "Бүртгэл түдгэлзсэн.");
@@ -16,9 +19,6 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   }
   if (/already_member|duplicate/i.test(message)) {
     throw new ApiError(409, "Энэ бүртгэл аль хэдийн гишүүн.");
-  }
-  if (/read_only/i.test(message)) {
-    throw new ApiError(422, "Дууссан төслийн чат зөвхөн уншина.");
   }
   throw new ApiError(400, message);
 }

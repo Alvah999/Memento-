@@ -205,14 +205,20 @@ export async function supabaseSendMessage(conversationId: string, body: string):
   if (me.permissions.client) mapSupabaseError({ message: "forbidden", code: "42501" });
   const project = await loadConversationProject(conversationId);
   if (chatReadOnly(project, false)) {
-    mapSupabaseError({ message: "read_only", code: "42501" });
+    mapSupabaseError({ message: "read_only" });
   }
   const { error } = await from("messages").insert({
     conversation_id: conversationId,
     sender_id: me.id,
     body: body.trim(),
   } as never);
-  if (error) mapSupabaseError(error);
+  if (error) {
+    // RLS reject on done/archived projects surfaces as 42501 — map to read_only UX.
+    if (error.code === "42501" || /row-level security|policy/i.test(error.message || "")) {
+      mapSupabaseError({ message: "read_only" });
+    }
+    mapSupabaseError(error);
+  }
 }
 
 export async function supabaseMarkChatRead(conversationId: string): Promise<void> {
