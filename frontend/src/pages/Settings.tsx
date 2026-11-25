@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { changePassword } from "../lib/auth";
-import { getOrganizationSettings } from "../lib/data";
+import { getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
 import { dataBackend } from "../lib/supabase/client";
 import {
   supabaseMfaCancelEnroll,
@@ -73,13 +73,9 @@ export function SettingsPage() {
 
   async function saveOrg(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (supabaseMode) {
-      toast("Байгууллагын засвар дараагийн адаптерт орно.");
-      return;
-    }
     const form = new FormData(event.currentTarget);
     try {
-      setOrg(await api("/settings/organization/", { method: "PATCH", body: Object.fromEntries(form.entries()) }));
+      setOrg(await updateOrganizationSettings(Object.fromEntries(form.entries()) as Record<string, string>));
       toast("Байгууллага шинэчлэгдлээ.");
     } catch (error) {
       catchError(error, toast);
@@ -112,20 +108,19 @@ export function SettingsPage() {
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>Байгууллага</h2>
           {!me.permissions.org_settings && <p className="muted">Зөвхөн CEO болон Super Admin засна.</p>}
-          {supabaseMode && <p className="muted">Supabase горимд байгууллагын засвар уншина (мутаци дараа).</p>}
           <Field label="Нэр">
-            <input name="name" defaultValue={org.name} disabled={!me.permissions.org_settings || supabaseMode} />
+            <input name="name" defaultValue={org.name} disabled={!me.permissions.org_settings} />
           </Field>
           <Field label="Имэйл">
-            <input name="email" defaultValue={org.email} disabled={!me.permissions.org_settings || supabaseMode} />
+            <input name="email" defaultValue={org.email} disabled={!me.permissions.org_settings} />
           </Field>
           <Field label="Утас">
-            <input name="phone" defaultValue={org.phone} disabled={!me.permissions.org_settings || supabaseMode} />
+            <input name="phone" defaultValue={org.phone} disabled={!me.permissions.org_settings} />
           </Field>
           <Field label="Хаяг">
-            <input name="address" defaultValue={org.address} disabled={!me.permissions.org_settings || supabaseMode} />
+            <input name="address" defaultValue={org.address} disabled={!me.permissions.org_settings} />
           </Field>
-          {me.permissions.org_settings && !supabaseMode && (
+          {me.permissions.org_settings && (
             <button className="btn" type="submit">
               Хадгалах
             </button>

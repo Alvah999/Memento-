@@ -1,65 +1,41 @@
 # Progress Log
 
-## 2026-11-25 (Asia/Ulaanbaatar) — mutations / authz pass
+## 2026-11-25 (Asia/Ulaanbaatar) — staging adapters + release readiness
 
-### Verified environment
+### Security / stack
 
-| Surface | Result |
-|---------|--------|
-| Supabase `njblvebphfsahfhsupfo` (`memento-os-seoul`, `ap-northeast-2`) | `ACTIVE_HEALTHY` |
-| Migrations through `20261125_17_revoke_anon_rpc` | Applied on Seoul |
-| Vercel `memento-os` Preview | Django bridge default (`VITE_API_BASE` set; **no** `VITE_DATA_BACKEND` / `VITE_SUPABASE_*`) |
-| Vercel production env | Supabase integration secrets present (`SUPABASE_*`, `POSTGRES_*`) — **not** wired as `VITE_*`; SPA still Django-first |
-| Preview smoke | HTTP 200 + SPA shell + security headers (`X-Frame-Options=DENY`, nosniff) |
+- #15 security re-review: **clear** (CI SUCCESS). Bugbot MFA issues resolved.
+- Merge order: **#14 → #15 → staging-adapters**. Both #14 and #15 APPROVED + MERGEABLE.
+- Did **not** merge or touch production.
 
-**Verified Preview URL (bugfix head, Django default):**  
-https://memento-9spw4mfjd-aaminkhuslen-gmailcoms-projects.vercel.app  
-Share (expires ~2026-11-26 13:16 Asia/Ulaanbaatar):  
-https://memento-9spw4mfjd-aaminkhuslen-gmailcoms-projects.vercel.app/?_vercel_share=0K5oD7n3r3vuQ6OA5BE5WY51c5uH4gqe  
+### Adapters added (this branch)
 
-Stable branch alias (may lag until new deploy):  
-https://memento-os-git-cursor-me-898951-aaminkhuslen-gmailcoms-projects.vercel.app
+- Approvals decide via `rpc_decide_approval` (migration 18 in repo; **not** applied to Seoul prod).
+- Calendar feed + create via PostgREST/RPC.
+- Reports table aggregations (workload still Django).
+- Settings organization update dual-run.
 
-### Done this pass
+### Staging environment
 
-- Finance payment/expense posts dual-run via `rpc_post_ledger` (`postLedgerEntry`).
-- Notifications list + mark-read dual-run adapters.
-- Settings TOTP MFA enroll/verify UI (Supabase mode, Super Admin / CEO).
-- Migration 17: revoke `anon` EXECUTE on SECURITY DEFINER RPCs/helpers; lock trigger-only fns; fix `set_updated_at` search_path.
-- Authz smoke SQL expanded (`supabase/tests/rls_smoke.sql`) — privilege checks pass on Seoul.
-- Frontend production build: `tsc --noEmit && vite build` OK.
+- **Blocked on billing approval:** Seoul `staging` branch ~$0.01344/hour.
+- Preview remains Django-only; **no** Preview → Seoul prod wiring.
 
-### AuthZ smoke (Seoul)
+### Figma
 
-| Check | Expected | Observed |
-|-------|----------|----------|
-| `project_receivable` anon/auth EXECUTE | false | false / false |
-| `rpc_me` / `rpc_post_ledger` anon EXECUTE | false | false |
-| same RPCs authenticated EXECUTE | true | true |
-| `handle_new_user` anon/auth EXECUTE | false | false |
-| RLS on messages/ledger/notifications/projects/… | on | on |
+- Session opened for Master file; MCP Starter **rate-limited** again (D1 remains).
 
-### Still deferred / blockers
+### Docs
 
-1. **Preview Supabase dual-run:** Preview lacks `VITE_SUPABASE_URL` + publishable key + optional `VITE_DATA_BACKEND=supabase`. Do **not** point Preview at Seoul production data without a staging branch / explicit approval.
-2. **Figma Master UI:** MCP Starter rate-limited / frames not accessible → Welcome / Auth / Kanban+Gantt visual handoff blocked (D1).
-3. **Reports Edge export** (xlsx/pdf) not started.
-4. **Approvals / Settings / Calendar / Workload** mutations still Django in dual-run.
-5. **MIME/size validation** for Storage uploads.
-6. **Suspended membership** blanket on every policy — partially covered; full matrix audit remaining.
-7. **Production release** — not requested; Django bridge preserved (`VITE_DATA_BACKEND` defaults django).
+- `docs/RELEASE_READINESS.md` — tests, blockers, deploy steps.
 
-### Next
+### Next (needs Amka)
 
-1. Human: create Supabase **staging** branch or Preview-only project; set Preview `VITE_*` without production data.
-2. Approvals RPCs + topbar unread badge live subscribe.
-3. Reports Edge Function scaffold.
-4. Figma when assets available.
-5. Request prod approval only after Preview supabase parity smoke.
+1. Approve staging branch cost (or provide staging project).  
+2. Approve merge of #14 then #15 when ready.  
+3. Figma upgrade/exports for UI audit.
 
 ---
 
-## Earlier (same day)
+## Earlier same day
 
-- #11 / #12 merged; #13/#14 module adapters + closed-chat RLS write-lock.
-- Default remains `VITE_DATA_BACKEND=django`.
+- #14 closed-chat RLS; #15 finance/notifications/MFA + anon RPC revoke on Seoul (through migration 17).

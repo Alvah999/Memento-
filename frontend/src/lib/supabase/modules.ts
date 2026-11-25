@@ -1,6 +1,11 @@
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
-import { supabaseListBrands, supabaseMe } from "./services";
+import {
+  supabaseListBrands,
+  supabaseListProjects,
+  supabaseListTasks,
+  supabaseMe,
+} from "./services";
 
 type Sb = ReturnType<typeof getSupabase>;
 /** Untyped table access until generated types cover all dual-run tables. */
@@ -532,6 +537,232 @@ export async function supabaseOrganizationSettings(): Promise<Record<string, str
     timezone: row.timezone || "Asia/Ulaanbaatar",
     currency: row.currency || "MNT",
   };
+}
+
+export async function supabaseUpdateOrganizationSettings(
+  patch: Record<string, string>,
+): Promise<Record<string, string>> {
+  const current = await supabaseOrganizationSettings();
+  const { data, error } = await from("organizations")
+    .update({
+      name: patch.name ?? current.name,
+      email: patch.email ?? current.email,
+      phone: patch.phone ?? current.phone,
+      address: patch.address ?? current.address,
+    } as never)
+    .eq("id", current.id)
+    .select("id, name, email, phone, address, timezone, currency")
+    .single();
+  if (error) mapSupabaseError(error);
+  const row = data as {
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    address: string;
+    timezone: string;
+    currency: string;
+  };
+  return {
+    id: row.id,
+    name: row.name || "",
+    email: row.email || "",
+    phone: row.phone || "",
+    address: row.address || "",
+    timezone: row.timezone || "Asia/Ulaanbaatar",
+    currency: row.currency || "MNT",
+  };
+}
+
+export async function supabaseDecideApproval(
+  approvalId: string,
+  action: "approve" | "request-revision",
+  opts?: { reason?: string; comment?: string },
+): Promise<void> {
+  const { error } = await getSupabase().rpc("rpc_decide_approval", {
+    p_approval_id: approvalId,
+    p_action: action,
+    p_reason: opts?.reason || "",
+    p_comment: opts?.comment || "",
+  });
+  if (error) mapSupabaseError(error);
+}
+
+export type CalendarFeed = {
+  items: {
+    kind: string;
+    id: string;
+    title: string;
+    start: string;
+    end: string;
+    status?: string;
+    project_id?: string | null;
+  }[];
+  holidays: { date: string; name: string }[];
+};
+
+export async function supabaseCalendarFeed(): Promise<CalendarFeed> {
+  const [{ data: events, error: eventError }, { data: holidays, error: holidayError }, projects, tasks] =
+    await Promise.all([
+      from("calendar_events").select("id, title, starts_at, ends_at, project_id").order("starts_at"),
+      from("holidays").select("date, name").order("date"),
+      supabaseListProjects(),
+      supabaseListTasks(),
+    ]);
+  if (eventError) mapSupabaseError(eventError);
+  if (holidayError) mapSupabaseError(holidayError);
+
+  const items: CalendarFeed["items"] = [];
+  for (const project of projects) {
+    if (!project.start_date && !project.due_date) continue;
+    items.push({
+      kind: "project",
+      id: project.id,
+      title: project.name,
+      start: project.start_date || project.due_date || "",
+      end: project.due_date || project.start_date || "",
+      status: project.status,
+      project_id: project.id,
+    });
+  }
+  for (const task of tasks) {
+    if (!task.start_date && !task.due_date) continue;
+    items.push({
+      kind: "task",
+      id: task.id,
+      title: task.title,
+      start: task.start_date || task.due_date || "",
+      end: task.due_date || task.start_date || "",
+      status: task.status,
+      project_id: task.project.id || null,
+    });
+  }
+  for (const row of (events || []) as {
+    id: string;
+    title: string;
+    starts_at: string;
+    ends_at: string;
+    project_id: string | null;
+  }[]) {
+    items.push({
+      kind: "event",
+      id: row.id,
+      title: row.title,
+      start: row.starts_at,
+      end: row.ends_at,
+      project_id: row.project_id,
+    });
+  }
+
+  return {
+    items,
+    holidays: ((holidays || []) as { date: string; name: string }[]).map((row) => ({
+      date: row.date,
+      name: row.name,
+    })),
+  };
+}
+
+export async function supabaseCreateCalendarEvent(input: {
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  projectId?: string | null;
+  description?: string;
+}): Promise<void> {
+  const { error } = await getSupabase().rpc("rpc_create_calendar_event", {
+    p_title: input.title,
+    p_starts_at: input.startsAt,
+    p_ends_at: input.endsAt,
+    p_project_id: input.projectId || null,
+    p_description: input.description || "",
+  });
+  if (error) mapSupabaseError(error);
+}
+
+export type ReportTable = { header: string[]; rows: string[][] };
+
+export async function supabaseReportTable(kind: string): Promise<ReportTable> {
+  if (kind === "projects") {
+    const projects = await supabaseListProjects();
+    return {
+      header: ["Төсөл", "Брэнд", "Төлөв", "Эхлэх", "Дуусах"],
+      rows: projects.map((row) => [
+        row.name,
+        row.brand.name,
+        row.status,
+        row.start_date || "",
+        row.due_date || "",
+      ]),
+    };
+  }
+  if (kind === "tasks") {
+    const tasks = await supabaseListTasks();
+    return {
+      header: ["Ажил", "Төсөл", "Брэнд", "Төлөв", "Хугацаа"],
+      rows: tasks.map((row) => [
+        row.title,
+        row.project.name || "",
+        row.project.brand,
+        row.status,
+        row.due_date || "",
+      ]),
+    };
+  }
+  if (kind === "brands") {
+    const brands = await supabaseListBrands();
+    return {
+      header: ["Брэнд", "Төлөв"],
+      rows: brands.map((row) => [row.name, row.status || "active"]),
+    };
+  }
+  if (kind === "finance") {
+    const finance = await supabaseFinanceSummary();
+    return {
+      header: ["Төсөл", "Брэнд", "Гэрээ", "Төлсөн", "Авлага", "Зардал", "Ашиг"],
+      rows: finance.projects.map((row) => [
+        row.project.name,
+        row.project.brand.name,
+        row.contract_amount,
+        row.received,
+        row.receivable,
+        row.expense,
+        row.profit,
+      ]),
+    };
+  }
+  if (kind === "combined") {
+    const [projects, tasks] = await Promise.all([supabaseListProjects(), supabaseListTasks()]);
+    return {
+      header: ["Төрөл", "Нэр", "Төсөл", "Брэнд", "Төлөв"],
+      rows: [
+        ...projects.map((row) => ["project", row.name, row.name, row.brand.name, row.status]),
+        ...tasks.map((row) => [
+          "task",
+          row.title,
+          row.project.name || "",
+          row.project.brand,
+          row.status,
+        ]),
+      ],
+    };
+  }
+  if (kind === "employees") {
+    const { data, error } = await from("memberships").select(
+      "role, status, profiles:user_id(first_name, last_name, email)",
+    );
+    if (error) mapSupabaseError(error);
+    return {
+      header: ["Нэр", "Имэйл", "Эрх", "Төлөв"],
+      rows: ((data || []) as Record<string, unknown>[]).map((row) => {
+        const profile = row.profiles as { first_name?: string; last_name?: string; email?: string } | null;
+        const name = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || "—";
+        return [name, profile?.email || "", String(row.role || ""), String(row.status || "")];
+      }),
+    };
+  }
+  // workload / unknown — empty table; UI keeps Django workload path when dual-run unset
+  return { header: ["Info"], rows: [["Supabase тайлан бэлэн биш: " + kind]] };
 }
 
 export async function supabasePostLedger(input: {

@@ -11,8 +11,14 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/archived/i.test(message)) {
     throw new ApiError(422, "Архивласан төсөлд гүйлгээ бүртгэх боломжгүй.");
   }
-  if (/invalid_kind|invalid_amount/i.test(message)) {
-    throw new ApiError(422, "Гүйлгээний өгөгдөл буруу.");
+  if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
+    throw new ApiError(422, "Өгөгдөл буруу.");
+  }
+  if (/conflict/i.test(message)) {
+    throw new ApiError(409, "Энэ хүсэлтийг аль хэдийн шийдсэн.");
+  }
+  if (/not_found/i.test(message)) {
+    throw new ApiError(404, "Олдсонгүй.");
   }
   if (error?.code === "42501" || /mfa_required|forbidden|not_a_member|suspended|rejected/i.test(message)) {
     if (/mfa_required/i.test(message)) throw new ApiError(403, "MFA шаардлагатай.");

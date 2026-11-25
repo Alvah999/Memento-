@@ -1,6 +1,13 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { api } from "../api";
 import { useBrand } from "../brand";
+import {
+  createCalendarEvent,
+  getCalendarFeed,
+  listProjects,
+  listTasks,
+  type ProjectListRow,
+  type TaskListRow,
+} from "../lib/data";
 import { catchError, useApp } from "../App";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
 import { Field, Modal } from "../ui";
@@ -21,13 +28,23 @@ export function CalendarPage() {
   const [view, setView] = useState<"calendar" | "workload">("calendar");
 
   useEffect(() => {
-    api<{ items: Item[]; holidays: { date: string; name: string }[] }>("/calendar/").then((data) => {
-      setItems(data.items);
-      setHolidays(data.holidays);
-    });
-    api<{ results: Project[] }>("/projects/").then((data) => setProjects(data.results));
-    api<{ results: { id: string; project: { brand: string } }[] }>("/tasks/").then((data) => setTasks(data.results));
-  }, []);
+    getCalendarFeed()
+      .then((data) => {
+        setItems(data.items);
+        setHolidays(data.holidays);
+      })
+      .catch((error) => catchError(error, toast));
+    listProjects()
+      .then((rows: ProjectListRow[]) =>
+        setProjects(rows.map((row) => ({ id: row.id, name: row.name, brand: { name: row.brand.name } }))),
+      )
+      .catch((error) => catchError(error, toast));
+    listTasks()
+      .then((rows: TaskListRow[]) =>
+        setTasks(rows.map((row) => ({ id: row.id, project: { brand: row.project.brand } }))),
+      )
+      .catch((error) => catchError(error, toast));
+  }, [toast]);
 
   const scopedItems = useMemo(() => {
     if (isAll) return items;
@@ -60,18 +77,15 @@ export function CalendarPage() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
-      await api("/calendar/events/", {
-        method: "POST",
-        body: {
-          title: form.get("title"),
-          project_id: form.get("project_id") || null,
-          starts_at: `${form.get("day")}T${form.get("start")}:00`,
-          ends_at: `${form.get("day")}T${form.get("end")}:00`,
-        },
+      await createCalendarEvent({
+        title: String(form.get("title") || ""),
+        projectId: String(form.get("project_id") || "") || null,
+        startsAt: `${form.get("day")}T${form.get("start")}:00`,
+        endsAt: `${form.get("day")}T${form.get("end")}:00`,
       });
       setOpen(false);
       toast("Уулзалт нэмэгдлээ.");
-      const data = await api<{ items: Item[] }>("/calendar/");
+      const data = await getCalendarFeed();
       setItems(data.items);
     } catch (error) { catchError(error, toast); }
   }

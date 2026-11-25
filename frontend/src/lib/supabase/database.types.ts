@@ -217,6 +217,25 @@ export type Database = {
         };
         Returns: Json;
       };
+      rpc_decide_approval: {
+        Args: {
+          p_approval_id: string;
+          p_action: string;
+          p_reason?: string;
+          p_comment?: string;
+        };
+        Returns: Json;
+      };
+      rpc_create_calendar_event: {
+        Args: {
+          p_title: string;
+          p_starts_at: string;
+          p_ends_at: string;
+          p_project_id?: string | null;
+          p_description?: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
