@@ -19,10 +19,26 @@ export {
   supabaseMarkChatRead,
   supabaseSubscribeMessages,
   supabaseFinanceSummary,
+  supabaseOrganizationSettings,
+  supabaseUpdateOrganizationSettings,
+  supabaseDecideApproval,
+  supabaseCalendarFeed,
+  supabaseCreateCalendarEvent,
+  supabaseReportTable,
+  supabasePostLedger,
+  supabaseListNotifications,
+  supabaseMarkNotificationsRead,
   supabaseCrmBrands,
   supabaseDirectoryClients,
   supabasePortalSummary,
   supabasePortalFeedback,
   supabaseSendPortalFeedback,
+  supabaseDownloadAttachment,
 } from "./modules";
 export { mapSupabaseError } from "./errors";
+export {
+  supabaseMfaStatus,
+  supabaseMfaStartEnroll,
+  supabaseMfaVerifyEnroll,
+  supabaseMfaCancelEnroll,
+} from "./mfa";

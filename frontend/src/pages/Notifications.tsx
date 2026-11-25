@@ -1,22 +1,35 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
-import { useApp } from "../App";
-
-type Note = { id: string; message: string; url: string; read: boolean; created_at: string };
+import { listNotifications, markNotificationsRead, type NotificationRow } from "../lib/data";
+import { catchError, useApp } from "../App";
 
 export function NotificationsPage() {
   const { toast } = useApp();
-  const [rows, setRows] = useState<Note[]>([]);
+  const [rows, setRows] = useState<NotificationRow[]>([]);
   async function load() {
-    setRows((await api<{ results: Note[] }>("/notifications/")).results);
+    setRows((await listNotifications()).results);
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load().catch((error) => catchError(error, toast));
+  }, []);
   return (
     <div className="page">
       <div className="page-head">
         <h1>Мэдэгдэл</h1>
-        <button className="btn ghost" onClick={async () => { await api("/notifications/read-all/", { method: "POST", body: {} }); toast("Бүгдийг уншсан."); load(); }}>Бүгдийг уншсан</button>
+        <button
+          className="btn ghost"
+          onClick={async () => {
+            try {
+              await markNotificationsRead();
+              toast("Бүгдийг уншсан.");
+              load();
+            } catch (error) {
+              catchError(error, toast);
+            }
+          }}
+        >
+          Бүгдийг уншсан
+        </button>
       </div>
       <div className="card">
         {rows.length === 0 && <div className="empty">Мэдэгдэл алга.</div>}

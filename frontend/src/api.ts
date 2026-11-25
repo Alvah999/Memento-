@@ -25,14 +25,24 @@ export class ApiError extends Error {
   }
 }
 
-/** Empty in local Vite (proxy). On Vercel set VITE_API_BASE to the Django host when rewrite proxy is unavailable. */
-const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") || "";
+/**
+ * Prefer same-origin `/api` (frontend/vercel.json rewrite) so session cookies stay
+ * first-party. Set VITE_FORCE_API_BASE=1 to force VITE_API_BASE (cross-origin).
+ * Local Vite uses vite.config.ts proxy when the base is empty.
+ */
+function resolveApiBase(): string {
+  const configured = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") || "";
+  const force = (import.meta.env.VITE_FORCE_API_BASE as string | undefined) === "1";
+  if (force) return configured;
+  if (typeof window !== "undefined") return "";
+  return configured;
+}
 
 /** Cached from /auth/csrf/ body — required when csrftoken cookie is on another origin. */
 let cachedCsrf = "";
 
 function apiUrl(path: string) {
-  return `${API_BASE}/api/v1${path}`;
+  return `${resolveApiBase()}/api/v1${path}`;
 }
 
 function csrfToken() {

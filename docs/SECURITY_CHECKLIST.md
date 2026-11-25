@@ -16,7 +16,9 @@
 - [x] Task lifecycle fields not free-form UPDATE
 - [x] `rpc_post_ledger` payment/expense only, no overpay, no archived
 - [x] `project_receivable` not executable by `authenticated`
-- [ ] MFA enforced for privileged roles in Auth UI + `require_privileged_mfa`
+- [x] MFA RPC gate `require_privileged_mfa` (super_admin/ceo → aal2)
+- [x] MFA enroll/verify UI in Settings (Supabase mode)
+- [x] Anon EXECUTE revoked on SECURITY DEFINER client RPCs/helpers (migration 17)
 - [ ] Suspended memberships blocked on all policies
 
 ## CSRF / CORS (Django bridge)

@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { download } from "../api";
 import { signOut } from "../lib/auth";
 import {
+  downloadAttachment,
   getPortalSummary,
   listPortalFeedback,
   sendPortalFeedback,
@@ -130,9 +130,7 @@ function PortalHome({ data, onSent }: { data: PortalSummary; onSent: () => void 
               type="button"
               className="btn"
               onClick={() =>
-                download(`/attachments/${material.id}/download/`, material.name).catch((error) =>
-                  catchError(error, toast),
-                )
+                downloadAttachment(material.id, material.name).catch((error) => catchError(error, toast))
               }
             >
               Татах

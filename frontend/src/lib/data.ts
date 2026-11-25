@@ -1,22 +1,33 @@
-import { api, type Me } from "../api";
+import { api, download, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
 import {
+  supabaseCalendarFeed,
+  supabaseCreateCalendarEvent,
   supabaseCrmBrands,
+  supabaseDecideApproval,
   supabaseDirectoryClients,
   supabaseFinanceSummary,
   supabaseListChats,
   supabaseListMessages,
+  supabaseListNotifications,
   supabaseMarkChatRead,
+  supabaseMarkNotificationsRead,
+  supabaseDownloadAttachment,
+  supabaseOrganizationSettings,
   supabasePortalFeedback,
   supabasePortalSummary,
+  supabasePostLedger,
+  supabaseReportTable,
   supabaseSendMessage,
   supabaseSendPortalFeedback,
   supabaseSubscribeMessages,
+  supabaseUpdateOrganizationSettings,
   type ChatListRow,
   type ChatMessage,
   type CrmBrandRow,
   type DirectoryClient,
   type FinanceSummary,
+  type NotificationRow,
   type PortalSummary,
 } from "./supabase/modules";
 import {
@@ -41,6 +52,7 @@ export type {
   DashboardSummary,
   DirectoryClient,
   FinanceSummary,
+  NotificationRow,
   PortalSummary,
   ProjectListRow,
   TaskListRow,
@@ -66,15 +78,135 @@ export async function listTasks(opts?: { mine?: boolean; me?: Me | null }): Prom
   return data.results;
 }
 
+export async function getOrganizationSettings(): Promise<Record<string, string>> {
+  if (dataBackend() === "supabase") return supabaseOrganizationSettings();
+  return api("/settings/organization/");
+}
+
+export async function updateOrganizationSettings(
+  patch: Record<string, string>,
+): Promise<Record<string, string>> {
+  if (dataBackend() === "supabase") return supabaseUpdateOrganizationSettings(patch);
+  return api("/settings/organization/", { method: "PATCH", body: patch });
+}
+
 export async function getFinanceSummary(): Promise<FinanceSummary> {
   if (dataBackend() === "supabase") return supabaseFinanceSummary();
   return api("/finance/summary/");
+}
+
+export async function postLedgerEntry(input: {
+  projectId: string;
+  kind: "payments" | "expenses";
+  amount: FormDataEntryValue | null;
+  date: FormDataEntryValue | null;
+  note?: FormDataEntryValue | null;
+  category?: FormDataEntryValue | null;
+}): Promise<void> {
+  const ledgerKind = input.kind === "payments" ? "payment" : "expense";
+  if (dataBackend() === "supabase") {
+    await supabasePostLedger({
+      projectId: input.projectId,
+      kind: ledgerKind,
+      amount: String(input.amount ?? ""),
+      happenedOn: String(input.date ?? ""),
+      note: String(input.note ?? ""),
+      category: String(input.category ?? ""),
+    });
+    return;
+  }
+  await api(`/finance/projects/${input.projectId}/${input.kind}/`, {
+    method: "POST",
+    body: {
+      amount: input.amount,
+      date: input.date,
+      note: input.note,
+      category: input.category,
+    },
+  });
+}
+
+export async function listNotifications(): Promise<{ unread: number; results: NotificationRow[] }> {
+  if (dataBackend() === "supabase") return supabaseListNotifications();
+  return api("/notifications/");
+}
+
+export async function markNotificationsRead(notificationId?: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseMarkNotificationsRead(notificationId);
+    return;
+  }
+  const path = notificationId
+    ? `/notifications/${notificationId}/read/`
+    : "/notifications/read-all/";
+  await api(path, { method: "POST", body: {} });
 }
 
 export async function listApprovals(): Promise<ApprovalListRow[]> {
   if (dataBackend() === "supabase") return supabaseListApprovals();
   const data = await api<{ results: ApprovalListRow[] }>("/approvals/");
   return data.results;
+}
+
+export async function decideApproval(
+  approvalId: string,
+  action: "approve" | "request-revision",
+  opts?: { reason?: string; comment?: string },
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDecideApproval(approvalId, action, opts);
+    return;
+  }
+  if (action === "approve") {
+    await api(`/approvals/${approvalId}/approve/`, { method: "POST", body: {} });
+    return;
+  }
+  await api(`/approvals/${approvalId}/request-revision/`, {
+    method: "POST",
+    body: { reason: opts?.reason || "" },
+  });
+}
+
+export async function getCalendarFeed(): Promise<{
+  items: {
+    kind: string;
+    id: string;
+    title: string;
+    start: string;
+    end: string;
+    status?: string;
+    project_id?: string | null;
+  }[];
+  holidays: { date: string; name: string }[];
+}> {
+  if (dataBackend() === "supabase") return supabaseCalendarFeed();
+  return api("/calendar/");
+}
+
+export async function createCalendarEvent(input: {
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  projectId?: string | null;
+}): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseCreateCalendarEvent(input);
+    return;
+  }
+  await api("/calendar/events/", {
+    method: "POST",
+    body: {
+      title: input.title,
+      project_id: input.projectId || null,
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+    },
+  });
+}
+
+export async function getReportTable(kind: string): Promise<{ header: string[]; rows: string[][] }> {
+  if (dataBackend() === "supabase") return supabaseReportTable(kind);
+  return api(`/reports/${kind}/`);
 }
 
 export async function listAttachments(): Promise<AttachmentListRow[]> {
@@ -154,4 +286,12 @@ export async function sendPortalFeedback(attachmentId: string, body: string, typ
     method: "POST",
     body: { body, type },
   });
+}
+
+export async function downloadAttachment(attachmentId: string, filename: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDownloadAttachment(attachmentId, filename);
+    return;
+  }
+  await download(`/attachments/${attachmentId}/download/`, filename);
 }

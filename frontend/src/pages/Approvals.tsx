@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../api";
 import { useBrand } from "../brand";
-import { listApprovals, type ApprovalListRow } from "../lib/data";
+import { decideApproval, listApprovals, type ApprovalListRow } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
@@ -19,7 +18,7 @@ export function ApprovalsPage() {
 
   async function approve(id: string) {
     try {
-      await api(`/approvals/${id}/approve/`, { method: "POST", body: {} });
+      await decideApproval(id, "approve");
       toast("Ажил дууссан төлөвт орлоо.");
       load();
     } catch (error) { catchError(error, toast); }
@@ -48,7 +47,7 @@ export function ApprovalsPage() {
           <Field label="Шалтгаан"><textarea value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
           <button className="btn danger" onClick={async () => {
             try {
-              await api(`/approvals/${reasonFor}/request-revision/`, { method: "POST", body: { reason } });
+              await decideApproval(reasonFor, "request-revision", { reason });
               setReasonFor(null);
               toast("Засварт буцаалаа.");
               load();

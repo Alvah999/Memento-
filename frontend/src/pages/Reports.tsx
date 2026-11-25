@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, download } from "../api";
 import { useBrand } from "../brand";
+import { dataBackend } from "../lib/supabase/client";
+import { getReportTable, listProjects } from "../lib/data";
 import { catchError, useApp } from "../App";
 
 const kinds = [
@@ -22,16 +24,24 @@ export function ReportsPage() {
   const [projectNames, setProjectNames] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    api<{ results: { name: string; brand: { name: string } }[] }>("/projects/").then((data) => {
-      setProjectNames(new Set(data.results.filter((row) => matches(row.brand.name)).map((row) => row.name)));
-    });
-  }, [matches]);
+    listProjects()
+      .then((rows) => {
+        setProjectNames(new Set(rows.filter((row) => matches(row.brand.name)).map((row) => row.name)));
+      })
+      .catch((error) => catchError(error, toast));
+  }, [matches, toast]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         if (kind === "workload") {
+          if (dataBackend() === "supabase") {
+            if (cancelled) return;
+            setHeader(["Info"]);
+            setRows([["Workload matrix still uses Django until Edge/SQL port lands."]]);
+            return;
+          }
           const now = new Date();
           const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
           const params = new URLSearchParams({ granularity: "month", anchor });
@@ -53,7 +63,7 @@ export function ReportsPage() {
           );
           return;
         }
-        const data = await api<{ header: string[]; rows: string[][] }>(`/reports/${kind}/`);
+        const data = await getReportTable(kind);
         if (cancelled) return;
         setHeader(data.header);
         setRows(data.rows);

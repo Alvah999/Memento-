@@ -54,10 +54,11 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # CORS before CommonMiddleware so preflight never hits APPEND_SLASH without ACAO.
+    "config.cors.SimpleCorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "config.cors.SimpleCorsMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
+    "config.csrf.SpaCsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -144,7 +145,8 @@ TEMPLATES = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.SessionAuthentication",
+        # Uses SpaCsrfViewMiddleware so Preview Origins pass DRF CSRF checks.
+        "config.authentication.SpaSessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -166,10 +168,8 @@ _csrf_blocklist = {
 if DEBUG:
     _csrf_defaults = ["http://127.0.0.1:5173", "http://localhost:5173", *_csrf_defaults]
 _csrf_extra = [o.strip() for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
-# Also trust the current Vercel request host when present (preview + production aliases).
-_csrf_host = os.environ.get("VERCEL_URL", "").strip()
-if _csrf_host:
-    _csrf_extra.append(f"https://{_csrf_host.removeprefix('https://')}")
+# Do NOT auto-trust VERCEL_URL — that is this API host, not the SPA, and Preview
+# SPA Origins must be listed explicitly (exact allowlist; no *.vercel.app patterns).
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(_csrf_defaults + _csrf_extra))
 CSRF_TRUSTED_ORIGINS = [o for o in CSRF_TRUSTED_ORIGINS if o.rstrip("/") not in _csrf_blocklist]
 if not DEBUG:
@@ -179,6 +179,9 @@ if not DEBUG:
         for o in CSRF_TRUSTED_ORIGINS
         if not o.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost"))
     ]
+# Optional exact CORS extras (comma-separated). Prefer DJANGO_CSRF_TRUSTED_ORIGINS.
+_cors_extra = [o.strip() for o in os.environ.get("DJANGO_CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+CORS_ALLOWED_ORIGINS = [o for o in _cors_extra if o.rstrip("/") not in _csrf_blocklist]
 # Cross-site SPA (memento-os-omega) → API (memento-os-api) needs SameSite=None on HTTPS.
 # Opt-in via env (set DJANGO_CROSS_SITE_COOKIES=1 on the dual-host Vercel API).
 _cross_site = os.environ.get("DJANGO_CROSS_SITE_COOKIES", "0") == "1"

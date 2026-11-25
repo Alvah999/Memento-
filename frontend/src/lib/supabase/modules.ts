@@ -1,6 +1,11 @@
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
-import { supabaseListAttachments, supabaseListBrands, supabaseMe } from "./services";
+import {
+  supabaseListBrands,
+  supabaseListProjects,
+  supabaseListTasks,
+  supabaseMe,
+} from "./services";
 
 type Sb = ReturnType<typeof getSupabase>;
 /** Untyped table access until generated types cover all dual-run tables. */
@@ -68,6 +73,7 @@ export type PortalSummary = {
     brand: string;
     project: string;
     version: number;
+    storage_path?: string | null;
   }[];
   feedback_count: number;
 };
@@ -87,60 +93,88 @@ function personName(profile: { first_name?: string; last_name?: string } | null 
   return `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—";
 }
 
+function chatReadOnly(
+  project: { status?: string; archived?: boolean } | null | undefined,
+  client: boolean,
+): boolean {
+  if (client) return true;
+  return Boolean(project?.archived || project?.status === "done");
+}
+
+async function loadConversationProject(conversationId: string): Promise<{
+  status?: string;
+  archived?: boolean;
+  name?: string;
+} | null> {
+  const { data, error } = await from("conversations")
+    .select("id, projects(name, status, archived)")
+    .eq("id", conversationId)
+    .maybeSingle();
+  if (error) mapSupabaseError(error);
+  const project = (data as { projects?: { name?: string; status?: string; archived?: boolean } | null } | null)
+    ?.projects;
+  return project || null;
+}
+
 export async function supabaseListChats(): Promise<ChatListRow[]> {
   const me = await supabaseMe();
   const { data, error } = await from("conversations").select(
-    "id, project_id, projects(name, brands(name))",
+    "id, project_id, projects(name, status, archived, brands(name))",
   );
   if (error) mapSupabaseError(error);
 
-  const conversationIds = ((data || []) as { id: string }[]).map((row) => row.id);
-  const lastByConversation = new Map<string, { body: string; created_at: string }>();
-  const unreadByConversation = new Map<string, number>();
+  const rows = (data || []) as Record<string, unknown>[];
+  const { data: cursors, error: cursorError } = await from("read_cursors")
+    .select("conversation_id, last_read_at")
+    .eq("user_id", me.id);
+  if (cursorError) mapSupabaseError(cursorError);
+  const cursorMap = new Map(
+    ((cursors || []) as { conversation_id: string; last_read_at: string }[]).map((row) => [
+      row.conversation_id,
+      row.last_read_at,
+    ]),
+  );
 
-  if (conversationIds.length) {
-    const { data: messages, error: msgError } = await from("messages")
-      .select("id, conversation_id, body, created_at")
-      .in("conversation_id", conversationIds)
-      .order("created_at", { ascending: false });
-    if (msgError) mapSupabaseError(msgError);
+  // Per-conversation last message + unread (avoids PostgREST 1000-row cap truncating older threads).
+  const stats = await Promise.all(
+    rows.map(async (row) => {
+      const id = String(row.id);
+      const { data: lastRows, error: lastError } = await from("messages")
+        .select("body, created_at, sender_id")
+        .eq("conversation_id", id)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (lastError) mapSupabaseError(lastError);
+      const last = ((lastRows || []) as { body: string; created_at: string; sender_id: string }[])[0];
 
-    const { data: cursors, error: cursorError } = await from("read_cursors")
-      .select("conversation_id, last_read_at")
-      .eq("user_id", me.id);
-    if (cursorError) mapSupabaseError(cursorError);
-    const cursorMap = new Map(
-      ((cursors || []) as { conversation_id: string; last_read_at: string }[]).map((row) => [
-        row.conversation_id,
-        row.last_read_at,
-      ]),
-    );
+      let unreadQuery = from("messages")
+        .select("id", { count: "exact", head: true })
+        .eq("conversation_id", id)
+        .neq("sender_id", me.id);
+      const lastRead = cursorMap.get(id);
+      if (lastRead) unreadQuery = unreadQuery.gt("created_at", lastRead);
+      const { count, error: unreadError } = await unreadQuery;
+      if (unreadError) mapSupabaseError(unreadError);
 
-    for (const row of (messages || []) as {
-      id: string;
-      conversation_id: string;
-      body: string;
-      created_at: string;
-    }[]) {
-      if (!lastByConversation.has(row.conversation_id)) {
-        lastByConversation.set(row.conversation_id, { body: row.body, created_at: row.created_at });
-      }
-      const lastRead = cursorMap.get(row.conversation_id);
-      if (!lastRead || row.created_at > lastRead) {
-        unreadByConversation.set(row.conversation_id, (unreadByConversation.get(row.conversation_id) || 0) + 1);
-      }
-    }
-  }
+      return { id, last: last?.body || "", unread: count || 0 };
+    }),
+  );
+  const statsById = new Map(stats.map((row) => [row.id, row]));
 
-  return ((data || []) as Record<string, unknown>[]).map((row) => {
-    const project = row.projects as { name?: string; brands?: { name?: string } | null } | null;
-    const last = lastByConversation.get(String(row.id));
+  return rows.map((row) => {
+    const project = row.projects as {
+      name?: string;
+      status?: string;
+      archived?: boolean;
+      brands?: { name?: string } | null;
+    } | null;
+    const stat = statsById.get(String(row.id));
     return {
       id: String(row.id),
       project: { name: project?.name || "", brand: project?.brands?.name || "" },
-      read_only: me.permissions.client,
-      last_message: last?.body || "",
-      unread: unreadByConversation.get(String(row.id)) || 0,
+      read_only: chatReadOnly(project, me.permissions.client),
+      last_message: stat?.last || "",
+      unread: stat?.unread || 0,
     };
   });
 }
@@ -150,13 +184,14 @@ export async function supabaseListMessages(conversationId: string): Promise<{
   read_only: boolean;
 }> {
   const me = await supabaseMe();
+  const project = await loadConversationProject(conversationId);
   const { data, error } = await from("messages")
     .select("id, body, created_at, sender_id, profiles:sender_id(first_name, last_name)")
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: true });
   if (error) mapSupabaseError(error);
   return {
-    read_only: me.permissions.client,
+    read_only: chatReadOnly(project, me.permissions.client),
     messages: ((data || []) as Record<string, unknown>[]).map((row) => {
       const profile = row.profiles as { first_name?: string; last_name?: string } | null;
       return {
@@ -173,12 +208,22 @@ export async function supabaseListMessages(conversationId: string): Promise<{
 export async function supabaseSendMessage(conversationId: string, body: string): Promise<void> {
   const me = await supabaseMe();
   if (me.permissions.client) mapSupabaseError({ message: "forbidden", code: "42501" });
+  const project = await loadConversationProject(conversationId);
+  if (chatReadOnly(project, false)) {
+    mapSupabaseError({ message: "read_only" });
+  }
   const { error } = await from("messages").insert({
     conversation_id: conversationId,
     sender_id: me.id,
     body: body.trim(),
   } as never);
-  if (error) mapSupabaseError(error);
+  if (error) {
+    // RLS reject on done/archived projects surfaces as 42501 — map to read_only UX.
+    if (error.code === "42501" || /row-level security|policy/i.test(error.message || "")) {
+      mapSupabaseError({ message: "read_only" });
+    }
+    mapSupabaseError(error);
+  }
 }
 
 export async function supabaseMarkChatRead(conversationId: string): Promise<void> {
@@ -210,9 +255,10 @@ export function supabaseSubscribeMessages(conversationId: string, onChange: () =
 }
 
 export async function supabaseFinanceSummary(): Promise<FinanceSummary> {
-  const { data: projects, error } = await from("projects")
-    .select("id, name, brand_id, brands(name), project_finances(contract_amount)")
-    .eq("archived", false);
+  // Include archived projects to match Django project_detail_qs finance totals.
+  const { data: projects, error } = await from("projects").select(
+    "id, name, brand_id, brands(name), project_finances(contract_amount)",
+  );
   if (error) mapSupabaseError(error);
 
   const projectIds = ((projects || []) as { id: string }[]).map((row) => row.id);
@@ -290,12 +336,13 @@ export async function supabaseCrmBrands(): Promise<CrmBrandRow[]> {
   const brands = await supabaseListBrands();
   const details = await Promise.all(
     brands.map(async (brand) => {
+      const status = brand.status || "active";
       const { data, error } = await getSupabase().rpc("rpc_brand_contacts", { p_brand_id: brand.id });
       if (error) {
         return {
           id: brand.id,
           name: brand.name,
-          status: "active",
+          status,
           contacts_hidden: true,
         } satisfies CrmBrandRow;
       }
@@ -303,7 +350,6 @@ export async function supabaseCrmBrands(): Promise<CrmBrandRow[]> {
         client_name?: string;
         contact_email?: string;
         contact_phone?: string;
-        status?: string;
       } | null;
       return {
         id: brand.id,
@@ -311,7 +357,7 @@ export async function supabaseCrmBrands(): Promise<CrmBrandRow[]> {
         client_name: payload?.client_name || "",
         contact_email: payload?.contact_email || "",
         contact_phone: payload?.contact_phone || "",
-        status: payload?.status || "active",
+        status,
         contacts_hidden: false,
       } satisfies CrmBrandRow;
     }),
@@ -362,23 +408,73 @@ export async function supabasePortalSummary(): Promise<PortalSummary> {
       color: String(brand!.color || "#7148D8"),
     }));
 
-  const attachments = await supabaseListAttachments();
-  const materials = attachments.map((row) => ({
-    id: row.id,
-    name: row.name,
-    description: "",
-    kind: row.kind,
-    url: row.url,
-    brand: row.brand_name || "",
-    project: row.project_name || "",
-    version: 1,
-  }));
+  // Only unarchived attachments explicitly shared with this client.
+  const { data: shares, error: shareError } = await from("attachment_shares")
+    .select(
+      "attachment_id, attachments(id, name, description, kind, external_url, storage_path, version, archived, brands(name), projects(name))",
+    )
+    .eq("user_id", me.id);
+  if (shareError) mapSupabaseError(shareError);
+
+  const materials = ((shares || []) as Record<string, unknown>[])
+    .map((row) => row.attachments as Record<string, unknown> | null)
+    .filter((attachment): attachment is Record<string, unknown> => Boolean(attachment) && !attachment!.archived)
+    .map((attachment) => {
+      const brand = attachment.brands as { name?: string } | null;
+      const project = attachment.projects as { name?: string } | null;
+      return {
+        id: String(attachment.id),
+        name: String(attachment.name || ""),
+        description: String(attachment.description || ""),
+        kind: String(attachment.kind || "file"),
+        url: String(attachment.external_url || ""),
+        brand: brand?.name || "",
+        project: project?.name || "",
+        version: Number(attachment.version || 1),
+        storage_path: attachment.storage_path ? String(attachment.storage_path) : null,
+      };
+    });
 
   const { count } = await from("client_feedback")
     .select("id", { count: "exact", head: true })
     .eq("author_id", me.id);
 
   return { brands, materials, feedback_count: count || 0 };
+}
+
+export async function supabaseDownloadAttachment(attachmentId: string, filename: string): Promise<void> {
+  const { data, error } = await from("attachments")
+    .select("id, name, kind, external_url, storage_path")
+    .eq("id", attachmentId)
+    .maybeSingle();
+  if (error) mapSupabaseError(error);
+  const row = data as {
+    name?: string;
+    kind?: string;
+    external_url?: string | null;
+    storage_path?: string | null;
+  } | null;
+  if (!row) throw mapSupabaseError({ message: "not_found", code: "P0002" });
+
+  if (row.kind === "link" && row.external_url) {
+    window.open(row.external_url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  if (!row.storage_path) mapSupabaseError({ message: "file_missing", code: "P0002" });
+
+  const { data: signed, error: signError } = await getSupabase()
+    .storage.from("materials")
+    .createSignedUrl(row.storage_path!, 60);
+  if (signError || !signed?.signedUrl) mapSupabaseError(signError || { message: "signed_url_failed" });
+
+  const response = await fetch(signed.signedUrl);
+  if (!response.ok) mapSupabaseError({ message: "download_failed" });
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename || row.name || "file";
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 export async function supabasePortalFeedback(): Promise<
@@ -413,5 +509,331 @@ export async function supabaseSendPortalFeedback(
     kind: kind || "comment",
     body: body.trim(),
   } as never);
+  if (error) mapSupabaseError(error);
+}
+
+export async function supabaseOrganizationSettings(): Promise<Record<string, string>> {
+  const { data, error } = await from("organizations")
+    .select("id, name, email, phone, address, timezone, currency")
+    .limit(1)
+    .maybeSingle();
+  if (error) mapSupabaseError(error);
+  if (!data) mapSupabaseError({ message: "no_organization" });
+  const row = data as {
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    address: string;
+    timezone: string;
+    currency: string;
+  };
+  return {
+    id: row.id,
+    name: row.name || "",
+    email: row.email || "",
+    phone: row.phone || "",
+    address: row.address || "",
+    timezone: row.timezone || "Asia/Ulaanbaatar",
+    currency: row.currency || "MNT",
+  };
+}
+
+export async function supabaseUpdateOrganizationSettings(
+  patch: Record<string, string>,
+): Promise<Record<string, string>> {
+  const current = await supabaseOrganizationSettings();
+  const { data, error } = await from("organizations")
+    .update({
+      name: patch.name ?? current.name,
+      email: patch.email ?? current.email,
+      phone: patch.phone ?? current.phone,
+      address: patch.address ?? current.address,
+    } as never)
+    .eq("id", current.id)
+    .select("id, name, email, phone, address, timezone, currency")
+    .single();
+  if (error) mapSupabaseError(error);
+  const row = data as {
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    address: string;
+    timezone: string;
+    currency: string;
+  };
+  return {
+    id: row.id,
+    name: row.name || "",
+    email: row.email || "",
+    phone: row.phone || "",
+    address: row.address || "",
+    timezone: row.timezone || "Asia/Ulaanbaatar",
+    currency: row.currency || "MNT",
+  };
+}
+
+export async function supabaseDecideApproval(
+  approvalId: string,
+  action: "approve" | "request-revision",
+  opts?: { reason?: string; comment?: string },
+): Promise<void> {
+  const { error } = await getSupabase().rpc("rpc_decide_approval", {
+    p_approval_id: approvalId,
+    p_action: action,
+    p_reason: opts?.reason || "",
+    p_comment: opts?.comment || "",
+  });
+  if (error) mapSupabaseError(error);
+}
+
+export type CalendarFeed = {
+  items: {
+    kind: string;
+    id: string;
+    title: string;
+    start: string;
+    end: string;
+    status?: string;
+    project_id?: string | null;
+  }[];
+  holidays: { date: string; name: string }[];
+};
+
+export async function supabaseCalendarFeed(): Promise<CalendarFeed> {
+  const [{ data: events, error: eventError }, { data: holidays, error: holidayError }, projects, tasks] =
+    await Promise.all([
+      from("calendar_events").select("id, title, starts_at, ends_at, project_id").order("starts_at"),
+      from("holidays").select("date, name").order("date"),
+      supabaseListProjects(),
+      supabaseListTasks(),
+    ]);
+  if (eventError) mapSupabaseError(eventError);
+  if (holidayError) mapSupabaseError(holidayError);
+
+  const items: CalendarFeed["items"] = [];
+  for (const project of projects) {
+    if (!project.start_date && !project.due_date) continue;
+    items.push({
+      kind: "project",
+      id: project.id,
+      title: project.name,
+      start: project.start_date || project.due_date || "",
+      end: project.due_date || project.start_date || "",
+      status: project.status,
+      project_id: project.id,
+    });
+  }
+  for (const task of tasks) {
+    if (!task.start_date && !task.due_date) continue;
+    items.push({
+      kind: "task",
+      id: task.id,
+      title: task.title,
+      start: task.start_date || task.due_date || "",
+      end: task.due_date || task.start_date || "",
+      status: task.status,
+      project_id: task.project.id || null,
+    });
+  }
+  for (const row of (events || []) as {
+    id: string;
+    title: string;
+    starts_at: string;
+    ends_at: string;
+    project_id: string | null;
+  }[]) {
+    items.push({
+      kind: "event",
+      id: row.id,
+      title: row.title,
+      start: row.starts_at,
+      end: row.ends_at,
+      project_id: row.project_id,
+    });
+  }
+
+  return {
+    items,
+    holidays: ((holidays || []) as { date: string; name: string }[]).map((row) => ({
+      date: row.date,
+      name: row.name,
+    })),
+  };
+}
+
+export async function supabaseCreateCalendarEvent(input: {
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  projectId?: string | null;
+  description?: string;
+}): Promise<void> {
+  const { error } = await getSupabase().rpc("rpc_create_calendar_event", {
+    p_title: input.title,
+    p_starts_at: input.startsAt,
+    p_ends_at: input.endsAt,
+    p_project_id: input.projectId || null,
+    p_description: input.description || "",
+  });
+  if (error) mapSupabaseError(error);
+}
+
+export type ReportTable = { header: string[]; rows: string[][] };
+
+export async function supabaseReportTable(kind: string): Promise<ReportTable> {
+  if (kind === "projects") {
+    const projects = await supabaseListProjects();
+    return {
+      header: ["Төсөл", "Брэнд", "Төлөв", "Эхлэх", "Дуусах"],
+      rows: projects.map((row) => [
+        row.name,
+        row.brand.name,
+        row.status,
+        row.start_date || "",
+        row.due_date || "",
+      ]),
+    };
+  }
+  if (kind === "tasks") {
+    const tasks = await supabaseListTasks();
+    return {
+      header: ["Ажил", "Төсөл", "Брэнд", "Төлөв", "Хугацаа"],
+      rows: tasks.map((row) => [
+        row.title,
+        row.project.name || "",
+        row.project.brand,
+        row.status,
+        row.due_date || "",
+      ]),
+    };
+  }
+  if (kind === "brands") {
+    const brands = await supabaseListBrands();
+    return {
+      header: ["Брэнд", "Төлөв"],
+      rows: brands.map((row) => [row.name, row.status || "active"]),
+    };
+  }
+  if (kind === "finance") {
+    const finance = await supabaseFinanceSummary();
+    return {
+      header: ["Төсөл", "Брэнд", "Гэрээ", "Төлсөн", "Авлага", "Зардал", "Ашиг"],
+      rows: finance.projects.map((row) => [
+        row.project.name,
+        row.project.brand.name,
+        row.contract_amount,
+        row.received,
+        row.receivable,
+        row.expense,
+        row.profit,
+      ]),
+    };
+  }
+  if (kind === "combined") {
+    const [projects, tasks] = await Promise.all([supabaseListProjects(), supabaseListTasks()]);
+    return {
+      header: ["Төрөл", "Нэр", "Төсөл", "Брэнд", "Төлөв"],
+      rows: [
+        ...projects.map((row) => ["project", row.name, row.name, row.brand.name, row.status]),
+        ...tasks.map((row) => [
+          "task",
+          row.title,
+          row.project.name || "",
+          row.project.brand,
+          row.status,
+        ]),
+      ],
+    };
+  }
+  if (kind === "employees") {
+    const { data, error } = await from("memberships").select(
+      "role, status, profiles:user_id(first_name, last_name, email)",
+    );
+    if (error) mapSupabaseError(error);
+    return {
+      header: ["Нэр", "Имэйл", "Эрх", "Төлөв"],
+      rows: ((data || []) as Record<string, unknown>[]).map((row) => {
+        const profile = row.profiles as { first_name?: string; last_name?: string; email?: string } | null;
+        const name = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || "—";
+        return [name, profile?.email || "", String(row.role || ""), String(row.status || "")];
+      }),
+    };
+  }
+  // workload / unknown — empty table; UI keeps Django workload path when dual-run unset
+  return { header: ["Info"], rows: [["Supabase тайлан бэлэн биш: " + kind]] };
+}
+
+export async function supabasePostLedger(input: {
+  projectId: string;
+  kind: "payment" | "expense";
+  amount: number | string;
+  happenedOn: string;
+  category?: string;
+  note?: string;
+  idempotencyKey?: string;
+}): Promise<void> {
+  const { error } = await getSupabase().rpc("rpc_post_ledger", {
+    p_project_id: input.projectId,
+    p_kind: input.kind,
+    p_amount: Number(input.amount),
+    p_happened_on: input.happenedOn,
+    p_category: input.category || "",
+    p_note: input.note || "",
+    p_idempotency_key: input.idempotencyKey || undefined,
+  });
+  if (error) mapSupabaseError(error);
+}
+
+export type NotificationRow = {
+  id: string;
+  kind: string;
+  message: string;
+  url: string;
+  read: boolean;
+  created_at: string;
+};
+
+export async function supabaseListNotifications(): Promise<{
+  unread: number;
+  results: NotificationRow[];
+}> {
+  const me = await supabaseMe();
+  const { data, error } = await from("notifications")
+    .select("id, kind, message, url, read_at, created_at")
+    .eq("recipient_id", me.id)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error) mapSupabaseError(error);
+  const results = ((data || []) as {
+    id: string;
+    kind: string;
+    message: string;
+    url: string;
+    read_at: string | null;
+    created_at: string;
+  }[]).map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    message: row.message,
+    url: row.url || "",
+    read: Boolean(row.read_at),
+    created_at: row.created_at,
+  }));
+  return {
+    unread: results.reduce((count, row) => count + (row.read ? 0 : 1), 0),
+    results,
+  };
+}
+
+export async function supabaseMarkNotificationsRead(notificationId?: string): Promise<void> {
+  const me = await supabaseMe();
+  let query = from("notifications")
+    .update({ read_at: new Date().toISOString() } as never)
+    .eq("recipient_id", me.id)
+    .is("read_at", null);
+  if (notificationId) query = query.eq("id", notificationId);
+  const { error } = await query;
   if (error) mapSupabaseError(error);
 }

@@ -2,6 +2,24 @@ import { ApiError } from "../../api";
 
 export function mapSupabaseError(error: { message?: string; code?: string } | null): never {
   const message = error?.message || "Алдаа гарлаа.";
+  if (/read_only/i.test(message)) {
+    throw new ApiError(422, "Дууссан төслийн чат зөвхөн уншина.");
+  }
+  if (/overpay/i.test(message)) {
+    throw new ApiError(422, "Төлбөр авлагаас хэтэрч байна.");
+  }
+  if (/archived/i.test(message)) {
+    throw new ApiError(422, "Архивласан төсөлд гүйлгээ бүртгэх боломжгүй.");
+  }
+  if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
+    throw new ApiError(422, "Өгөгдөл буруу.");
+  }
+  if (/conflict/i.test(message)) {
+    throw new ApiError(409, "Энэ хүсэлтийг аль хэдийн шийдсэн.");
+  }
+  if (/not_found/i.test(message)) {
+    throw new ApiError(404, "Олдсонгүй.");
+  }
   if (error?.code === "42501" || /mfa_required|forbidden|not_a_member|suspended|rejected/i.test(message)) {
     if (/mfa_required/i.test(message)) throw new ApiError(403, "MFA шаардлагатай.");
     if (/suspended/i.test(message)) throw new ApiError(403, "Бүртгэл түдгэлзсэн.");
