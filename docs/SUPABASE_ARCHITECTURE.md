@@ -37,6 +37,8 @@ RLS policies join through `public.current_membership()` SECURITY DEFINER helper 
 
 Tasks, chats, ledger SELECT, and `rpc_post_ledger` all require `can_view_project`. Clients cannot SELECT staff `profiles` / `memberships` / HR tables. Storage `materials` reads require `can_read_attachment` on path segment `{org}/{attachment_id}/…`. SECURITY DEFINER helpers revoke `PUBLIC` execute (authenticated only).
 
+`can_manage_brand` gates brand/project writes and attachment ACL for managers. Task UPDATEs require manager or assignee; a trigger blocks employees from changing status/assignee/title/dates (description-only, matching Django). Calendar SELECT is internal-only and project-scoped. `employee_profiles` are self-or-manager.
+
 ## Privileged MFA
 
 RPCs for finance mutation, registration decision, org settings, backups, and audit export call `public.require_privileged_mfa()` which fails unless JWT authentication assurance meets project policy for `super_admin` / `ceo`.

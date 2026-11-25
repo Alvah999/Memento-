@@ -152,23 +152,33 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
 }
 
+# Production CSRF origins must be explicit (env + known Vercel hosts). Localhost is
+# DEBUG-only so SameSite=None production cookies cannot be driven from :5173.
 _csrf_defaults = [
-    "http://127.0.0.1:5173",
-    "http://localhost:5173",
     "https://memento-os.vercel.app",
     "https://memento-os-omega.vercel.app",
     "https://memento-os-api.vercel.app",
     "https://memento-os-aaminkhuslen-gmailcoms-projects.vercel.app",
     "https://memento-os-api-aaminkhuslen-gmailcoms-projects.vercel.app",
 ]
+if DEBUG:
+    _csrf_defaults = ["http://127.0.0.1:5173", "http://localhost:5173", *_csrf_defaults]
 _csrf_extra = [o.strip() for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
 # Also trust the current Vercel request host when present (preview + production aliases).
 _csrf_host = os.environ.get("VERCEL_URL", "").strip()
 if _csrf_host:
     _csrf_extra.append(f"https://{_csrf_host.removeprefix('https://')}")
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(_csrf_defaults + _csrf_extra))
+if not DEBUG:
+    # Never trust loopback origins in production, even if present in env.
+    CSRF_TRUSTED_ORIGINS = [
+        o
+        for o in CSRF_TRUSTED_ORIGINS
+        if not o.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost"))
+    ]
 # Cross-site SPA (memento-os-omega) → API (memento-os-api) needs SameSite=None on HTTPS.
-_cross_site = os.environ.get("DJANGO_CROSS_SITE_COOKIES", "1" if not DEBUG else "0") == "1"
+# Opt-in via env (set DJANGO_CROSS_SITE_COOKIES=1 on the dual-host Vercel API).
+_cross_site = os.environ.get("DJANGO_CROSS_SITE_COOKIES", "0") == "1"
 CSRF_COOKIE_SAMESITE = "None" if _cross_site else "Lax"
 SESSION_COOKIE_SAMESITE = "None" if _cross_site else "Lax"
 CSRF_COOKIE_HTTPONLY = False
