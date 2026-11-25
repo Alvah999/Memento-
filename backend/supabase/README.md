@@ -10,8 +10,8 @@ Supabase project **memento-os** hosts the production Postgres database for the D
 
 ## Setup
 
-1. Copy `backend/.env.example` → `backend/.env`
-2. In the Supabase dashboard → **Project Settings → Database**, copy the URI into `SUPABASE_DB_URL`
+1. Copy `backend/.env.example` → `backend/.env` (`config/settings.py` loads it automatically)
+2. In the Supabase dashboard → **Project Settings → Database**, copy a **session pooler (:5432)** or **direct** URI into `SUPABASE_DB_URL` (avoid transaction pooler `:6543` unless needed)
 3. Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (Project Settings → API)
 4. Set a strong `DJANGO_SECRET_KEY`
 5. Install deps and migrate (schema is already applied; this is a no-op if `django_migrations` is filled):

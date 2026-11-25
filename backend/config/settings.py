@@ -5,6 +5,27 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+
+def _load_dotenv(path: Path) -> None:
+    """Load KEY=VALUE pairs from a local .env without overriding real env vars."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key or key in os.environ:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            value = value[1:-1]
+        os.environ[key] = value
+
+
+_load_dotenv(BASE_DIR / ".env")
+
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
@@ -55,6 +76,13 @@ if _db_url.startswith("postgresql://"):
 
     _parsed = _urlparse.urlparse(_db_url)
     _qs = dict(_urlparse.parse_qsl(_parsed.query))
+    _port = str(_parsed.port or 5432)
+    # Transaction pooler (:6543) reassigns backends between queries — no sticky connections / prepared stmts.
+    _transaction_pooler = _port == "6543"
+    _options = {"sslmode": _qs.get("sslmode", "require")}
+    if _transaction_pooler:
+        _options["prepare_threshold"] = None
+    _default_max_age = "0" if _transaction_pooler else "60"
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -62,9 +90,9 @@ if _db_url.startswith("postgresql://"):
             "USER": _urlparse.unquote(_parsed.username or "postgres"),
             "PASSWORD": _urlparse.unquote(_parsed.password or ""),
             "HOST": _parsed.hostname or "",
-            "PORT": str(_parsed.port or 5432),
-            "OPTIONS": {"sslmode": _qs.get("sslmode", "require")},
-            "CONN_MAX_AGE": int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "60")),
+            "PORT": _port,
+            "OPTIONS": _options,
+            "CONN_MAX_AGE": int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", _default_max_age)),
         }
     }
 else:
