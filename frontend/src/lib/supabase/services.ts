@@ -1,6 +1,6 @@
+import { ApiError, type Me } from "../../api";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
-import type { Me } from "../../api";
 
 export async function supabaseMe(): Promise<Me> {
   const { data, error } = await getSupabase().rpc("rpc_me");
@@ -17,13 +17,265 @@ export async function supabaseListBrands(): Promise<{ id: string; name: string; 
   return (data || []) as { id: string; name: string; color?: string }[];
 }
 
-export async function supabaseSignIn(email: string, password: string) {
-  const { data, error } = await getSupabase().auth.signInWithPassword({ email, password });
-  if (error) mapSupabaseError(error);
-  return data;
+async function registrationGateMessage(): Promise<string> {
+  const { data, error } = await getSupabase().rpc("rpc_registration_status");
+  if (error || !data) return "Идэвхтэй бүртгэл алга.";
+  const status = (data as { status?: string; reason?: string }).status;
+  const reason = (data as { reason?: string }).reason || "";
+  if (status === "pending") return "Бүртгэл Super Admin-ийн зөвшөөрөл хүлээж байна.";
+  if (status === "rejected") return reason || "Бүртгэлийг татгалзсан.";
+  if (status === "suspended") return "Бүртгэл түдгэлзсэн.";
+  return "Идэвхтэй бүртгэл алга.";
+}
+
+export async function supabaseSignIn(email: string, password: string): Promise<Me> {
+  const { error } = await getSupabase().auth.signInWithPassword({ email, password });
+  if (error) {
+    const message = /invalid login credentials/i.test(error.message)
+      ? "Имэйл эсвэл нууц үг буруу."
+      : error.message;
+    throw new ApiError(401, message);
+  }
+  try {
+    return await supabaseMe();
+  } catch {
+    const message = await registrationGateMessage();
+    await getSupabase().auth.signOut().catch(() => undefined);
+    throw new ApiError(403, message);
+  }
 }
 
 export async function supabaseSignOut() {
   const { error } = await getSupabase().auth.signOut();
   if (error) mapSupabaseError(error);
+}
+
+export async function supabaseRegister(payload: {
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone?: string;
+  password: string;
+  password_confirm: string;
+}): Promise<{ message: string }> {
+  if (payload.password !== payload.password_confirm) {
+    throw new ApiError(400, "Нууц үг таарахгүй байна.");
+  }
+  if (payload.password.length < 12) {
+    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  }
+  const { data, error } = await getSupabase().auth.signUp({
+    email: payload.email.trim().toLowerCase(),
+    password: payload.password,
+    options: {
+      data: {
+        first_name: payload.first_name.trim(),
+        last_name: payload.last_name.trim(),
+        phone: (payload.phone || "").trim(),
+      },
+    },
+  });
+  if (error) {
+    if (/already registered|already been registered/i.test(error.message)) {
+      throw new ApiError(409, "Энэ имэйл бүртгэлтэй байна.");
+    }
+    throw new ApiError(400, error.message);
+  }
+  if (!data.session && !data.user) {
+    throw new ApiError(400, "Бүртгэж чадсангүй.");
+  }
+  // Email confirmation may leave no session — caller still sees pending message.
+  if (data.session) {
+    const { data: reg, error: regError } = await getSupabase().rpc("rpc_submit_registration", {
+      p_phone: (payload.phone || "").trim(),
+    });
+    await getSupabase().auth.signOut().catch(() => undefined);
+    if (regError) mapSupabaseError(regError);
+    const message =
+      (reg as { message?: string } | null)?.message ||
+      "Хүсэлт илгээгдлээ. Super Admin зөвшөөрсний дараа нэвтэрнэ.";
+    return { message };
+  }
+  return {
+    message:
+      "Бүртгэл үүслээ. Имэйлээ баталгаажуулсны дараа Super Admin зөвшөөрлийг хүлээнэ үү.",
+  };
+}
+
+export async function supabaseChangePassword(currentPassword: string, newPassword: string) {
+  if (newPassword.length < 12) {
+    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  }
+  const client = getSupabase();
+  const { data: userData } = await client.auth.getUser();
+  const email = userData.user?.email;
+  if (!email) throw new ApiError(401, "Нэвтрээгүй байна.");
+  const { error: reauthError } = await client.auth.signInWithPassword({
+    email,
+    password: currentPassword,
+  });
+  if (reauthError) throw new ApiError(400, "Одоогийн нууц үг буруу.");
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) throw new ApiError(400, error.message);
+}
+
+export type ProjectListRow = {
+  id: string;
+  name: string;
+  status: string;
+  priority?: string;
+  archived?: boolean;
+  start_date?: string | null;
+  due_date?: string | null;
+  progress?: number;
+  brand: { id: string; name: string; color?: string };
+  manager?: { name: string; id?: string };
+};
+
+export type TaskListRow = {
+  id: string;
+  title: string;
+  due_date: string;
+  status: string;
+  overdue: boolean;
+  assignee: { name: string };
+  project: { brand: string; id?: string; name?: string };
+};
+
+export type DashboardSummary = {
+  projects: { total: number; active: number; planned: number; done: number };
+  tasks: Record<string, number>;
+  approvals_pending: number;
+  finance: null | {
+    contract_amount: string;
+    received: string;
+    receivable: string;
+    expense: string;
+    profit: string;
+  };
+  upcoming: { id: string; title: string; due_date: string; status: string; assignee: { name: string } }[];
+  workload: { hours: string; capacity: number; percent: number | null };
+  refreshed_at: string;
+};
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isOverdue(due: string | null | undefined, status: string): boolean {
+  if (!due || status === "done") return false;
+  return due < todayIso();
+}
+
+export async function supabaseListProjects(): Promise<ProjectListRow[]> {
+  const { data, error } = await getSupabase()
+    .from("projects")
+    .select("id, name, status, priority, archived, start_date, due_date, brand_id, brands(id, name, color), primary_manager_id")
+    .eq("archived", false)
+    .order("updated_at", { ascending: false });
+  if (error) mapSupabaseError(error);
+  return ((data || []) as Record<string, unknown>[]).map((row) => {
+    const brand = (row.brands as { id: string; name: string; color?: string } | null) || {
+      id: String(row.brand_id || ""),
+      name: "",
+      color: "#7148D8",
+    };
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      status: String(row.status),
+      priority: String(row.priority || "medium"),
+      archived: Boolean(row.archived),
+      start_date: (row.start_date as string | null) || null,
+      due_date: (row.due_date as string | null) || null,
+      progress: 0,
+      brand,
+      manager: { name: "—", id: row.primary_manager_id ? String(row.primary_manager_id) : undefined },
+    };
+  });
+}
+
+export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string }): Promise<TaskListRow[]> {
+  let query = getSupabase()
+    .from("tasks")
+    .select(
+      "id, title, status, due_date, primary_assignee_id, parent_id, archived, projects(id, name, brand_id, brands(name)), profiles:primary_assignee_id(first_name, last_name)",
+    )
+    .is("parent_id", null)
+    .eq("archived", false)
+    .order("due_date", { ascending: true });
+  if (opts?.mine && opts.userId) {
+    query = query.eq("primary_assignee_id", opts.userId);
+  }
+  const { data, error } = await query;
+  if (error) mapSupabaseError(error);
+  return ((data || []) as Record<string, unknown>[]).map((row) => {
+    const project = row.projects as
+      | { id?: string; name?: string; brands?: { name?: string } | null }
+      | null;
+    const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+    const due = (row.due_date as string | null) || "";
+    const status = String(row.status);
+    const name = profile ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() : "—";
+    return {
+      id: String(row.id),
+      title: String(row.title),
+      due_date: due,
+      status,
+      overdue: isOverdue(due, status),
+      assignee: { name: name || "—" },
+      project: {
+        id: project?.id,
+        name: project?.name,
+        brand: project?.brands?.name || "",
+      },
+    };
+  });
+}
+
+export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
+  const [projects, tasks] = await Promise.all([supabaseListProjects(), supabaseListTasks()]);
+  const { count: approvalsPending } = await getSupabase()
+    .from("approvals")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "pending");
+
+  const taskCounts: Record<string, number> = {
+    todo: 0,
+    in_progress: 0,
+    in_review: 0,
+    revision: 0,
+    done: 0,
+    overdue: 0,
+  };
+  for (const row of tasks) {
+    taskCounts[row.status] = (taskCounts[row.status] || 0) + 1;
+    if (row.overdue) taskCounts.overdue += 1;
+  }
+
+  const upcoming = tasks
+    .filter((row) => row.status !== "done")
+    .slice(0, 6)
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      due_date: row.due_date,
+      status: row.status,
+      assignee: row.assignee,
+    }));
+
+  return {
+    projects: {
+      total: projects.length,
+      active: projects.filter((row) => row.status === "in_progress").length,
+      planned: projects.filter((row) => row.status === "planned").length,
+      done: projects.filter((row) => row.status === "done").length,
+    },
+    tasks: taskCounts,
+    approvals_pending: approvalsPending || 0,
+    finance: null,
+    upcoming,
+    workload: { hours: "0", capacity: 40, percent: null },
+    refreshed_at: new Date().toISOString(),
+  };
 }

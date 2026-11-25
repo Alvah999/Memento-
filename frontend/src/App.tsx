@@ -16,7 +16,8 @@ import {
   ClipboardCheck,
   type LucideIcon,
 } from "lucide-react";
-import { ApiError, Me, api, ensureCsrf, roleLabel } from "./api";
+import { ApiError, Me, api, roleLabel } from "./api";
+import { fetchMe, prepareAuthTransport, signOut, subscribeAuth } from "./lib/auth";
 import { BrandProvider, BrandSwitcher } from "./brand";
 import { LoginPage, RegisterPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
@@ -74,16 +75,17 @@ export function App() {
   const [note, setNote] = useState<Toast>(null);
 
   async function refresh() {
-    try {
-      setMe(await api<Me>("/auth/me/"));
-    } catch {
-      setMe(null);
-    }
+    setMe(await fetchMe());
   }
 
   useEffect(() => {
-    ensureCsrf().finally(() => {
-      refresh().finally(() => setReady(true));
+    prepareAuthTransport()
+      .catch(() => undefined)
+      .finally(() => {
+        refresh().finally(() => setReady(true));
+      });
+    return subscribeAuth(() => {
+      void refresh();
     });
   }, []);
 
@@ -217,7 +219,7 @@ function Shell() {
         <button
           className="btn ghost logout-btn"
           onClick={async () => {
-            await api("/auth/logout/", { method: "POST" });
+            await signOut();
             await refresh();
             navigate("/login");
           }}

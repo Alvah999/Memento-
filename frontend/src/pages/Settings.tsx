@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { changePassword } from "../lib/auth";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
@@ -32,7 +33,7 @@ export function SettingsPage() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
-      await api("/auth/password/change/", { method: "POST", body: Object.fromEntries(form.entries()) });
+      await changePassword(Object.fromEntries(form.entries()));
       toast("Нууц үг солигдлоо.");
     } catch (error) { catchError(error, toast); }
   }
