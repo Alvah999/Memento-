@@ -35,6 +35,21 @@ SQL under `migrations/` mirrors the Django model schema (accounts + domain + Dja
 
 New model changes should go through normal `python manage.py makemigrations` / `migrate` against Supabase.
 
+## Vercel hosting
+
+Preferred public API URL is **same-origin** on the SPA host:
+
+`https://memento-os.vercel.app/api/v1/...`
+
+The Vite app keeps relative `/api` calls. `frontend/vercel.json` rewrites those to the Django project `memento-os-api` (`https://memento-os-api.vercel.app`). Session cookies stay first-party on the SPA origin.
+
+| Project | Root | Framework |
+|---|---|---|
+| `memento-os` | `frontend/` | Vite |
+| `memento-os-api` | `backend/` | Django |
+
+Production env on the API project: `SUPABASE_DB_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DJANGO_ALLOWED_HOSTS=.vercel.app`, `DJANGO_CSRF_TRUSTED_ORIGINS`.
+
 ## Cursor MCP + skills
 
 Project MCP config lives in `.cursor/mcp.json` (scoped to `rtlmuclxvwdmoziwnzri`). In Cursor IDE / CLI:
