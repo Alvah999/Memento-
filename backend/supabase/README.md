@@ -38,3 +38,14 @@ New model changes should go through normal `python manage.py makemigrations` / `
 ## Auth model
 
 The web app continues to use the **Django / DRF session API**. Supabase Auth is not required for the first cut; Postgres is the managed database.
+
+## Data API lockdown
+
+Django tables live in `public` but must **not** be reachable via the Supabase anon key / PostgREST.
+
+Migration `20261124_04_lock_down_data_api.sql`:
+
+- `REVOKE`s table/sequence privileges from `anon` and `authenticated`
+- Enables **Row Level Security** on all app tables (no permissive policies)
+
+Django connects with the database owner URI (`SUPABASE_DB_URL`) and is unaffected. Do not add broad `anon` policies unless you intentionally move reads to the Data API.
