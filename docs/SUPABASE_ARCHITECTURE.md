@@ -39,6 +39,8 @@ Tasks, chats, ledger SELECT, and `rpc_post_ledger` all require `can_view_project
 
 `can_manage_brand` gates brand/project writes and attachment ACL for managers. Task UPDATEs require manager or assignee; a trigger blocks employees from changing status/assignee/title/dates (description-only, matching Django). Calendar SELECT is internal-only and project-scoped. `employee_profiles` are self-or-manager.
 
+Further Data API depth (`09`): project UPDATE cannot change `brand_id`/`archived` except executives for archive; Storage inserts require `can_write_attachment`; feedback/shares use attachment ACL; employees cannot enumerate client profiles/memberships; brand/project member rosters are scoped; brand contact columns are revoked from direct SELECT (`rpc_brand_contacts` for managers).
+
 ## Privileged MFA
 
 RPCs for finance mutation, registration decision, org settings, backups, and audit export call `public.require_privileged_mfa()` which fails unless JWT authentication assurance meets project policy for `super_admin` / `ceo`.
