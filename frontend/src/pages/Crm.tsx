@@ -1,27 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
 import { useBrand } from "../brand";
+import { listCrmBrands, listDirectoryClients, type CrmBrandRow, type DirectoryClient } from "../lib/data";
 import { catchError, useApp } from "../App";
-
-type Brand = { id: string; name: string; client_name?: string; contact_email?: string; contact_phone?: string; status: string; contacts_hidden?: boolean };
-type Client = { id: string; name: string; email?: string; brand_ids: string[] };
 
 export function CrmPage() {
   const { toast } = useApp();
   const { brand, matches, isAll } = useBrand();
-  const [brands, setBrands] = useState<Brand[]>([]);
-  const [clients, setClients] = useState<Client[]>([]);
+  const [brands, setBrands] = useState<CrmBrandRow[]>([]);
+  const [clients, setClients] = useState<DirectoryClient[]>([]);
 
   useEffect(() => {
-    Promise.all([
-      api<{ results: Brand[] }>("/brands/"),
-      api<{ clients: Client[] }>("/directory/"),
-    ])
-      .then(async ([brandData, directory]) => {
-        const details = await Promise.all(brandData.results.map((row) => api<Brand>(`/brands/${row.id}/`)));
-        setBrands(details);
-        setClients(directory.clients || []);
+    Promise.all([listCrmBrands(), listDirectoryClients()])
+      .then(([brandRows, clientRows]) => {
+        setBrands(brandRows);
+        setClients(clientRows);
       })
       .catch((error) => catchError(error, toast));
   }, [toast]);
@@ -45,24 +38,48 @@ export function CrmPage() {
         <article className="card table-wrap">
           <h2>Брэнд харилцагч</h2>
           <table>
-            <thead><tr><th>Брэнд</th><th>Харилцагч</th><th>Холбоо</th><th>Төлөв</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Брэнд</th>
+                <th>Харилцагч</th>
+                <th>Холбоо</th>
+                <th>Төлөв</th>
+              </tr>
+            </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td><Link to={`/brands/${row.id}`}>{row.name}</Link></td>
-                  <td>{row.contacts_hidden ? "Нууцлагдсан" : (row.client_name || "—")}</td>
-                  <td>{row.contacts_hidden ? "—" : `${row.contact_email || "—"}${row.contact_phone ? ` · ${row.contact_phone}` : ""}`}</td>
+                  <td>
+                    <Link to={`/brands/${row.id}`}>{row.name}</Link>
+                  </td>
+                  <td>{row.contacts_hidden ? "Нууцлагдсан" : row.client_name || "—"}</td>
+                  <td>
+                    {row.contacts_hidden
+                      ? "—"
+                      : `${row.contact_email || "—"}${row.contact_phone ? ` · ${row.contact_phone}` : ""}`}
+                  </td>
                   <td>{row.status}</td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={4} className="empty">Энэ брэндийн CRM мөр алга.</td></tr>}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="empty">
+                    Энэ брэндийн CRM мөр алга.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </article>
         <article className="card table-wrap">
           <h2>Портал хэрэглэгч</h2>
           <table>
-            <thead><tr><th>Нэр</th><th>Имэйл</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Нэр</th>
+                <th>Имэйл</th>
+              </tr>
+            </thead>
             <tbody>
               {visibleClients.map((client) => (
                 <tr key={client.id}>
@@ -70,7 +87,13 @@ export function CrmPage() {
                   <td>{client.email || "—"}</td>
                 </tr>
               ))}
-              {visibleClients.length === 0 && <tr><td colSpan={2} className="empty">Харилцагч алга.</td></tr>}
+              {visibleClients.length === 0 && (
+                <tr>
+                  <td colSpan={2} className="empty">
+                    Харилцагч алга.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </article>

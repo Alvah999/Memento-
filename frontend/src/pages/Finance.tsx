@@ -1,27 +1,20 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, mnt, payLabel } from "../api";
 import { useBrand } from "../brand";
+import { getFinanceSummary, type FinanceSummary } from "../lib/data";
 import { catchError, useApp } from "../App";
 
-type Row = {
-  project: { id: string; name: string; brand: { name: string } };
-  contract_amount: string;
-  received: string;
-  receivable: string;
-  expense: string;
-  profit: string;
-  payment_status: string;
-};
+type Row = FinanceSummary["projects"][number];
 
 export function FinancePage() {
   const { toast } = useApp();
   const { matches, isAll } = useBrand();
   const [rows, setRows] = useState<Row[]>([]);
-  const [totals, setTotals] = useState<Row | null>(null);
+  const [totals, setTotals] = useState<FinanceSummary["totals"] | null>(null);
   async function load() {
-    const data = await api<{ totals: Omit<Row, "project" | "payment_status">; projects: Row[] }>("/finance/summary/");
+    const data = await getFinanceSummary();
     setRows(data.projects);
-    setTotals(data.totals as Row);
+    setTotals(data.totals);
   }
   useEffect(() => { load().catch((error) => catchError(error, toast)); }, []);
   const visible = useMemo(() => rows.filter((row) => matches(row.project.brand.name)), [rows, matches]);
@@ -33,7 +26,7 @@ export function FinancePage() {
       receivable: String(visible.reduce((sum, row) => sum + Number(row.receivable || 0), 0)),
       expense: String(visible.reduce((sum, row) => sum + Number(row.expense || 0), 0)),
       profit: String(visible.reduce((sum, row) => sum + Number(row.profit || 0), 0)),
-    } as Omit<Row, "project" | "payment_status">;
+    };
   }, [isAll, totals, visible]);
 
   async function submit(event: FormEvent<HTMLFormElement>, kind: "payments" | "expenses") {

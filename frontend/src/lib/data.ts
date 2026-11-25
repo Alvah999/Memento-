@@ -1,6 +1,25 @@
 import { api, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
 import {
+  supabaseCrmBrands,
+  supabaseDirectoryClients,
+  supabaseFinanceSummary,
+  supabaseListChats,
+  supabaseListMessages,
+  supabaseMarkChatRead,
+  supabasePortalFeedback,
+  supabasePortalSummary,
+  supabaseSendMessage,
+  supabaseSendPortalFeedback,
+  supabaseSubscribeMessages,
+  type ChatListRow,
+  type ChatMessage,
+  type CrmBrandRow,
+  type DirectoryClient,
+  type FinanceSummary,
+  type PortalSummary,
+} from "./supabase/modules";
+import {
   supabaseDashboardSummary,
   supabaseListApprovals,
   supabaseListAttachments,
@@ -13,7 +32,19 @@ import {
   type TaskListRow,
 } from "./supabase/services";
 
-export type { ApprovalListRow, AttachmentListRow, DashboardSummary, ProjectListRow, TaskListRow };
+export type {
+  ApprovalListRow,
+  AttachmentListRow,
+  ChatListRow,
+  ChatMessage,
+  CrmBrandRow,
+  DashboardSummary,
+  DirectoryClient,
+  FinanceSummary,
+  PortalSummary,
+  ProjectListRow,
+  TaskListRow,
+};
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   if (dataBackend() === "supabase") return supabaseDashboardSummary();
@@ -35,20 +66,8 @@ export async function listTasks(opts?: { mine?: boolean; me?: Me | null }): Prom
   return data.results;
 }
 
-export async function getFinanceSummary(): Promise<{
-  projects: {
-    project: { brand: { name: string } };
-    contract_amount: string;
-    received: string;
-    receivable: string;
-    expense: string;
-    profit: string;
-  }[];
-}> {
-  if (dataBackend() === "supabase") {
-    // Ledger-backed finance rows land in a later cutover; empty is safer than guessing.
-    return { projects: [] };
-  }
+export async function getFinanceSummary(): Promise<FinanceSummary> {
+  if (dataBackend() === "supabase") return supabaseFinanceSummary();
   return api("/finance/summary/");
 }
 
@@ -62,4 +81,77 @@ export async function listAttachments(): Promise<AttachmentListRow[]> {
   if (dataBackend() === "supabase") return supabaseListAttachments();
   const data = await api<{ results: AttachmentListRow[] }>("/attachments/");
   return data.results;
+}
+
+export async function listChats(): Promise<ChatListRow[]> {
+  if (dataBackend() === "supabase") return supabaseListChats();
+  const data = await api<{ results: ChatListRow[] }>("/chats/");
+  return data.results;
+}
+
+export async function listChatMessages(conversationId: string): Promise<{
+  messages: ChatMessage[];
+  read_only: boolean;
+}> {
+  if (dataBackend() === "supabase") return supabaseListMessages(conversationId);
+  return api(`/chats/${conversationId}/messages/`);
+}
+
+export async function sendChatMessage(conversationId: string, body: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSendMessage(conversationId, body);
+    return;
+  }
+  await api(`/chats/${conversationId}/messages/`, { method: "POST", body: { body } });
+}
+
+export async function markChatRead(conversationId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseMarkChatRead(conversationId);
+    return;
+  }
+  await api(`/chats/${conversationId}/read/`, { method: "POST", body: {} });
+}
+
+export function subscribeChatMessages(conversationId: string, onChange: () => void): () => void {
+  if (dataBackend() === "supabase") return supabaseSubscribeMessages(conversationId, onChange);
+  return () => undefined;
+}
+
+export async function listCrmBrands(): Promise<CrmBrandRow[]> {
+  if (dataBackend() === "supabase") return supabaseCrmBrands();
+  const brandData = await api<{ results: CrmBrandRow[] }>("/brands/");
+  return Promise.all(brandData.results.map((row) => api<CrmBrandRow>(`/brands/${row.id}/`)));
+}
+
+export async function listDirectoryClients(): Promise<DirectoryClient[]> {
+  if (dataBackend() === "supabase") return supabaseDirectoryClients();
+  const data = await api<{ clients: DirectoryClient[] }>("/directory/");
+  return data.clients || [];
+}
+
+export async function getPortalSummary(): Promise<PortalSummary> {
+  if (dataBackend() === "supabase") return supabasePortalSummary();
+  return api("/client-portal/summary/");
+}
+
+export async function listPortalFeedback(): Promise<
+  { id: string; kind: string; body: string; material: string }[]
+> {
+  if (dataBackend() === "supabase") return supabasePortalFeedback();
+  const data = await api<{ results: { id: string; kind: string; body: string; material: string }[] }>(
+    "/client-portal/feedback/",
+  );
+  return data.results;
+}
+
+export async function sendPortalFeedback(attachmentId: string, body: string, type: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSendPortalFeedback(attachmentId, body, type);
+    return;
+  }
+  await api(`/client-portal/materials/${attachmentId}/feedback/`, {
+    method: "POST",
+    body: { body, type },
+  });
 }
