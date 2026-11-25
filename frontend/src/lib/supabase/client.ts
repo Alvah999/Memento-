@@ -2,7 +2,10 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./database.types";
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+/** Prefer publishable key; keep anon alias for existing Vercel envs. */
+const anon =
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined);
 
 /** Dual-run switch: django (default) | supabase */
 export function dataBackend(): "django" | "supabase" {
@@ -14,7 +17,9 @@ let client: SupabaseClient<Database> | null = null;
 
 export function getSupabase(): SupabaseClient<Database> {
   if (!url || !anon) {
-    throw new Error("VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are required for Supabase mode.");
+    throw new Error(
+      "VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) are required for Supabase mode.",
+    );
   }
   if (!client) {
     client = createClient<Database>(url, anon, {

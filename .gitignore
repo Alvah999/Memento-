@@ -7,6 +7,14 @@ backend/backups/
 frontend/node_modules/
 frontend/dist/
 .env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
 *.log
 .DS_Store
 

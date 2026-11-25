@@ -243,6 +243,16 @@ input:focus, select:focus, textarea:focus {
 .side .nav-group:not(.open) .nav-group-panel { pointer-events: none; visibility: hidden; }
 .side .nav-group-panel a { padding-left: 14px; font-size: 12px; }
 .side .portal-link { margin-top: 4px; }
+.side .nav-divider {
+  height: 1px;
+  margin: 12px 10px 8px;
+  background: var(--line-strong);
+}
+.side .logout-btn {
+  margin-top: auto;
+  width: 100%;
+  justify-content: flex-start;
+}
 .side .btn.ghost { color: var(--ink-soft); height: auto; }
 .main { min-width: 0; background: var(--white); }
 .top {
@@ -268,6 +278,28 @@ input:focus, select:focus, textarea:focus {
 }
 .search::placeholder { color: var(--ink-soft); }
 .search:focus { border: 0; box-shadow: none; }
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.top-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--ink-soft);
+  border: 1px solid transparent;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.top-icon:hover,
+.top-icon.active {
+  color: var(--purple);
+  background: var(--purple-soft, #f3edff);
+  border-color: var(--line);
+}
 .who { display: flex; align-items: flex-end; flex-direction: column; text-align: right; gap: 2px; }
 .who strong { font-size: 13px; }
 .who .muted { font-size: 12px; }
