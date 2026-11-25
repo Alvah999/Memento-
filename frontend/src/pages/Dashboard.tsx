@@ -1,22 +1,30 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, mnt, taskStatus } from "../api";
+import { mnt, taskStatus } from "../api";
 import { useBrand } from "../brand";
+import {
+  getDashboardSummary,
+  getFinanceSummary,
+  listProjects,
+  listTasks,
+  type DashboardSummary,
+  type ProjectListRow,
+  type TaskListRow,
+} from "../lib/data";
 import { Status } from "../ui";
 import { useApp } from "../App";
-type Summary = {
-  projects: { total: number; active: number; planned: number; done: number };
-  tasks: Record<string, number>;
-  approvals_pending: number;
-  finance: null | { contract_amount: string; received: string; receivable: string; expense: string; profit: string };
-  upcoming: { id: string; title: string; due_date: string; status: string; assignee: { name: string } }[];
-  workload: { hours: string; capacity: number; percent: number | null };
-  refreshed_at: string;
-};
 
-type TaskRow = { id: string; title: string; due_date: string; status: string; overdue: boolean; assignee: { name: string }; project: { brand: string } };
-type ProjectRow = { id: string; status: string; brand: { name: string } };
-type FinanceRow = { project: { brand: { name: string } }; contract_amount: string; received: string; receivable: string; expense: string; profit: string };
+type Summary = DashboardSummary;
+type TaskRow = TaskListRow;
+type ProjectRow = ProjectListRow;
+type FinanceRow = {
+  project: { brand: { name: string } };
+  contract_amount: string;
+  received: string;
+  receivable: string;
+  expense: string;
+  profit: string;
+};
 
 export function DashboardPage() {
   const { me } = useApp();
@@ -28,12 +36,11 @@ export function DashboardPage() {
 
   useEffect(() => {
     if (!me) return;
-    api<Summary>("/dashboard/summary/").then(setData);
-    const taskQuery = me.role === "employee" ? "/tasks/?mine=1" : "/tasks/";
-    api<{ results: TaskRow[] }>(taskQuery).then((rows) => setTasks(rows.results));
-    api<{ results: ProjectRow[] }>("/projects/").then((rows) => setProjects(rows.results));
+    getDashboardSummary().then(setData);
+    listTasks({ mine: me.role === "employee", me }).then(setTasks);
+    listProjects().then(setProjects);
     if (me.permissions.finance) {
-      api<{ projects: FinanceRow[] }>("/finance/summary/").then((rows) => setFinanceRows(rows.projects));
+      getFinanceSummary().then((rows) => setFinanceRows(rows.projects));
     }
   }, [me]);
 

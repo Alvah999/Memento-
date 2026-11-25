@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, download } from "../api";
+import { signOut } from "../lib/auth";
 import { catchError, useApp } from "../App";
 
 type Material = { id: string; name: string; description: string; kind: string; url: string; brand: string; project: string; version: number };
@@ -33,7 +34,7 @@ export function PortalPage() {
               className="btn ghost"
               type="button"
               onClick={async () => {
-                await api("/auth/logout/", { method: "POST" });
+                await signOut();
                 await refresh();
                 navigate("/login");
               }}
@@ -54,7 +55,7 @@ export function PortalPage() {
           <h1>Сайн байна уу, {me.first_name}</h1>
           <p className="muted">Зөвхөн тантай хуваалцсан материал. Дотоод ажил, санхүү, чат харагдахгүй.</p>
         </div>
-        <button className="btn ghost" onClick={async () => { await api("/auth/logout/", { method: "POST" }); await refresh(); navigate("/login"); }}>Гарах</button>
+        <button className="btn ghost" onClick={async () => { await signOut(); await refresh(); navigate("/login"); }}>Гарах</button>
       </div>
       <PortalHome data={data} onSent={() => api<Summary>("/client-portal/summary/").then(setData)} />
     </div>

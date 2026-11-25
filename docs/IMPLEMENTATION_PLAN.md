@@ -8,11 +8,11 @@ SPA (live): `https://memento-os-omega.vercel.app` · API (transition): `https://
 
 | Phase | Scope | Status |
 |-------|--------|--------|
-| 0 Inspect + docs | Repo, Figma, docs | In progress |
-| 1 Nav + layout | Mandatory sidebar; contextual access | In progress |
-| 2 Supabase structure | `config.toml`, migrations, seed, tests | Partial (migrations 01–12 exist) |
-| 3 Auth | Supabase Auth + MFA gates; dual-run | Pending |
-| 4 Module cutover | Dashboard → Portal via PostgREST/RPC | Pending |
+| 0 Inspect + docs | Repo, Figma, docs | Done (docs); Figma blocked |
+| 1 Nav + layout | Mandatory sidebar; contextual access | Done (primary nav); contextual homes open |
+| 2 Supabase structure | `config.toml`, migrations, seed, tests | Partial (migrations 01–13) |
+| 3 Auth | Supabase Auth + MFA gates; dual-run | Dual-run SPA adapter done; MFA enroll UI pending |
+| 4 Module cutover | Dashboard → Portal via PostgREST/RPC | Started (Dashboard + Projects list) |
 | 5 Projects views | Table / Kanban / Gantt | Pending (needs Figma) |
 | 6 Realtime + Storage | Chats, materials signed URLs | Pending |
 | 7 Tests + CI | RLS, unit, Playwright, Actions | Scaffolding |

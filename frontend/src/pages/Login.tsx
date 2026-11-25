@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, ensureCsrf } from "../api";
+import { registerAccount, signIn } from "../lib/auth";
 import { useApp } from "../App";
 import { Field } from "../ui";
 
@@ -23,8 +23,7 @@ export function LoginPage() {
     event.preventDefault();
     setError("");
     try {
-      await ensureCsrf();
-      const me = await api<{ permissions: { client: boolean } }>("/auth/login/", { method: "POST", body: { email, password } });
+      const me = await signIn(email, password);
       await refresh();
       navigate(me.permissions.client ? "/portal" : "/");
     } catch (err) {
@@ -75,17 +74,13 @@ export function RegisterPage() {
     const form = new FormData(event.currentTarget);
     setError("");
     try {
-      await ensureCsrf();
-      const result = await api<{ message: string }>("/auth/register/", {
-        method: "POST",
-        body: {
-          first_name: form.get("first_name"),
-          last_name: form.get("last_name"),
-          email: form.get("email"),
-          phone: form.get("phone"),
-          password: form.get("password"),
-          password_confirm: form.get("password_confirm"),
-        },
+      const result = await registerAccount({
+        first_name: String(form.get("first_name") || ""),
+        last_name: String(form.get("last_name") || ""),
+        email: String(form.get("email") || ""),
+        phone: String(form.get("phone") || ""),
+        password: String(form.get("password") || ""),
+        password_confirm: String(form.get("password_confirm") || ""),
       });
       setMessage(result.message);
     } catch (err) {
