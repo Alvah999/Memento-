@@ -5,6 +5,27 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+
+def _load_dotenv(path: Path) -> None:
+    """Load KEY=VALUE pairs from a local .env without overriding real env vars."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key or key in os.environ:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            value = value[1:-1]
+        os.environ[key] = value
+
+
+_load_dotenv(BASE_DIR / ".env")
+
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
@@ -35,6 +56,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "config.cors.SimpleCorsMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -45,12 +67,46 @@ ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 AUTH_USER_MODEL = "accounts.User"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+# Prefer Supabase/Postgres via SUPABASE_DB_URL (or DATABASE_URL). Fall back to SQLite for local demos.
+_db_url = os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL") or ""
+if _db_url.startswith("postgres://"):
+    _db_url = "postgresql://" + _db_url[len("postgres://") :]
+if _db_url.startswith("postgresql://"):
+    # django.db.backends.postgresql + psycopg3
+    import urllib.parse as _urlparse
+
+    _parsed = _urlparse.urlparse(_db_url)
+    _qs = dict(_urlparse.parse_qsl(_parsed.query))
+    _port = str(_parsed.port or 5432)
+    # Transaction pooler (:6543) reassigns backends between queries — no sticky connections / prepared stmts.
+    _transaction_pooler = _port == "6543"
+    _options = {"sslmode": _qs.get("sslmode", "require")}
+    if _transaction_pooler:
+        _options["prepare_threshold"] = None
+    _default_max_age = "0" if _transaction_pooler else "60"
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": (_parsed.path or "/postgres").lstrip("/") or "postgres",
+            "USER": _urlparse.unquote(_parsed.username or "postgres"),
+            "PASSWORD": _urlparse.unquote(_parsed.password or ""),
+            "HOST": _parsed.hostname or "",
+            "PORT": _port,
+            "OPTIONS": _options,
+            "CONN_MAX_AGE": int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", _default_max_age)),
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+
+# Supabase project metadata (optional; used by ops/docs and future clients)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
+SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
@@ -96,17 +152,34 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
 }
 
-CSRF_TRUSTED_ORIGINS = [
+_csrf_defaults = [
     "http://127.0.0.1:5173",
     "http://localhost:5173",
+    "https://memento-os.vercel.app",
+    "https://memento-os-omega.vercel.app",
+    "https://memento-os-api.vercel.app",
+    "https://memento-os-aaminkhuslen-gmailcoms-projects.vercel.app",
+    "https://memento-os-api-aaminkhuslen-gmailcoms-projects.vercel.app",
 ]
-CSRF_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SAMESITE = "Lax"
+_csrf_extra = [o.strip() for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+# Also trust the current Vercel request host when present (preview + production aliases).
+_csrf_host = os.environ.get("VERCEL_URL", "").strip()
+if _csrf_host:
+    _csrf_extra.append(f"https://{_csrf_host.removeprefix('https://')}")
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(_csrf_defaults + _csrf_extra))
+# Cross-site SPA (memento-os-omega) → API (memento-os-api) needs SameSite=None on HTTPS.
+_cross_site = os.environ.get("DJANGO_CROSS_SITE_COOKIES", "1" if not DEBUG else "0") == "1"
+CSRF_COOKIE_SAMESITE = "None" if _cross_site else "Lax"
+SESSION_COOKIE_SAMESITE = "None" if _cross_site else "Lax"
 CSRF_COOKIE_HTTPONLY = False
 SESSION_COOKIE_HTTPONLY = True
-if not DEBUG:
+CSRF_COOKIE_DOMAIN = os.environ.get("DJANGO_COOKIE_DOMAIN") or None
+SESSION_COOKIE_DOMAIN = os.environ.get("DJANGO_COOKIE_DOMAIN") or None
+if not DEBUG or _cross_site:
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_SECURE = True
+
+
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024

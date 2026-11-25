@@ -25,13 +25,20 @@ export class ApiError extends Error {
   }
 }
 
+/** Empty in local Vite (proxy). On Vercel set VITE_API_BASE to the Django host when rewrite proxy is unavailable. */
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") || "";
+
+function apiUrl(path: string) {
+  return `${API_BASE}/api/v1${path}`;
+}
+
 function csrfToken() {
   const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : "";
 }
 
 export async function ensureCsrf() {
-  await fetch("/api/v1/auth/csrf/", { credentials: "include" });
+  await fetch(apiUrl("/auth/csrf/"), { credentials: "include" });
 }
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
@@ -44,7 +51,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(options.body);
   }
-  const response = await fetch(`/api/v1${path}`, { method, credentials: "include", headers, body });
+  const response = await fetch(apiUrl(path), { method, credentials: "include", headers, body });
   if (response.status === 204) return undefined as T;
   const type = response.headers.get("content-type") || "";
   if (!type.includes("application/json")) {
@@ -57,7 +64,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
 }
 
 export async function download(path: string, filename: string) {
-  const response = await fetch(`/api/v1${path}`, { credentials: "include" });
+  const response = await fetch(apiUrl(path), { credentials: "include" });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new ApiError(response.status, data.error?.message || "Таталт амжилтгүй.");
