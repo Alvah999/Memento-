@@ -27,6 +27,7 @@
 - Cross-origin SPA: `GET /api/v1/auth/csrf/` returns `{ csrfToken }` in JSON (cookie alone is not readable across hosts); the SPA caches it for `X-CSRFToken`
 - Set `DJANGO_CROSS_SITE_COOKIES=1` on the API host for dual-Vercel cookies (`SameSite=None`). Do **not** leave `http://localhost:5173` in `DJANGO_CSRF_TRUSTED_ORIGINS` on production.
 - Local Vite origins are CSRF-trusted only when `DJANGO_DEBUG=1`
+- Never trust `https://memento-os.vercel.app` (unrelated wallet app); SPA is `memento-os-omega.vercel.app`
 - `DJANGO_CROSS_SITE_COOKIES`
 
 ### Edge Functions

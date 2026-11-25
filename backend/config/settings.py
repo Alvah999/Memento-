@@ -152,15 +152,17 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
 }
 
-# Production CSRF origins must be explicit (env + known Vercel hosts). Localhost is
-# DEBUG-only so SameSite=None production cookies cannot be driven from :5173.
+# Production CSRF origins: only MEMENTO SPA/API hosts. Localhost is DEBUG-only.
+# Do NOT trust https://memento-os.vercel.app — that project is an unrelated wallet dapp.
 _csrf_defaults = [
-    "https://memento-os.vercel.app",
     "https://memento-os-omega.vercel.app",
     "https://memento-os-api.vercel.app",
     "https://memento-os-aaminkhuslen-gmailcoms-projects.vercel.app",
     "https://memento-os-api-aaminkhuslen-gmailcoms-projects.vercel.app",
 ]
+_csrf_blocklist = {
+    "https://memento-os.vercel.app",
+}
 if DEBUG:
     _csrf_defaults = ["http://127.0.0.1:5173", "http://localhost:5173", *_csrf_defaults]
 _csrf_extra = [o.strip() for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
@@ -169,6 +171,7 @@ _csrf_host = os.environ.get("VERCEL_URL", "").strip()
 if _csrf_host:
     _csrf_extra.append(f"https://{_csrf_host.removeprefix('https://')}")
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(_csrf_defaults + _csrf_extra))
+CSRF_TRUSTED_ORIGINS = [o for o in CSRF_TRUSTED_ORIGINS if o.rstrip("/") not in _csrf_blocklist]
 if not DEBUG:
     # Never trust loopback origins in production, even if present in env.
     CSRF_TRUSTED_ORIGINS = [
