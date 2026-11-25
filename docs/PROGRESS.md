@@ -11,6 +11,13 @@ Vercel Preview (`memento-9spw4mfjd-…`) → `memento-os-api` lacked `Access-Con
 - Frontend prefers same-origin `/api` on MEMENTO `*.vercel.app`
 - Preview env: production keeps absolute `VITE_API_BASE`; this PR Preview forces Preview API until prod API ships allowlist
 
+### Browser verification (2026-11-25 ~14:54 Asia/Ulaanbaatar)
+- SPA Preview: `https://memento-9k50x5bl5-aaminkhuslen-gmailcoms-projects.vercel.app`
+- API Preview: `https://memento-os-b8kw1ejfy-aaminkhuslen-gmailcoms-projects.vercel.app`
+- Real-browser: invalid login 401, valid login 200 → dashboard, session survives reload, logout 200 → login. **No CORS errors.**
+- Mode: cross-origin credentialed (VITE_FORCE_API_BASE=1 → Preview API) until production API allowlist is approved.
+- Remaining: SPA `/api` rewrite to `memento-os-api.vercel.app` still returns Vercel `NOT_FOUND` (same-origin path blocked until rewrite + prod allowlist).
+
 ---
 
 ## 2026-11-25 (Asia/Ulaanbaatar) — staging adapters + release readiness
