@@ -1,4 +1,4 @@
-import { api, type Me } from "../api";
+import { api, download, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
 import {
   supabaseCrmBrands,
@@ -7,6 +7,7 @@ import {
   supabaseListChats,
   supabaseListMessages,
   supabaseMarkChatRead,
+  supabaseDownloadAttachment,
   supabasePortalFeedback,
   supabasePortalSummary,
   supabaseSendMessage,
@@ -154,4 +155,12 @@ export async function sendPortalFeedback(attachmentId: string, body: string, typ
     method: "POST",
     body: { body, type },
   });
+}
+
+export async function downloadAttachment(attachmentId: string, filename: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDownloadAttachment(attachmentId, filename);
+    return;
+  }
+  await download(`/attachments/${attachmentId}/download/`, filename);
 }

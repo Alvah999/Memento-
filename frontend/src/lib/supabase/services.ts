@@ -8,13 +8,13 @@ export async function supabaseMe(): Promise<Me> {
   return data as Me;
 }
 
-export async function supabaseListBrands(): Promise<{ id: string; name: string; color?: string }[]> {
+export async function supabaseListBrands(): Promise<{ id: string; name: string; color?: string; status?: string }[]> {
   const { data, error } = await getSupabase()
     .from("brands")
-    .select("id, name, color")
+    .select("id, name, color, status")
     .order("name");
   if (error) mapSupabaseError(error);
-  return (data || []) as { id: string; name: string; color?: string }[];
+  return (data || []) as { id: string; name: string; color?: string; status?: string }[];
 }
 
 async function registrationGateMessage(): Promise<string> {
