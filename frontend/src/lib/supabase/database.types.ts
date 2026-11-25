@@ -204,6 +204,7 @@ export type Database = {
       rpc_me: { Args: Record<PropertyKey, never>; Returns: Json };
       rpc_registration_status: { Args: Record<PropertyKey, never>; Returns: Json };
       rpc_submit_registration: { Args: { p_phone: string }; Returns: Json };
+      rpc_brand_contacts: { Args: { p_brand_id: string }; Returns: Json };
       rpc_post_ledger: {
         Args: {
           p_project_id: string;

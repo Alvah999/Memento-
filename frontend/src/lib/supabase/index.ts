@@ -12,4 +12,17 @@ export {
   supabaseListAttachments,
   supabaseDashboardSummary,
 } from "./services";
+export {
+  supabaseListChats,
+  supabaseListMessages,
+  supabaseSendMessage,
+  supabaseMarkChatRead,
+  supabaseSubscribeMessages,
+  supabaseFinanceSummary,
+  supabaseCrmBrands,
+  supabaseDirectoryClients,
+  supabasePortalSummary,
+  supabasePortalFeedback,
+  supabaseSendPortalFeedback,
+} from "./modules";
 export { mapSupabaseError } from "./errors";
