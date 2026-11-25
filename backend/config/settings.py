@@ -56,6 +56,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "config.cors.SimpleCorsMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -166,16 +167,18 @@ _csrf_host = os.environ.get("VERCEL_URL", "").strip()
 if _csrf_host:
     _csrf_extra.append(f"https://{_csrf_host.removeprefix('https://')}")
 CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(_csrf_defaults + _csrf_extra))
-CSRF_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SAMESITE = "Lax"
+# Cross-site SPA (memento-os-omega) → API (memento-os-api) needs SameSite=None on HTTPS.
+_cross_site = os.environ.get("DJANGO_CROSS_SITE_COOKIES", "1" if not DEBUG else "0") == "1"
+CSRF_COOKIE_SAMESITE = "None" if _cross_site else "Lax"
+SESSION_COOKIE_SAMESITE = "None" if _cross_site else "Lax"
 CSRF_COOKIE_HTTPONLY = False
 SESSION_COOKIE_HTTPONLY = True
-# Same-origin browser traffic hits the Vite host; API is rewritten there, so cookies stay first-party.
 CSRF_COOKIE_DOMAIN = os.environ.get("DJANGO_COOKIE_DOMAIN") or None
 SESSION_COOKIE_DOMAIN = os.environ.get("DJANGO_COOKIE_DOMAIN") or None
-if not DEBUG:
+if not DEBUG or _cross_site:
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_SECURE = True
+
 
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024

@@ -6,7 +6,7 @@
       "destination": "https://memento-os-api.vercel.app/api/:path*"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/:path*",
       "destination": "/index.html"
     }
   ]
