@@ -11,32 +11,47 @@ class SpaOriginTests(SimpleTestCase):
         CSRF_TRUSTED_ORIGINS=[
             "https://memento-os-omega.vercel.app",
             "https://memento-os-api.vercel.app",
+            "https://memento-os-git-cursor-me-f8b9a1-aaminkhuslen-gmailcoms-projects.vercel.app",
         ],
+        CORS_ALLOWED_ORIGINS=[],
     )
-    def test_preview_and_blocklist(self):
+    def test_exact_allowlist_only(self):
         from config.origins import is_allowed_spa_origin
 
-        # Team-scoped hash + git aliases
-        self.assertTrue(
-            is_allowed_spa_origin("https://memento-9spw4mfjd-aaminkhuslen-gmailcoms-projects.vercel.app")
-        )
+        self.assertTrue(is_allowed_spa_origin("https://memento-os-omega.vercel.app"))
         self.assertTrue(
             is_allowed_spa_origin(
-                "https://memento-os-git-cursor-me-711407-aaminkhuslen-gmailcoms-projects.vercel.app"
+                "https://memento-os-git-cursor-me-f8b9a1-aaminkhuslen-gmailcoms-projects.vercel.app"
             )
         )
-        self.assertTrue(is_allowed_spa_origin("https://memento-os-omega.vercel.app"))
 
-        # Wallet / foreign claimable namespaces
+        # Hash Preview hosts are denied unless explicitly listed.
+        self.assertFalse(
+            is_allowed_spa_origin("https://memento-9spw4mfjd-aaminkhuslen-gmailcoms-projects.vercel.app")
+        )
+        # Claimable / spoofable patterns
         self.assertFalse(is_allowed_spa_origin("https://memento-os.vercel.app"))
         self.assertFalse(is_allowed_spa_origin("https://memento-os-attacker.vercel.app"))
-        self.assertFalse(is_allowed_spa_origin("https://memento-os-git-main-evil.vercel.app"))
+        self.assertFalse(
+            is_allowed_spa_origin(
+                "https://memento-abc-foo-aaminkhuslen-gmailcoms-projects.vercel.app"
+            )
+        )
         self.assertFalse(is_allowed_spa_origin("https://evil.vercel.app"))
         self.assertFalse(is_allowed_spa_origin("http://memento-os-omega.vercel.app"))
 
-        # API project hosts are not SPA origins
-        self.assertFalse(
+    @override_settings(
+        DEBUG=False,
+        CSRF_TRUSTED_ORIGINS=["https://memento-os-omega.vercel.app"],
+        CORS_ALLOWED_ORIGINS=[
+            "https://memento-hi9hdx6zo-aaminkhuslen-gmailcoms-projects.vercel.app",
+        ],
+    )
+    def test_cors_allowed_origins_extra(self):
+        from config.origins import is_allowed_spa_origin
+
+        self.assertTrue(
             is_allowed_spa_origin(
-                "https://memento-os-api-git-cursor-me-aaminkhuslen-gmailcoms-projects.vercel.app"
+                "https://memento-hi9hdx6zo-aaminkhuslen-gmailcoms-projects.vercel.app"
             )
         )

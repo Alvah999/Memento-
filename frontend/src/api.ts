@@ -37,13 +37,9 @@ function resolveApiBase(): string {
   if (force) return configured;
   if (typeof window !== "undefined") {
     const host = window.location.hostname.toLowerCase();
-    // Same-origin /api only on this team's MEMENTO SPA hosts (not claimable memento-os-*.vercel.app).
-    if (
-      host !== "memento-os.vercel.app" &&
-      host.startsWith("memento-") &&
-      !host.startsWith("memento-os-api-") &&
-      host.endsWith("-aaminkhuslen-gmailcoms-projects.vercel.app")
-    ) {
+    // Prefer same-origin /api rewrite when the SPA is on a configured MEMENTO host.
+    // Cross-origin Preview requires VITE_FORCE_API_BASE=1 + an exact CSRF allowlist entry.
+    if (host === "memento-os-omega.vercel.app" || host === "memento-os-aaminkhuslen-gmailcoms-projects.vercel.app") {
       return "";
     }
   }

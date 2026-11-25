@@ -19,10 +19,11 @@ Vercel Preview (`memento-9spw4mfjd-…`) → `memento-os-api` lacked `Access-Con
 - Remaining: SPA `/api` rewrite to `memento-os-api.vercel.app` still returns Vercel `NOT_FOUND` (same-origin path blocked until rewrite + prod allowlist).
 
 ### Security harden (same day, Bugbot / Security Agent)
-- Drop claimable `memento-os-*.vercel.app` CORS match; allow only exact CSRF defaults + team suffix `*-aaminkhuslen-gmailcoms-projects.vercel.app`.
-- Replace per-request `CSRF_TRUSTED_ORIGINS` mutation with `SpaCsrfViewMiddleware` (Django caches trusted origins on the instance).
+- Drop claimable `memento-os-*.vercel.app` CORS match.
+- Replace per-request `CSRF_TRUSTED_ORIGINS` mutation with `SpaCsrfViewMiddleware`.
 - `SpaSessionAuthentication` so DRF authenticated POSTs (logout) use the same allowlist.
-- Re-verified browser: invalid → manager login → reload → logout 200 on `memento-hi9hdx6zo-…` → API `memento-os-m4bxsvzg7-…`.
+- **Exact-origin only:** removed team-suffix hostname patterns (hyphen-concat spoof). Preview SPA Origins must be listed in `DJANGO_CSRF_TRUSTED_ORIGINS`.
+- Prefer stable SPA git alias for Preview testing.
 
 ---
 
