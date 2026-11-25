@@ -10,6 +10,7 @@ import {
   supabaseMarkChatRead,
   supabaseMarkNotificationsRead,
   supabaseDownloadAttachment,
+  supabaseOrganizationSettings,
   supabasePortalFeedback,
   supabasePortalSummary,
   supabasePostLedger,
@@ -70,6 +71,11 @@ export async function listTasks(opts?: { mine?: boolean; me?: Me | null }): Prom
   const path = opts?.mine ? "/tasks/?mine=1" : "/tasks/";
   const data = await api<{ results: TaskListRow[] }>(path);
   return data.results;
+}
+
+export async function getOrganizationSettings(): Promise<Record<string, string>> {
+  if (dataBackend() === "supabase") return supabaseOrganizationSettings();
+  return api("/settings/organization/");
 }
 
 export async function getFinanceSummary(): Promise<FinanceSummary> {

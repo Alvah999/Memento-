@@ -19,6 +19,7 @@ export {
   supabaseMarkChatRead,
   supabaseSubscribeMessages,
   supabaseFinanceSummary,
+  supabaseOrganizationSettings,
   supabasePostLedger,
   supabaseListNotifications,
   supabaseMarkNotificationsRead,
@@ -34,4 +35,5 @@ export {
   supabaseMfaStatus,
   supabaseMfaStartEnroll,
   supabaseMfaVerifyEnroll,
+  supabaseMfaCancelEnroll,
 } from "./mfa";

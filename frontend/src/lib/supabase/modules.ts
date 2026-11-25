@@ -507,6 +507,33 @@ export async function supabaseSendPortalFeedback(
   if (error) mapSupabaseError(error);
 }
 
+export async function supabaseOrganizationSettings(): Promise<Record<string, string>> {
+  const { data, error } = await from("organizations")
+    .select("id, name, email, phone, address, timezone, currency")
+    .limit(1)
+    .maybeSingle();
+  if (error) mapSupabaseError(error);
+  if (!data) mapSupabaseError({ message: "no_organization" });
+  const row = data as {
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    address: string;
+    timezone: string;
+    currency: string;
+  };
+  return {
+    id: row.id,
+    name: row.name || "",
+    email: row.email || "",
+    phone: row.phone || "",
+    address: row.address || "",
+    timezone: row.timezone || "Asia/Ulaanbaatar",
+    currency: row.currency || "MNT",
+  };
+}
+
 export async function supabasePostLedger(input: {
   projectId: string;
   kind: "payment" | "expense";

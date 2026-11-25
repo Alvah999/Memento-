@@ -8,6 +8,8 @@ export type MfaStatus = {
   factorId: string | null;
 };
 
+const FACTOR_NAME = "MEMENTO OS";
+
 export async function supabaseMfaStatus(): Promise<MfaStatus> {
   const client = getSupabase();
   const { data: aalData, error: aalError } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -22,14 +24,29 @@ export async function supabaseMfaStatus(): Promise<MfaStatus> {
   };
 }
 
+/** Drop leftover unverified TOTP factors so enroll can be retried after refresh/failure. */
+async function clearUnverifiedTotpFactors(): Promise<void> {
+  const client = getSupabase();
+  const { data, error } = await client.auth.mfa.listFactors();
+  if (error) mapSupabaseError(error);
+  const pending = (data?.all || []).filter(
+    (row) => row.factor_type === "totp" && row.status === "unverified",
+  );
+  for (const factor of pending) {
+    const { error: unenrollError } = await client.auth.mfa.unenroll({ factorId: factor.id });
+    if (unenrollError) mapSupabaseError(unenrollError);
+  }
+}
+
 export async function supabaseMfaStartEnroll(): Promise<{
   factorId: string;
   qr: string;
   secret: string;
 }> {
+  await clearUnverifiedTotpFactors();
   const { data, error } = await getSupabase().auth.mfa.enroll({
     factorType: "totp",
-    friendlyName: "MEMENTO OS",
+    friendlyName: FACTOR_NAME,
   });
   if (error) mapSupabaseError(error);
   if (!data?.id || !data.totp) throw new ApiError(400, "MFA enroll failed.");
@@ -50,4 +67,8 @@ export async function supabaseMfaVerifyEnroll(factorId: string, code: string): P
     code: code.trim(),
   });
   if (verify.error) mapSupabaseError(verify.error);
+}
+
+export async function supabaseMfaCancelEnroll(): Promise<void> {
+  await clearUnverifiedTotpFactors();
 }
