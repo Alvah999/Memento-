@@ -26,23 +26,15 @@ export class ApiError extends Error {
 }
 
 /**
- * Prefer same-origin `/api` (frontend/vercel.json rewrite → memento-os-api) on MEMENTO
- * Vercel hosts so session cookies stay first-party and browsers skip cross-origin CORS.
- * Set VITE_FORCE_API_BASE=1 to force VITE_API_BASE (legacy cross-origin).
+ * Prefer same-origin `/api` (frontend/vercel.json rewrite) so session cookies stay
+ * first-party. Set VITE_FORCE_API_BASE=1 to force VITE_API_BASE (cross-origin).
  * Local Vite uses vite.config.ts proxy when the base is empty.
  */
 function resolveApiBase(): string {
   const configured = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") || "";
   const force = (import.meta.env.VITE_FORCE_API_BASE as string | undefined) === "1";
   if (force) return configured;
-  if (typeof window !== "undefined") {
-    const host = window.location.hostname.toLowerCase();
-    // Prefer same-origin /api rewrite when the SPA is on a configured MEMENTO host.
-    // Cross-origin Preview requires VITE_FORCE_API_BASE=1 + an exact CSRF allowlist entry.
-    if (host === "memento-os-omega.vercel.app" || host === "memento-os-aaminkhuslen-gmailcoms-projects.vercel.app") {
-      return "";
-    }
-  }
+  if (typeof window !== "undefined") return "";
   return configured;
 }
 

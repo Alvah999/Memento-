@@ -14,7 +14,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://memento-os-api.vercel.app/api/$1"
+      "destination": "https://memento-os-api-git-curso-fa4c9e-aaminkhuslen-gmailcoms-projects.vercel.app/api/$1"
     }
   ]
 }
