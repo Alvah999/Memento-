@@ -15,6 +15,10 @@
     {
       "source": "/api/(.*)",
       "destination": "https://memento-os-api-git-curso-fa4c9e-aaminkhuslen-gmailcoms-projects.vercel.app/api/$1"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
     }
   ]
 }
