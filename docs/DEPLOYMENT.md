@@ -24,6 +24,7 @@
 - `DJANGO_SECRET_KEY`
 - `DJANGO_ALLOWED_HOSTS`
 - `DJANGO_CSRF_TRUSTED_ORIGINS`
+- Cross-origin SPA: `GET /api/v1/auth/csrf/` returns `{ csrfToken }` in JSON (cookie alone is not readable across hosts); the SPA caches it for `X-CSRFToken`
 - `DJANGO_CROSS_SITE_COOKIES`
 
 ### Edge Functions

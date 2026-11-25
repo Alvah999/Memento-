@@ -99,7 +99,7 @@ export function App() {
 
   return (
     <Ctx.Provider value={value}>
-      <BrandProvider>
+      <BrandProvider authUserId={me?.id ?? null}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />

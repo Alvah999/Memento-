@@ -29,7 +29,14 @@ function readStoredId(): string {
   return localStorage.getItem(STORAGE_KEY) || "all";
 }
 
-export function BrandProvider({ children }: { children: ReactNode }) {
+export function BrandProvider({
+  children,
+  authUserId,
+}: {
+  children: ReactNode;
+  /** Reloads brand list when the signed-in user changes (login/logout). */
+  authUserId: string | null;
+}) {
   const [brands, setBrands] = useState<BrandChoice[]>([ALL]);
   const [brandId, setBrandIdState] = useState<string>(() => readStoredId());
   const [loading, setLoading] = useState(true);
@@ -42,6 +49,12 @@ export function BrandProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (!authUserId) {
+        setBrands([ALL]);
+        setBrandIdState("all");
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         let rows: BrandChoice[] = [];
@@ -64,7 +77,7 @@ export function BrandProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authUserId]);
 
   const selected = brands.find((row) => row.id === brandId) || ALL;
 

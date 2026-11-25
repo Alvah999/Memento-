@@ -24,6 +24,19 @@
 Every business row carries `organization_id` (directly or via parent project/brand).  
 RLS policies join through `public.current_membership()` SECURITY DEFINER helper that returns the caller’s active membership — **never** a client-supplied org id.
 
+## Project / brand scoping (Django parity)
+
+`public.can_view_project(id)` mirrors Django `project_detail_qs`:
+
+| Role | Visible projects |
+|------|------------------|
+| `super_admin`, `ceo` | All in org |
+| `manager` | Brands they primary-manage or belong to, plus projects they are members of |
+| `employee` | `project_members` only |
+| `client` | None via this helper (client portal uses shares / client_brands) |
+
+Tasks, chats, ledger SELECT, and `rpc_post_ledger` all require `can_view_project`. Clients cannot SELECT staff `profiles` / `memberships` / HR tables. Storage `materials` reads require `can_read_attachment` on path segment `{org}/{attachment_id}/…`. SECURITY DEFINER helpers revoke `PUBLIC` execute (authenticated only).
+
 ## Privileged MFA
 
 RPCs for finance mutation, registration decision, org settings, backups, and audit export call `public.require_privileged_mfa()` which fails unless JWT authentication assurance meets project policy for `super_admin` / `ceo`.

@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -29,7 +30,9 @@ class CsrfView(APIView):
     authentication_classes = []
 
     def get(self, request):
-        return Response({"ok": True})
+        # Return the token in the body so cross-origin SPAs (VITE_API_BASE) can
+        # send X-CSRFToken when the cookie is not readable on the SPA origin.
+        return Response({"ok": True, "csrfToken": get_token(request)})
 
 
 class RegisterView(APIView):
