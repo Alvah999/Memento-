@@ -41,7 +41,22 @@ function csrfToken() {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
-export async function ensureCsrf() {
+function clearCsrfCache() {
+  cachedCsrf = "";
+}
+
+/** Paths that rotate the Django CSRF secret — refresh the body-token cache afterwards. */
+function rotatesCsrf(path: string) {
+  return (
+    path.startsWith("/auth/login") ||
+    path.startsWith("/auth/logout") ||
+    path.includes("/password") ||
+    path.startsWith("/auth/register")
+  );
+}
+
+export async function ensureCsrf(force = false) {
+  if (!force && cachedCsrf) return;
   const response = await fetch(apiUrl("/auth/csrf/"), { credentials: "include" });
   if (!response.ok) return;
   const data = (await response.json().catch(() => null)) as { csrfToken?: string } | null;
@@ -62,7 +77,13 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     body = JSON.stringify(options.body);
   }
   const response = await fetch(apiUrl(path), { method, credentials: "include", headers, body });
-  if (response.status === 204) return undefined as T;
+  if (response.status === 204) {
+    if (rotatesCsrf(path)) {
+      clearCsrfCache();
+      await ensureCsrf(true);
+    }
+    return undefined as T;
+  }
   const type = response.headers.get("content-type") || "";
   if (!type.includes("application/json")) {
     if (!response.ok) throw new ApiError(response.status, "Хүсэлт амжилтгүй.");
@@ -70,6 +91,11 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   }
   const data = await response.json();
   if (!response.ok) throw new ApiError(response.status, data.error?.message || "Алдаа гарлаа.");
+  // login()/logout() rotate the CSRF cookie; re-fetch body token for cross-origin SPA.
+  if (rotatesCsrf(path)) {
+    clearCsrfCache();
+    await ensureCsrf(true);
+  }
   return data as T;
 }
 
