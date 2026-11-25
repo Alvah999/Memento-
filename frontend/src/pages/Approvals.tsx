@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useBrand } from "../brand";
 import { decideApproval, listApprovals, type ApprovalListRow } from "../lib/data";
 import { catchError, useApp } from "../App";
-import { Field, Modal, Status } from "../ui";
+import { EmptyState, Field, Modal, PageHeader, Status } from "../ui";
 
 type Row = ApprovalListRow;
 
@@ -26,15 +26,17 @@ export function ApprovalsPage() {
 
   return (
     <div className="page">
-      <div className="page-head"><div><p className="muted">Нэг батлагч хангалттай</p><h1>Баталгаажуулалт</h1></div></div>
-      {visible.length === 0 && <div className="card empty">Хүлээгдэж буй хяналт алга.</div>}
+      <PageHeader title="Баталгаажуулалт" lede="Нэг батлагч хангалттай" />
+      {visible.length === 0 && <EmptyState title="Хүлээгдэж буй хяналт алга." hint="Submitted reviews appear here for approval." />}
       <div className="cards">
         {visible.map((row) => (
-          <article key={row.id} className="card">
+          <article key={row.id} className="card" style={{ display: "grid", gap: 10, minHeight: 148 }}>
             <Status value={row.task.status} />
-            <h2>{row.task.title}</h2>
-            <p className="muted">{row.task.project.name} · {row.requested_by.name}</p>
-            <p>{row.comment || "Тайлбаргүй."}</p>
+            <div>
+              <h2>{row.task.title}</h2>
+              <p className="muted">{row.task.project.name} · {row.requested_by.name}</p>
+              <p>{row.comment || "Тайлбаргүй."}</p>
+            </div>
             <div className="toolbar">
               <button className="btn pine" onClick={() => approve(row.id)}>Батлах</button>
               <button className="btn danger" onClick={() => { setReasonFor(row.id); setReason(""); }}>Засварт</button>

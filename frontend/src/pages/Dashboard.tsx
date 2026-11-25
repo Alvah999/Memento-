@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { CalendarDays, CheckSquare, ClipboardCheck, FolderKanban } from "lucide-react";
 import { mnt, taskStatus } from "../api";
 import { useBrand } from "../brand";
 import {
@@ -11,7 +12,7 @@ import {
   type ProjectListRow,
   type TaskListRow,
 } from "../lib/data";
-import { Status } from "../ui";
+import { EmptyState, PageHeader, Skeleton, Status } from "../ui";
 import { useApp } from "../App";
 
 type Summary = DashboardSummary;
@@ -92,30 +93,59 @@ export function DashboardPage() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [scopedProjects]);
 
-  if (!data || !me) return <div className="page">Ачаалж байна…</div>;
+  if (!data || !me) {
+    return (
+      <div className="page">
+        <PageHeader title="Dashboard" lede="Overview of projects, tasks and approvals" />
+        <Skeleton rows={5} />
+      </div>
+    );
+  }
+
   const activeProjects = isAll ? data.projects.active : scopedProjects.filter((row) => row.status === "in_progress").length;
   const openTasks = Object.entries(taskCounts).reduce((sum, [key, value]) => (key === "done" || key === "overdue" ? sum : sum + value), 0);
+  const pendingApprovals = isAll ? data.approvals_pending : taskCounts.in_review || 0;
+
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="lede">Overview of projects, tasks and approvals{brand !== "All Brands" ? ` · ${brand}` : ""}</p>
-          <h1>Dashboard</h1>
-        </div>
+      <PageHeader
+        title="Dashboard"
+        lede={`Overview of projects, tasks and approvals${brand !== "All Brands" ? ` · ${brand}` : ""}`}
+      >
         <p className="muted">Шинэчлэгдсэн {data.refreshed_at.slice(0, 16).replace("T", " ")}</p>
-      </div>
+      </PageHeader>
+
+      <nav className="quick-links" aria-label="Contextual modules">
+        <Link to="/projects"><FolderKanban size={14} strokeWidth={1.9} aria-hidden="true" /> Projects</Link>
+        <Link to="/tasks"><CheckSquare size={14} strokeWidth={1.9} aria-hidden="true" /> Tasks</Link>
+        <Link to="/calendar"><CalendarDays size={14} strokeWidth={1.9} aria-hidden="true" /> Calendar</Link>
+        {me.permissions.approve ? (
+          <Link to="/approvals"><ClipboardCheck size={14} strokeWidth={1.9} aria-hidden="true" /> Approvals</Link>
+        ) : null}
+      </nav>
+
       <section className="kpis">
-        <article className="stat-card"><span className="muted">Active projects</span><b>{activeProjects}</b></article>
-        <article className="stat-card"><span className="muted">Open tasks</span><b>{openTasks}</b></article>
-        <article className="stat-card"><span className="muted">Pending approvals</span><b>{isAll ? data.approvals_pending : taskCounts.in_review || 0}</b></article>
+        <article className="stat-card">
+          <span className="muted">Active projects</span>
+          <b>{activeProjects}</b>
+        </article>
+        <article className="stat-card">
+          <span className="muted">Open tasks</span>
+          <b>{openTasks}</b>
+        </article>
+        <article className="stat-card">
+          <span className="muted">Pending approvals</span>
+          <b>{pendingApprovals}</b>
+        </article>
       </section>
+
       <section className="grid-2">
         <article className="list-panel">
           <h2>Projects by brand</h2>
           {brandRows.map(([name, count]) => (
             <div key={name} className="row">{name} · {count}</div>
           ))}
-          {brandRows.length === 0 && <div className="row">No projects</div>}
+          {brandRows.length === 0 && <EmptyState title="No projects" hint="Create a project or switch brand scope." />}
         </article>
         <article className="list-panel">
           <h2>Upcoming deadlines</h2>
@@ -125,7 +155,7 @@ export function DashboardPage() {
               <span className="muted"> · {row.due_date}</span>
             </div>
           ))}
-          {upcoming.length === 0 && <div className="row">No open deadlines</div>}
+          {upcoming.length === 0 && <EmptyState title="No open deadlines" hint="Tasks with due dates will appear here." />}
           {finance && (
             <div className="row" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>
               Receivable {mnt(finance.receivable)} · profit {mnt(finance.profit)}
@@ -133,12 +163,20 @@ export function DashboardPage() {
           )}
         </article>
       </section>
+
       {upcoming.length > 0 && (
         <section className="list-panel">
           <h2>Task detail</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Task</th><th>Status</th><th>Due</th><th>Owner</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th>Status</th>
+                  <th>Due</th>
+                  <th>Owner</th>
+                </tr>
+              </thead>
               <tbody>
                 {upcoming.map((row) => (
                   <tr key={row.id}>

@@ -3,6 +3,7 @@ from django.urls import path
 from .api import (
     ApprovalActionView,
     ApprovalListView,
+    AttachmentDeleteView,
     AttachmentDownloadView,
     AttachmentLinkView,
     AttachmentListView,
@@ -72,6 +73,7 @@ urlpatterns = [
     path("attachments/external-link/", AttachmentLinkView.as_view()),
     path("attachments/<uuid:attachment_id>/share/", AttachmentShareView.as_view()),
     path("attachments/<uuid:attachment_id>/download/", AttachmentDownloadView.as_view()),
+    path("attachments/<uuid:attachment_id>/", AttachmentDeleteView.as_view()),
     path("chats/", ChatListView.as_view()),
     path("chats/<uuid:chat_id>/messages/", ChatMessageView.as_view()),
     path("chats/<uuid:chat_id>/read/", ChatReadView.as_view()),

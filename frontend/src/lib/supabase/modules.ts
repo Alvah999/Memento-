@@ -15,10 +15,18 @@ function from(table: string) {
 
 export type ChatListRow = {
   id: string;
-  project: { name: string; brand: string };
+  project: { id?: string; name: string; brand: string };
   read_only: boolean;
   last_message: string;
   unread: number;
+};
+
+export type ChatAttachment = {
+  id: string;
+  name: string;
+  size?: number;
+  mime?: string;
+  kind?: string;
 };
 
 export type ChatMessage = {
@@ -27,6 +35,7 @@ export type ChatMessage = {
   sender: { name: string };
   created_at: string;
   mine: boolean;
+  attachment?: ChatAttachment | null;
 };
 
 export type FinanceProjectRow = {
@@ -171,7 +180,11 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
     const stat = statsById.get(String(row.id));
     return {
       id: String(row.id),
-      project: { name: project?.name || "", brand: project?.brands?.name || "" },
+      project: {
+        id: row.project_id ? String(row.project_id) : undefined,
+        name: project?.name || "",
+        brand: project?.brands?.name || "",
+      },
       read_only: chatReadOnly(project, me.permissions.client),
       last_message: stat?.last || "",
       unread: stat?.unread || 0,
@@ -186,7 +199,9 @@ export async function supabaseListMessages(conversationId: string): Promise<{
   const me = await supabaseMe();
   const project = await loadConversationProject(conversationId);
   const { data, error } = await from("messages")
-    .select("id, body, created_at, sender_id, profiles:sender_id(first_name, last_name)")
+    .select(
+      "id, body, created_at, sender_id, attachment_id, attachments(id, name, size, mime, kind), profiles:sender_id(first_name, last_name)",
+    )
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: true });
   if (error) mapSupabaseError(error);
@@ -194,29 +209,51 @@ export async function supabaseListMessages(conversationId: string): Promise<{
     read_only: chatReadOnly(project, me.permissions.client),
     messages: ((data || []) as Record<string, unknown>[]).map((row) => {
       const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+      const attachment = row.attachments as {
+        id?: string;
+        name?: string;
+        size?: number;
+        mime?: string;
+        kind?: string;
+      } | null;
       return {
         id: String(row.id),
         body: String(row.body),
         created_at: String(row.created_at),
         sender: { name: personName(profile) },
         mine: String(row.sender_id) === me.id,
+        attachment: attachment?.id
+          ? {
+              id: String(attachment.id),
+              name: String(attachment.name || ""),
+              size: attachment.size,
+              mime: attachment.mime,
+              kind: attachment.kind,
+            }
+          : null,
       };
     }),
   };
 }
 
-export async function supabaseSendMessage(conversationId: string, body: string): Promise<void> {
+export async function supabaseSendMessage(
+  conversationId: string,
+  body: string,
+  attachmentId?: string,
+): Promise<void> {
   const me = await supabaseMe();
   if (me.permissions.client) mapSupabaseError({ message: "forbidden", code: "42501" });
   const project = await loadConversationProject(conversationId);
   if (chatReadOnly(project, false)) {
     mapSupabaseError({ message: "read_only" });
   }
-  const { error } = await from("messages").insert({
+  const payload: Record<string, string> = {
     conversation_id: conversationId,
     sender_id: me.id,
     body: body.trim(),
-  } as never);
+  };
+  if (attachmentId) payload.attachment_id = attachmentId;
+  const { error } = await from("messages").insert(payload as never);
   if (error) {
     // RLS reject on done/archived projects surfaces as 42501 — map to read_only UX.
     if (error.code === "42501" || /row-level security|policy/i.test(error.message || "")) {

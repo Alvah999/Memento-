@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useBrand } from "../brand";
+import { PageHeader } from "../ui";
 import { listCrmBrands, listDirectoryClients, type CrmBrandRow, type DirectoryClient } from "../lib/data";
 import { catchError, useApp } from "../App";
 
@@ -28,12 +29,7 @@ export function CrmPage() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="muted">Харилцагч ба брэнд · цалин, ирц, AI автоматжуулалт байхгүй</p>
-          <h1>CRM</h1>
-        </div>
-      </div>
+      <PageHeader title="CRM" lede="Харилцагч ба брэнд · цалин, ирц, AI автоматжуулалт байхгүй" />
       <section className="grid-2">
         <article className="card table-wrap">
           <h2>Брэнд харилцагч</h2>

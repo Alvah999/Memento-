@@ -4,7 +4,8 @@ import { api, priorityLabel, taskStatus } from "../api";
 import { useBrand } from "../brand";
 import { listProjects, listTasks } from "../lib/data";
 import { catchError, useApp } from "../App";
-import { Field, Modal, Status } from "../ui";
+import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
+import { Drawer, EmptyState, Field, Modal, PageHeader, Segmented, Status } from "../ui";
 
 type Task = {
   id: string;
@@ -34,6 +35,7 @@ export function TasksPage() {
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string; brand?: { name: string } }[]>([]);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [roster, setRoster] = useState<{ id: string; name: string; position?: string }[]>([]);
   const selected = params.get("task");
 
   async function load() {
@@ -44,6 +46,13 @@ export function TasksPage() {
     setRows(filtered as Task[]);
   }
   useEffect(() => { load(); }, [search, me]);
+
+  useEffect(() => {
+    if (view !== "gantt") return;
+    api<{ results: { id: string; name: string; position: string }[] }>("/people/")
+      .then((data) => setRoster(data.results.map((row) => ({ id: row.id, name: row.name, position: row.position }))))
+      .catch(() => undefined);
+  }, [view]);
 
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   useEffect(() => {
@@ -56,11 +65,6 @@ export function TasksPage() {
       .catch(() => undefined);
   }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
-  const span = useMemo(() => {
-    const dates = visible.flatMap((row) => [row.start_date || row.due_date, row.due_date]).map((value) => new Date(value).getTime());
-    if (!dates.length) return { min: Date.now(), max: Date.now() + 1 };
-    return { min: Math.min(...dates), max: Math.max(...dates) };
-  }, [visible]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,32 +78,41 @@ export function TasksPage() {
   }
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div><p className="muted">Хийх → хийгдэж буй → хяналтад → дууссан</p><h1>Ажил</h1></div>
-        <div className="toolbar">
-          {(["table", "kanban", "gantt"] as const).map((item) => (
-            <button key={item} className={`btn ${view === item ? "" : "ghost"}`} onClick={() => setView(item)}>
-              {item === "table" ? "Хүснэгт" : item === "kanban" ? "Kanban" : "Gantt"}
-            </button>
-          ))}
-          {me?.permissions.manage && <button className="btn copper" onClick={async () => {
-            const listed = (await listProjects()).filter((row) => matches(row.brand.name));
-            setProjects(listed);
-            if (listed[0]) {
-              try {
-                const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${listed[0].id}/`);
-                setPeople(detail.members || []);
-              } catch {
+    <div className={`page ${view === "gantt" ? "page-wide" : ""}`}>
+      <PageHeader title="Ажил" lede="Хийх → хийгдэж буй → хяналтад → дууссан">
+        <Segmented
+          value={view}
+          options={[
+            { value: "table", label: "Хүснэгт" },
+            { value: "kanban", label: "Kanban" },
+            { value: "gantt", label: "Gantt" },
+          ]}
+          onChange={setView}
+          ariaLabel="Task views"
+        />
+        {me?.permissions.manage && (
+          <button
+            className="btn copper"
+            onClick={async () => {
+              const listed = (await listProjects()).filter((row) => matches(row.brand.name));
+              setProjects(listed);
+              if (listed[0]) {
+                try {
+                  const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${listed[0].id}/`);
+                  setPeople(detail.members || []);
+                } catch {
+                  setPeople([]);
+                }
+              } else {
                 setPeople([]);
               }
-            } else {
-              setPeople([]);
-            }
-            setOpen(true);
-          }}>Ажил үүсгэх</button>}
-        </div>
-      </div>
+              setOpen(true);
+            }}
+          >
+            Ажил үүсгэх
+          </button>
+        )}
+      </PageHeader>
       {conflicts.length > 0 && (
         <div className="conflict-banner">
           <h3>TSK — Task time clashes</h3>
@@ -108,7 +121,9 @@ export function TasksPage() {
           ))}
         </div>
       )}
-      <input placeholder="Хайх" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <div className="filter-bar">
+        <input placeholder="Хайх" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search tasks" />
+      </div>
       {view === "table" && (
         <div className="card table-wrap">
           <table>
@@ -119,46 +134,68 @@ export function TasksPage() {
                   <td>{row.title}{row.overdue ? " · хугацаа хэтэрсэн" : ""}</td>
                   <td>{row.project.name}</td>
                   <td><Status value={row.status} /></td>
-                  <td>{priorityLabel[row.priority]}</td>
+                  <td><span className={`priority-pill ${row.priority}`}>{priorityLabel[row.priority]}</span></td>
                   <td>{row.assignee.name}</td>
                   <td>{row.due_date}</td>
                 </tr>
               ))}
-              {visible.length === 0 && <tr><td colSpan={6} className="empty">Энэ брэндийн ажил алга.</td></tr>}
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={6}>
+                    <EmptyState title="Энэ брэндийн ажил алга." hint="Create a task or switch brand scope." />
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       )}
       {view === "kanban" && (
         <div className="kanban">
-          {Object.keys(taskStatus).map((status) => (
-            <section key={status} className="col">
-              <strong>{taskStatus[status]}</strong>
-              {visible.filter((row) => row.status === status).map((row) => (
-                <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}>
-                  <b>{row.title}</b>
-                  <span className="muted">{row.project.brand} · {row.assignee.name}</span>
-                  <span>{row.due_date} · {priorityLabel[row.priority]}</span>
-                </button>
-              ))}
-            </section>
-          ))}
+          {Object.keys(taskStatus).map((status) => {
+            const column = visible.filter((row) => row.status === status);
+            return (
+              <section key={status} className="col">
+                <div className="kanban-col-head">
+                  <strong>{taskStatus[status]}</strong>
+                  <span className="count">{column.length}</span>
+                </div>
+                {column.map((row) => (
+                  <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}>
+                    <b>{row.title}</b>
+                    <span className="muted">{row.project.brand} · {row.assignee.name}</span>
+                    <span>
+                      {row.due_date} · <span className={`priority-pill ${row.priority}`}>{priorityLabel[row.priority]}</span>
+                    </span>
+                  </button>
+                ))}
+              </section>
+            );
+          })}
         </div>
       )}
       {view === "gantt" && (
         <div className="card gantt">
-          {visible.map((row) => {
-            const start = new Date(row.start_date || row.due_date).getTime();
-            const end = new Date(row.due_date).getTime();
-            const width = Math.max(4, ((end - start) / (span.max - span.min || 1)) * 100);
-            const left = ((start - span.min) / (span.max - span.min || 1)) * 100;
-            return (
-              <div className="gantt-row" key={row.id}>
-                <button className="btn ghost" onClick={() => setParams({ task: row.id })}>{row.title}</button>
-                <div className="track"><div className="bar" style={{ left: `${left}%`, width: `${width}%` }} /></div>
-              </div>
-            );
-          })}
+          <ResourceScheduleBoard
+            tasks={visible}
+            people={roster}
+            canReschedule={Boolean(me?.permissions.manage)}
+            onOpenTask={(id) => setParams({ task: id })}
+            onReschedule={
+              me?.permissions.manage
+                ? async (id, start, end) => {
+                    try {
+                      await api(`/tasks/${id}/`, { method: "PATCH", body: { start_date: start, due_date: end } });
+                      toast("Хугацаа шинэчлэгдлээ.");
+                      await load();
+                    } catch (error) {
+                      catchError(error, toast);
+                      await load();
+                    }
+                  }
+                : undefined
+            }
+          />
         </div>
       )}
       {selected && <TaskDrawer id={selected} onClose={() => setParams({})} onChange={load} />}
@@ -205,42 +242,69 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   }
 
   return (
-    <div className="drawer-back" onMouseDown={onClose}>
-      <aside className="drawer" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="page-head"><h2>{task.title}</h2><button className="btn ghost" onClick={onClose}>Хаах</button></div>
-        <p className="muted">{task.project.brand} · {task.project.name}</p>
-        <div className="toolbar"><Status value={task.status} /><span>{priorityLabel[task.priority]}</span><span>{task.due_date}</span></div>
-        <p>{task.description}</p>
-        <p>Хариуцагч: {task.assignee.name}</p>
-        <h3>Шалгах жагсаалт</h3>
-        {task.checklist.map((item) => (
-          <label key={item.id} className="check">
-            <input type="checkbox" checked={item.is_done} onChange={async (event) => {
+    <Drawer title={task.title} onClose={onClose}>
+      <p className="muted">{task.project.brand} · {task.project.name}</p>
+      <div className="toolbar">
+        <Status value={task.status} />
+        <span className={`priority-pill ${task.priority}`}>{priorityLabel[task.priority]}</span>
+        <span>{task.due_date}</span>
+      </div>
+      <p>{task.description}</p>
+      <p>Хариуцагч: {task.assignee.name}</p>
+      <h3>Шалгах жагсаалт</h3>
+      {task.checklist.map((item) => (
+        <label key={item.id} className="check">
+          <input
+            type="checkbox"
+            checked={item.is_done}
+            onChange={async (event) => {
               try {
                 await api(`/tasks/${task.id}/checklists/${item.id}/`, { method: "PATCH", body: { is_done: event.target.checked } });
                 load();
-              } catch (error) { catchError(error, toast); }
-            }} />
-            {item.title}{item.required ? " *" : ""}
-          </label>
-        ))}
-        <form className="composer" onSubmit={(event) => { event.preventDefault(); act(`/tasks/${task.id}/checklists/`, { title: check }); setCheck(""); }}>
-          <input value={check} onChange={(event) => setCheck(event.target.value)} placeholder="Шинэ мөр" />
-          <button className="btn ghost" type="submit">Нэмэх</button>
-        </form>
-        {task.subtasks.length > 0 && <div>{task.subtasks.map((row) => <p key={row.id}>{row.title} · {taskStatus[row.status]}</p>)}</div>}
-        <div className="toolbar">
-          {(task.status === "todo" || task.status === "revision") && <button className="btn" onClick={() => act(`/tasks/${task.id}/start/`)}>Эхлүүлэх</button>}
-          {(task.status === "in_progress" || task.status === "revision") && <button className="btn copper" onClick={() => act(`/tasks/${task.id}/submit-review/`)}>Хяналтад илгээх</button>}
-        </div>
-        <h3>Сэтгэгдэл</h3>
-        {task.comments.map((row) => <p key={row.id}><b>{row.author.name}:</b> {row.body}</p>)}
-        <form className="composer" onSubmit={(event) => { event.preventDefault(); act(`/tasks/${task.id}/comments/`, { body: comment }); setComment(""); }}>
-          <input value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Сэтгэгдэл" />
-          <button className="btn" type="submit">Илгээх</button>
-        </form>
-        {me?.permissions.manage && <p className="muted">Дууссан төлөвт зөвхөн баталгаажуулалтаар орно.</p>}
-      </aside>
-    </div>
+              } catch (error) {
+                catchError(error, toast);
+              }
+            }}
+          />
+          {item.title}{item.required ? " *" : ""}
+        </label>
+      ))}
+      <form
+        className="composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          act(`/tasks/${task.id}/checklists/`, { title: check });
+          setCheck("");
+        }}
+      >
+        <input value={check} onChange={(event) => setCheck(event.target.value)} placeholder="Шинэ мөр" />
+        <button className="btn ghost" type="submit">Нэмэх</button>
+      </form>
+      {task.subtasks.length > 0 && <div>{task.subtasks.map((row) => <p key={row.id}>{row.title} · {taskStatus[row.status]}</p>)}</div>}
+      <div className="toolbar">
+        {(task.status === "todo" || task.status === "revision") && (
+          <button className="btn" onClick={() => act(`/tasks/${task.id}/start/`)}>Эхлүүлэх</button>
+        )}
+        {(task.status === "in_progress" || task.status === "revision") && (
+          <button className="btn copper" onClick={() => act(`/tasks/${task.id}/submit-review/`)}>Хяналтад илгээх</button>
+        )}
+      </div>
+      <h3>Сэтгэгдэл</h3>
+      {task.comments.map((row) => (
+        <p key={row.id}><b>{row.author.name}:</b> {row.body}</p>
+      ))}
+      <form
+        className="composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          act(`/tasks/${task.id}/comments/`, { body: comment });
+          setComment("");
+        }}
+      >
+        <input value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Сэтгэгдэл" />
+        <button className="btn" type="submit">Илгээх</button>
+      </form>
+      {me?.permissions.manage && <p className="muted">Дууссан төлөвт зөвхөн баталгаажуулалтаар орно.</p>}
+    </Drawer>
   );
 }

@@ -7,13 +7,14 @@ import {
   MessageSquare,
   Users,
   Contact,
-  Wallet,
   FileBarChart2,
   Settings,
   Globe2,
   ChevronDown,
   Bell,
   ClipboardCheck,
+  PanelLeft,
+  PanelLeftClose,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me, api, roleLabel } from "./api";
@@ -35,6 +36,7 @@ import { SettingsPage } from "./pages/Settings";
 import { NotificationsPage } from "./pages/Notifications";
 import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
+import { Skeleton } from "./ui";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean; show?: (me: Me) => boolean };
 
@@ -48,8 +50,7 @@ const PRIMARY_NAV: NavItem[] = [
 
 const MANAGEMENT_NAV: NavItem[] = [
   { path: "/crm", label: "CRM", icon: Contact, show: (me) => me.permissions.manage },
-  { path: "/finance", label: "Finance", icon: Wallet, show: (me) => me.permissions.finance },
-  { path: "/reports", label: "Reports", icon: FileBarChart2, show: (me) => me.permissions.finance },
+  { path: "/reports", label: "Reports", icon: FileBarChart2, show: (me) => !me.permissions.client },
   { path: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -95,7 +96,17 @@ export function App() {
   };
 
   const value = useMemo(() => ({ me, refresh, toast }), [me]);
-  if (!ready) return <div className="page">Ачаалж байна…</div>;
+  if (!ready) {
+    return (
+      <div className="boot-screen" role="status" aria-live="polite">
+        <div className="mark">
+          <i>M</i> MEMENTO OS
+        </div>
+        <Skeleton rows={3} />
+        <span>Ачаалж байна…</span>
+      </div>
+    );
+  }
 
   return (
     <Ctx.Provider value={value}>
@@ -106,7 +117,11 @@ export function App() {
           <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
           <Route path="/*" element={<Guard><Shell /></Guard>} />
         </Routes>
-        {note && <div className={`toast ${note.bad ? "bad" : ""}`}>{note.text}</div>}
+        {note && (
+          <div className={`toast ${note.bad ? "bad" : ""}`} role="status" aria-live="polite">
+            {note.text}
+          </div>
+        )}
       </BrandProvider>
     </Ctx.Provider>
   );
@@ -121,6 +136,8 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
   return <>{children}</>;
 }
 
+const CHAT_SIDE_KEY = "memento.chat.sideHidden";
+
 function Shell() {
   const { me, refresh } = useApp();
   const navigate = useNavigate();
@@ -128,6 +145,14 @@ function Shell() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
+  const isChat = location.pathname === "/chats" || location.pathname.startsWith("/chats/");
+  const [sideHidden, setSideHidden] = useState(() => {
+    try {
+      return localStorage.getItem(CHAT_SIDE_KEY) === "1";
+    } catch {
+      return true;
+    }
+  });
   const managementActive = MANAGEMENT_PATHS.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
   // Collapsed by default; auto-open only while a Management child route is active.
   const [managementOpen, setManagementOpen] = useState(false);
@@ -136,10 +161,31 @@ function Shell() {
     if (managementActive) setManagementOpen(true);
   }, [managementActive]);
 
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isChat) return;
+    try {
+      localStorage.setItem(CHAT_SIDE_KEY, sideHidden ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [isChat, sideHidden]);
+
   if (!me) return null;
+
+  const hideSide = isChat && sideHidden;
 
   const primary = PRIMARY_NAV;
   const management = MANAGEMENT_NAV.filter((item) => (item.show ? item.show(me) : true));
+  const initials = me.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || "")
+    .join("") || "M";
 
   async function onSearch(value: string) {
     setQ(value);
@@ -176,8 +222,14 @@ function Shell() {
   }
 
   return (
-    <div className="shell">
-      <aside className={`side ${open ? "open" : ""}`}>
+    <div className={`shell${isChat ? " chat-mode" : ""}${hideSide ? " side-hidden" : ""}`}>
+      {open ? <button type="button" className="side-backdrop" aria-label="Close menu" onClick={() => setOpen(false)} /> : null}
+      <aside
+        id="app-side-nav"
+        className={`side ${open ? "open" : ""}${hideSide ? " is-hidden" : ""}`}
+        aria-label="Primary"
+        aria-hidden={hideSide && !open}
+      >
         <div className="side-brand">
           <div className="mark">
             <i>M</i> MEMENTO OS
@@ -228,19 +280,50 @@ function Shell() {
         </button>
       </aside>
       <section className="main">
-        <header className="top">
-          <button className="btn ghost menu-btn" onClick={() => setOpen((value) => !value)}>
-            Цэс
-          </button>
-          <div style={{ position: "relative", flex: 1 }}>
-            <input className="search" placeholder="Search brands, projects, tasks…" value={q} onChange={(event) => onSearch(event.target.value)} />
+        <header className={`top${isChat ? " top-chat" : ""}`}>
+          {isChat ? (
+            <button
+              type="button"
+              className="btn ghost menu-btn chat-side-toggle"
+              aria-expanded={!sideHidden}
+              aria-controls="app-side-nav"
+              title={sideHidden ? "Цэс нээх" : "Цэс нуух"}
+              onClick={() => {
+                const mobile = window.matchMedia("(max-width: 980px)").matches;
+                if (mobile) {
+                  setSideHidden(false);
+                  setOpen((value) => !value);
+                  return;
+                }
+                setSideHidden((value) => !value);
+                setOpen(false);
+              }}
+            >
+              {sideHidden ? <PanelLeft size={18} strokeWidth={1.9} aria-hidden="true" /> : <PanelLeftClose size={18} strokeWidth={1.9} aria-hidden="true" />}
+              <span>{sideHidden ? "Цэс" : "Нуух"}</span>
+            </button>
+          ) : (
+            <button className="btn ghost menu-btn" aria-expanded={open} aria-controls="app-side-nav" onClick={() => setOpen((value) => !value)}>
+              Цэс
+            </button>
+          )}
+          <div className="search-wrap">
+            <input
+              className="search"
+              placeholder="Search brands, projects, tasks…"
+              value={q}
+              onChange={(event) => onSearch(event.target.value)}
+              aria-label="Global search"
+              aria-autocomplete="list"
+            />
             {hits.length > 0 && (
-              <div className="card" style={{ position: "absolute", top: 48, width: "min(420px, 70vw)", zIndex: 6, background: "var(--white)", border: "1px solid var(--line)" }}>
+              <div className="search-results" role="listbox">
                 {hits.map((hit) => (
                   <button
                     key={hit.kind + hit.id}
+                    type="button"
                     className="btn ghost"
-                    style={{ width: "100%", textAlign: "left" }}
+                    role="option"
                     onClick={() => {
                       setHits([]);
                       setQ("");
@@ -249,7 +332,8 @@ function Shell() {
                       if (hit.kind === "task") navigate(`/tasks?task=${hit.id}`);
                     }}
                   >
-                    {hit.name}
+                    <span className="hit-kind">{hit.kind}</span>
+                    <span>{hit.name}</span>
                   </button>
                 ))}
               </div>
@@ -264,9 +348,12 @@ function Shell() {
             <NavLink to="/notifications" className="top-icon" title="Notifications" aria-label="Notifications">
               <Bell size={18} strokeWidth={1.9} />
             </NavLink>
-            <div className="who">
-              <strong>{me.name}</strong>
-              <div className="muted">{roleLabel[me.role]}</div>
+            <div className="who-chip">
+              <div className="avatar" aria-hidden="true">{initials}</div>
+              <div className="who">
+                <strong>{me.name}</strong>
+                <div className="muted">{roleLabel[me.role]}</div>
+              </div>
             </div>
           </div>
         </header>

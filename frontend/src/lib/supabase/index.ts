@@ -10,6 +10,7 @@ export {
   supabaseListTasks,
   supabaseListApprovals,
   supabaseListAttachments,
+  supabaseDeleteAttachment,
   supabaseDashboardSummary,
 } from "./services";
 export {

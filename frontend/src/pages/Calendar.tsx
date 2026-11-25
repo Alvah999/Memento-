@@ -10,7 +10,7 @@ import {
 } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
-import { Field, Modal } from "../ui";
+import { Field, Modal, PageHeader, Segmented } from "../ui";
 
 type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string; project_id?: string | null };
 type Project = { id: string; name: string; brand: { name: string } };
@@ -92,36 +92,44 @@ export function CalendarPage() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="lede">{view === "workload" ? "Calendar / People workload" : "Projects / Tasks / Events"}</p>
-          <h1>{view === "workload" ? "Who is working on how many projects?" : "Calendar"}</h1>
-          {view === "workload" ? (
-            <p className="muted">Illustrative workload counts · unique active projects per person</p>
-          ) : (
-            <p className="muted" style={{ marginTop: 6, fontWeight: 700, color: "var(--ink)", fontSize: 14 }}>
-              {cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-            </p>
-          )}
-        </div>
-        <div className="toolbar">
-          <div className="segmented">
-            <button className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>Month</button>
-            <button className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>Workload</button>
-          </div>
-          {view === "calendar" && (
-            <>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>←</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date())}>Today</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>→</button>
-              <button className="btn" onClick={() => {
+      <PageHeader
+        title={view === "workload" ? "Who is working on how many projects?" : "Calendar"}
+        lede={view === "workload" ? "Calendar / People workload" : "Projects / Tasks / Events"}
+      >
+        <Segmented
+          value={view}
+          options={[
+            { value: "calendar", label: "Month" },
+            { value: "workload", label: "Workload" },
+          ]}
+          onChange={setView}
+          ariaLabel="Calendar views"
+        />
+        {view === "calendar" && (
+          <>
+            <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} aria-label="Previous month">←</button>
+            <button className="btn ghost" onClick={() => setCursor(new Date())}>Today</button>
+            <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} aria-label="Next month">→</button>
+            <button
+              className="btn"
+              onClick={() => {
                 setPickerProjects(projects.filter((row) => matches(row.brand.name)));
                 setOpen(true);
-              }}>+ New event</button>
-            </>
-          )}
-        </div>
-      </div>
+              }}
+            >
+              + New event
+            </button>
+          </>
+        )}
+      </PageHeader>
+      {view === "calendar" && (
+        <p className="muted" style={{ fontWeight: 700, color: "var(--ink)", fontSize: 14 }}>
+          {cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+        </p>
+      )}
+      {view === "workload" && (
+        <p className="muted">Illustrative workload counts · unique active projects per person</p>
+      )}
       {view === "workload" ? (
         <section className="panel-surface">
           <WorkloadMatrix />

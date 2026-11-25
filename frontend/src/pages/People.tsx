@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, roleLabel } from "../api";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
+import { PageHeader } from "../ui";
 
 type Person = {
   id: string;
@@ -28,7 +29,7 @@ export function PeoplePage() {
   }, []);
   return (
     <div className="page">
-      <div className="page-head"><div><p className="muted">Албан тушаал нь системийн эрх биш</p><h1>Ажилтан</h1></div></div>
+      <PageHeader title="Ажилтан" lede="Албан тушаал нь системийн эрх биш" />
       <div className="grid-2">
         <div className="card table-wrap">
           <table>

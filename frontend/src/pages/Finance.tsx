@@ -3,6 +3,7 @@ import { mnt, payLabel } from "../api";
 import { useBrand } from "../brand";
 import { getFinanceSummary, postLedgerEntry, type FinanceSummary } from "../lib/data";
 import { catchError, useApp } from "../App";
+import { PageHeader } from "../ui";
 
 type Row = FinanceSummary["projects"][number];
 
@@ -51,7 +52,7 @@ export function FinancePage() {
 
   return (
     <div className="page">
-      <div className="page-head"><div><p className="muted">Авлага = үнэ − төлсөн. Ашиг = үнэ − зардал. MNT.</p><h1>Санхүү</h1></div></div>
+      <PageHeader title="Санхүү" lede="Авлага = үнэ − төлсөн. Ашиг = үнэ − зардал. MNT." />
       {scopedTotals && (
         <section className="kpis">
           <article className="card kpi"><span className="muted">Гэрээ</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.contract_amount)}</b></article>

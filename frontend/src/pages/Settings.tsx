@@ -11,7 +11,7 @@ import {
   type MfaStatus,
 } from "../lib/supabase/mfa";
 import { catchError, useApp } from "../App";
-import { Field } from "../ui";
+import { Field, PageHeader, Skeleton } from "../ui";
 
 export function SettingsPage() {
   const { me, toast, refresh } = useApp();
@@ -93,17 +93,17 @@ export function SettingsPage() {
     }
   }
 
-  if (!me || !orgReady || !org) return <div className="page">Ачаалж байна…</div>;
+  if (!me || !orgReady || !org) {
+    return (
+      <div className="page">
+        <PageHeader title="Тохиргоо" />
+        <Skeleton rows={5} />
+      </div>
+    );
+  }
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="muted">
-            {me.organization.timezone} · {me.organization.currency}
-          </p>
-          <h1>Тохиргоо</h1>
-        </div>
-      </div>
+      <PageHeader title="Тохиргоо" lede={`${me.organization.timezone} · ${me.organization.currency}`} />
       <div className="grid-2">
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>Байгууллага</h2>

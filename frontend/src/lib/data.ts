@@ -33,6 +33,7 @@ import {
 import {
   supabaseDashboardSummary,
   supabaseListApprovals,
+  supabaseDeleteAttachment,
   supabaseListAttachments,
   supabaseListProjects,
   supabaseListTasks,
@@ -215,6 +216,14 @@ export async function listAttachments(): Promise<AttachmentListRow[]> {
   return data.results;
 }
 
+export async function deleteAttachment(attachmentId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDeleteAttachment(attachmentId);
+    return;
+  }
+  await api(`/attachments/${attachmentId}/`, { method: "DELETE" });
+}
+
 export async function listChats(): Promise<ChatListRow[]> {
   if (dataBackend() === "supabase") return supabaseListChats();
   const data = await api<{ results: ChatListRow[] }>("/chats/");
@@ -229,12 +238,19 @@ export async function listChatMessages(conversationId: string): Promise<{
   return api(`/chats/${conversationId}/messages/`);
 }
 
-export async function sendChatMessage(conversationId: string, body: string): Promise<void> {
+export async function sendChatMessage(
+  conversationId: string,
+  body: string,
+  attachmentId?: string,
+): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseSendMessage(conversationId, body);
+    await supabaseSendMessage(conversationId, body, attachmentId);
     return;
   }
-  await api(`/chats/${conversationId}/messages/`, { method: "POST", body: { body } });
+  await api(`/chats/${conversationId}/messages/`, {
+    method: "POST",
+    body: attachmentId ? { body, attachment_id: attachmentId } : { body },
+  });
 }
 
 export async function markChatRead(conversationId: string): Promise<void> {

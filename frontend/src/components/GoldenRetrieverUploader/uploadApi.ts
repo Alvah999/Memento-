@@ -1,0 +1,77 @@
+import { ApiError, ensureCsrf, getCsrfToken } from "../../api";
+
+export type UploadResult = {
+  id: string;
+  name: string;
+  size?: number;
+  mime?: string;
+  kind?: string;
+};
+
+export function formatBytes(bytes: number) {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+}
+
+export function fileKey(file: File) {
+  return `${file.name}::${file.size}::${file.lastModified}`;
+}
+
+/** Real Django Materials upload with XHR progress — endpoint from AttachmentUploadView. */
+export function uploadAttachmentWithProgress(
+  file: File,
+  options: {
+    name: string;
+    projectId?: string | null;
+    onProgress: (percent: number) => void;
+  },
+): Promise<UploadResult> {
+  return new Promise(async (resolve, reject) => {
+    try {
+      await ensureCsrf();
+      const form = new FormData();
+      form.append("file", file);
+      form.append("name", options.name);
+      if (options.projectId) form.append("project_id", options.projectId);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/v1/attachments/upload/");
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("X-CSRFToken", getCsrfToken());
+      xhr.upload.onprogress = (event) => {
+        if (!event.lengthComputable || event.total <= 0) return;
+        options.onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+      };
+      xhr.onerror = () => reject(new ApiError(0, "Хүсэлт амжилтгүй."));
+      xhr.onload = () => {
+        const type = xhr.getResponseHeader("content-type") || "";
+        let data: (UploadResult & { error?: { message?: string } }) | null = null;
+        if (type.includes("application/json")) {
+          try {
+            data = JSON.parse(xhr.responseText);
+          } catch {
+            data = null;
+          }
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && data?.id) {
+          options.onProgress(100);
+          resolve({
+            id: String(data.id),
+            name: String(data.name || options.name),
+            size: data.size,
+            mime: data.mime,
+            kind: data.kind,
+          });
+          return;
+        }
+        reject(new ApiError(xhr.status, data?.error?.message || "Алдаа гарлаа."));
+      };
+      xhr.send(form);
+    } catch (error) {
+      reject(error);
+    }
+  });
+}

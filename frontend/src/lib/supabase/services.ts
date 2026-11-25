@@ -344,12 +344,18 @@ export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
   });
 }
 
+export async function supabaseDeleteAttachment(attachmentId: string): Promise<void> {
+  const { error } = await getSupabase().from("attachments").update({ archived: true }).eq("id", attachmentId);
+  if (error) mapSupabaseError(error);
+}
+
 export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
   const { data, error } = await getSupabase()
     .from("attachments")
     .select(
       "id, name, kind, external_url, storage_path, brand_id, project_id, created_at, uploaded_by_id, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
     )
+    .eq("archived", false)
     .order("created_at", { ascending: false });
   if (error) mapSupabaseError(error);
   return ((data || []) as Record<string, unknown>[]).map((row) => {

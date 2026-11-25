@@ -884,6 +884,20 @@ class AttachmentDownloadView(APIView):
         return response
 
 
+class AttachmentDeleteView(APIView):
+    @guard
+    def delete(self, request, attachment_id):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        row = _visible_attachment(membership, attachment_id)
+        if row.archived:
+            raise ApiError(404, "not_found", "Материал олдсонгүй.")
+        row.archived = True
+        row.save(update_fields=["archived"])
+        audit(membership, "attachment.delete", "attachment", row.id, row.name)
+        return Response({"ok": True})
+
+
 def _linked_project(membership, project_id):
     if not project_id:
         return None
@@ -959,14 +973,38 @@ class ChatListView(APIView):
         return Response(page(rows))
 
 
+def _message_attachment_payload(row):
+    if row.attachment_id is None:
+        return None
+    attachment = row.attachment
+    return {
+        "id": str(attachment.id),
+        "name": attachment.name,
+        "size": attachment.size,
+        "mime": attachment.mime or "",
+        "kind": attachment.kind,
+    }
+
+
+def _message_payload(row, request_user):
+    return {
+        "id": str(row.id),
+        "body": row.body,
+        "sender": person(row.sender),
+        "created_at": row.created_at.isoformat(),
+        "mine": row.sender_id == request_user.id,
+        "attachment": _message_attachment_payload(row),
+    }
+
+
 class ChatMessageView(APIView):
     @guard
     def get(self, request, chat_id):
         membership = membership_for(request.user)
         conversation = _conversation(membership, chat_id)
         messages = [
-            {"id": str(row.id), "body": row.body, "sender": person(row.sender), "created_at": row.created_at.isoformat(), "mine": row.sender_id == request.user.id}
-            for row in conversation.messages.select_related("sender").order_by("created_at")
+            _message_payload(row, request.user)
+            for row in conversation.messages.select_related("sender", "attachment").order_by("created_at")
         ]
         return Response({"id": str(conversation.id), "read_only": conversation.project.archived or conversation.project.status == "done", "messages": messages})
 
@@ -976,13 +1014,26 @@ class ChatMessageView(APIView):
         conversation = _conversation(membership, chat_id)
         if conversation.project.archived or conversation.project.status == "done":
             raise ApiError(422, "read_only", "Дууссан төслийн чат зөвхөн уншина.")
+        attachment = None
+        attachment_id = request.data.get("attachment_id")
+        if attachment_id:
+            attachment = _visible_attachment(membership, attachment_id)
+            if attachment.project_id and attachment.project_id != conversation.project_id:
+                raise ApiError(422, "project_mismatch", "Материал энэ төслийн чатад хамаарахгүй.")
         body = (request.data.get("body") or "").strip()
+        if not body and attachment is not None:
+            body = attachment.name
         if not body:
             raise ApiError(400, "validation", "Мессеж хоосон байна.")
-        row = Message.objects.create(conversation=conversation, sender=request.user, body=body)
+        row = Message.objects.create(
+            conversation=conversation,
+            sender=request.user,
+            body=body,
+            attachment=attachment,
+        )
         for member in conversation.project.members.exclude(user=request.user):
             notify(member.user, "chat", f"{request.user.full_name}: {body[:80]}", f"/chats?chat={conversation.id}", "")
-        return Response({"id": str(row.id), "body": row.body, "sender": person(request.user), "created_at": row.created_at.isoformat(), "mine": True}, status=201)
+        return Response(_message_payload(row, request.user), status=201)
 
 
 class ChatReadView(APIView):

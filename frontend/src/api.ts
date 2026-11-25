@@ -51,6 +51,11 @@ function csrfToken() {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+/** Public CSRF accessor for XHR uploads that need upload progress events. */
+export function getCsrfToken() {
+  return csrfToken();
+}
+
 function clearCsrfCache() {
   cachedCsrf = "";
 }
