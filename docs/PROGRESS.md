@@ -18,6 +18,10 @@ Vercel Preview (`memento-9spw4mfjd-…`) → `memento-os-api` lacked `Access-Con
 - Mode: cross-origin credentialed (VITE_FORCE_API_BASE=1 → Preview API) until production API allowlist is approved.
 - Remaining: SPA `/api` rewrite to `memento-os-api.vercel.app` still returns Vercel `NOT_FOUND` (same-origin path blocked until rewrite + prod allowlist).
 
+### Security harden (same day, Bugbot / Security Agent)
+- Drop claimable `memento-os-*.vercel.app` CORS match; allow only exact CSRF defaults + team suffix `*-aaminkhuslen-gmailcoms-projects.vercel.app`.
+- Replace per-request `CSRF_TRUSTED_ORIGINS` mutation with `SpaCsrfViewMiddleware` (Django caches trusted origins on the instance).
+
 ---
 
 ## 2026-11-25 (Asia/Ulaanbaatar) — staging adapters + release readiness

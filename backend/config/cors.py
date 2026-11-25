@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from django.http import HttpResponse
 
-from config.origins import ensure_csrf_trusted_origin, is_allowed_spa_origin
+from config.origins import is_allowed_spa_origin
 
 
 class SimpleCorsMiddleware:
@@ -18,8 +18,6 @@ class SimpleCorsMiddleware:
 
     def __call__(self, request):
         origin = request.headers.get("Origin", "")
-        if origin and is_allowed_spa_origin(origin):
-            ensure_csrf_trusted_origin(origin)
 
         if request.method == "OPTIONS" and origin:
             response = HttpResponse(status=204)

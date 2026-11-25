@@ -1,4 +1,4 @@
-"""Authorized SPA origins for CORS + CSRF (MEMENTO hosts only)."""
+"""Authorized SPA origins for CORS + CSRF (MEMENTO team hosts only)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 
-# Unrelated wallet dapp on the same Vercel account — never trust.
+# Team-scoped Vercel DNS suffix for this account — never trust bare *.vercel.app.
+TEAM_VERCEL_SUFFIX = "-aaminkhuslen-gmailcoms-projects.vercel.app"
+
+# Unrelated wallet dapp — never trust (prod alias or team previews).
 BLOCKED_ORIGINS = frozenset(
     {
         "https://memento-os.vercel.app",
@@ -19,18 +22,17 @@ BLOCKED_HOSTS = frozenset(
     }
 )
 
-
 def _normalize(origin: str) -> str:
     return (origin or "").strip().rstrip("/")
 
 
 def is_allowed_spa_origin(origin: str) -> bool:
     """
-    Allow only MEMENTO SPA hosts:
+    Allow only MEMENTO SPA hosts owned by this Vercel team:
     - Exact entries in CSRF_TRUSTED_ORIGINS / defaults
-    - Preview aliases: memento-os-*.vercel.app (git / team aliases)
-    - Deployment hosts: memento-*-aaminkhuslen-gmailcoms-projects.vercel.app
-    Never allow CORS_ALLOW_ALL or arbitrary *.vercel.app.
+    - Preview / git aliases under *-aaminkhuslen-gmailcoms-projects.vercel.app
+      whose name starts with memento- (SPA) but not memento-os-api-
+    Never allow CORS_ALLOW_ALL, arbitrary *.vercel.app, or foreign memento-os-*.vercel.app.
     """
     origin = _normalize(origin)
     if not origin or origin in BLOCKED_ORIGINS:
@@ -54,21 +56,10 @@ def is_allowed_spa_origin(origin: str) -> bool:
     if settings.DEBUG and host in {"127.0.0.1", "localhost"}:
         return True
 
-    # Production + preview aliases for this product only.
-    if host.endswith(".vercel.app"):
-        if host.startswith("memento-os-"):
-            return True
-        # Hash deployment hosts for the team project (e.g. memento-9spw4mfjd-aaminkhuslen-...)
-        if host.startswith("memento-") and host.endswith("-aaminkhuslen-gmailcoms-projects.vercel.app"):
-            return True
+    # Team-scoped Preview / git aliases only (public memento-os-*.vercel.app is claimable).
+    if host.endswith(TEAM_VERCEL_SUFFIX) and host.startswith("memento-"):
+        # API project hosts are not SPA origins for credentialed browser CORS.
+        if host.startswith("memento-os-api-"):
+            return False
+        return True
     return False
-
-
-def ensure_csrf_trusted_origin(origin: str) -> None:
-    """Append a verified SPA Origin so Django CSRF accepts Preview hosts (no wildcards)."""
-    origin = _normalize(origin)
-    if not origin or not is_allowed_spa_origin(origin):
-        return
-    current = list(getattr(settings, "CSRF_TRUSTED_ORIGINS", []) or [])
-    if origin not in current:
-        settings.CSRF_TRUSTED_ORIGINS = [*current, origin]

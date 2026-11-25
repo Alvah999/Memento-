@@ -37,11 +37,12 @@ function resolveApiBase(): string {
   if (force) return configured;
   if (typeof window !== "undefined") {
     const host = window.location.hostname.toLowerCase();
+    // Same-origin /api only on this team's MEMENTO SPA hosts (not claimable memento-os-*.vercel.app).
     if (
-      host.endsWith(".vercel.app") &&
       host !== "memento-os.vercel.app" &&
-      (host.startsWith("memento-os-") ||
-        (host.startsWith("memento-") && host.endsWith("-aaminkhuslen-gmailcoms-projects.vercel.app")))
+      host.startsWith("memento-") &&
+      !host.startsWith("memento-os-api-") &&
+      host.endsWith("-aaminkhuslen-gmailcoms-projects.vercel.app")
     ) {
       return "";
     }
