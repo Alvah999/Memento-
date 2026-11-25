@@ -3,10 +3,8 @@ import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "reac
 import {
   LayoutDashboard,
   FolderKanban,
-  ListTodo,
   Files,
   MessageSquare,
-  CalendarDays,
   Users,
   Contact,
   Wallet,
@@ -14,6 +12,8 @@ import {
   Settings,
   Globe2,
   ChevronDown,
+  Bell,
+  ClipboardCheck,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me, api, ensureCsrf, roleLabel } from "./api";
@@ -37,17 +37,15 @@ import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean; show?: (me: Me) => boolean };
 
+/** Mandatory WORKSPACE sidebar — Tasks/Calendar/People/etc. stay as deep links only. */
 const PRIMARY_NAV: NavItem[] = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
   { path: "/projects", label: "Projects", icon: FolderKanban },
-  { path: "/tasks", label: "Tasks", icon: ListTodo },
   { path: "/files", label: "Materials", icon: Files },
   { path: "/chats", label: "Chats", icon: MessageSquare },
-  { path: "/calendar", label: "Calendar", icon: CalendarDays },
 ];
 
 const MANAGEMENT_NAV: NavItem[] = [
-  { path: "/people", label: "People", icon: Users },
   { path: "/crm", label: "CRM", icon: Contact, show: (me) => me.permissions.manage },
   { path: "/finance", label: "Finance", icon: Wallet, show: (me) => me.permissions.finance },
   { path: "/reports", label: "Reports", icon: FileBarChart2, show: (me) => me.permissions.finance },
@@ -99,7 +97,7 @@ export function App() {
 
   return (
     <Ctx.Provider value={value}>
-      <BrandProvider>
+      <BrandProvider authUserId={me?.id ?? null}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -129,7 +127,8 @@ function Shell() {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
   const managementActive = MANAGEMENT_PATHS.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
-  const [managementOpen, setManagementOpen] = useState(managementActive);
+  // Collapsed by default; auto-open only while a Management child route is active.
+  const [managementOpen, setManagementOpen] = useState(false);
 
   useEffect(() => {
     if (managementActive) setManagementOpen(true);
@@ -184,7 +183,7 @@ function Shell() {
           <BrandSwitcher />
         </div>
         <nav>
-          <div className="nav-section">Workspace</div>
+          <div className="nav-section">WORKSPACE</div>
           {primary.map(renderLink)}
           <div className={`nav-group ${managementOpen ? "open" : ""}`}>
             <button
@@ -213,9 +212,10 @@ function Shell() {
               Client Portal
             </span>
           </NavLink>
+          <div className="nav-divider" aria-hidden="true" />
         </nav>
         <button
-          className="btn ghost"
+          className="btn ghost logout-btn"
           onClick={async () => {
             await api("/auth/logout/", { method: "POST" });
             await refresh();
@@ -253,9 +253,19 @@ function Shell() {
               </div>
             )}
           </div>
-          <div className="who">
-            <strong>{me.name}</strong>
-            <div className="muted">{roleLabel[me.role]}</div>
+          <div className="top-actions">
+            {me.permissions.approve && (
+              <NavLink to="/approvals" className="top-icon" title="Approvals" aria-label="Approvals">
+                <ClipboardCheck size={18} strokeWidth={1.9} />
+              </NavLink>
+            )}
+            <NavLink to="/notifications" className="top-icon" title="Notifications" aria-label="Notifications">
+              <Bell size={18} strokeWidth={1.9} />
+            </NavLink>
+            <div className="who">
+              <strong>{me.name}</strong>
+              <div className="muted">{roleLabel[me.role]}</div>
+            </div>
           </div>
         </header>
         <Routes>

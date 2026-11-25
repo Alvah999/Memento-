@@ -1,0 +1,43 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "./database.types";
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+/** Prefer publishable key; keep anon alias for existing Vercel envs. */
+const anon =
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined);
+
+/** Dual-run switch: django (default) | supabase */
+export function dataBackend(): "django" | "supabase" {
+  const value = (import.meta.env.VITE_DATA_BACKEND as string | undefined)?.toLowerCase();
+  return value === "supabase" ? "supabase" : "django";
+}
+
+let client: SupabaseClient<Database> | null = null;
+
+export function getSupabase(): SupabaseClient<Database> {
+  if (!url || !anon) {
+    throw new Error(
+      "VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) are required for Supabase mode.",
+    );
+  }
+  if (!client) {
+    client = createClient<Database>(url, anon, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+    });
+  }
+  return client;
+}
+
+export function tryGetSupabase(): SupabaseClient<Database> | null {
+  try {
+    if (!url || !anon) return null;
+    return getSupabase();
+  } catch {
+    return null;
+  }
+}
