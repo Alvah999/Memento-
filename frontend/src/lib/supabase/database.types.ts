@@ -3,6 +3,8 @@
  */
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
+type Relationships = [];
+
 export type Database = {
   public: {
     Tables: {
@@ -21,6 +23,7 @@ export type Database = {
           name: string;
         };
         Update: Partial<Database["public"]["Tables"]["brands"]["Row"]>;
+        Relationships: Relationships;
       };
       projects: {
         Row: {
@@ -29,9 +32,147 @@ export type Database = {
           brand_id: string;
           name: string;
           status: string;
+          priority: string;
+          archived: boolean;
+          start_date: string | null;
+          due_date: string | null;
+          primary_manager_id: string | null;
+          updated_at: string;
         };
         Insert: Record<string, unknown>;
         Update: Record<string, unknown>;
+        Relationships: [
+          {
+            foreignKeyName: "projects_brand_id_fkey";
+            columns: ["brand_id"];
+            isOneToOne: false;
+            referencedRelation: "brands";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "projects_primary_manager_id_fkey";
+            columns: ["primary_manager_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      tasks: {
+        Row: {
+          id: string;
+          project_id: string;
+          parent_id: string | null;
+          title: string;
+          status: string;
+          priority: string;
+          start_date: string | null;
+          due_date: string | null;
+          primary_assignee_id: string | null;
+          archived: boolean;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [
+          {
+            foreignKeyName: "tasks_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "tasks_primary_assignee_id_fkey";
+            columns: ["primary_assignee_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      task_contributors: {
+        Row: {
+          id: string;
+          task_id: string;
+          user_id: string;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [
+          {
+            foreignKeyName: "task_contributors_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "tasks";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      approvals: {
+        Row: {
+          id: string;
+          task_id: string;
+          status: string;
+          comment: string;
+          requested_by_id: string;
+          requested_at: string;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [
+          {
+            foreignKeyName: "approvals_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "tasks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "approvals_requested_by_id_fkey";
+            columns: ["requested_by_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      attachments: {
+        Row: {
+          id: string;
+          name: string;
+          kind: string;
+          external_url: string | null;
+          storage_path: string | null;
+          brand_id: string | null;
+          project_id: string | null;
+          uploaded_by_id: string | null;
+          created_at: string;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [
+          {
+            foreignKeyName: "attachments_brand_id_fkey";
+            columns: ["brand_id"];
+            isOneToOne: false;
+            referencedRelation: "brands";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attachments_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attachments_uploaded_by_id_fkey";
+            columns: ["uploaded_by_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       memberships: {
         Row: {
@@ -43,6 +184,7 @@ export type Database = {
         };
         Insert: Record<string, unknown>;
         Update: Record<string, unknown>;
+        Relationships: Relationships;
       };
       profiles: {
         Row: {
@@ -54,11 +196,14 @@ export type Database = {
         };
         Insert: Record<string, unknown>;
         Update: Record<string, unknown>;
+        Relationships: Relationships;
       };
     };
     Views: Record<string, never>;
     Functions: {
-      rpc_me: { Args: Record<string, never>; Returns: Json };
+      rpc_me: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_registration_status: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_submit_registration: { Args: { p_phone: string }; Returns: Json };
       rpc_post_ledger: {
         Args: {
           p_project_id: string;
@@ -73,5 +218,6 @@ export type Database = {
       };
     };
     Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
   };
 };

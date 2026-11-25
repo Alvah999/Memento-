@@ -10,14 +10,19 @@
 - Aligned sidebar to mandatory WORKSPACE hierarchy (removed Tasks/Calendar from primary; People from Management).
 - Topbar contextual links for Approvals + Notifications.
 - Supabase `seed.sql` + `tests/` scaffolding; CI workflow; Vercel security headers; publishable key env alias.
+- Bugbot #11: `memento_django` `BYPASSRLS` (Singapore applied) + CSRF body-token refresh after auth mutations.
+- **Supabase Auth dual-run adapter** (`frontend/src/lib/auth.ts`):
+  - `fetchMe` / `signIn` / `signOut` / `registerAccount` / `changePassword` switch on `VITE_DATA_BACKEND`
+  - Seoul RPCs `rpc_submit_registration`, `rpc_registration_status` (migration `20261125_13`)
+  - Pending / rejected / suspended gate on login
+- **Module cutover start**: `frontend/src/lib/data.ts` + PostgREST list/summary for Dashboard, Projects, Tasks, Approvals, Materials under Supabase flag (default remains Django). Mutations still Django until RPCs land.
 
 ### Next
 
 1. Obtain Figma exports or MCP upgrade → Welcome / Auth / Projects Kanban+Gantt.
-2. Supabase Auth session adapter in SPA (dual-run).
-3. Module adapters flipping reads to PostgREST under flag.
-4. Automated RLS pgTAP / Deno tests.
-5. Vercel Preview against staging — then request prod approval.
+2. Finish remaining adapters (Chats Realtime, CRM, Finance ledger, Reports Edge, Portal).
+3. Automated RLS pgTAP / Deno tests.
+4. Vercel Preview against staging — then request prod approval.
 
 ### Discrepancies filed
 

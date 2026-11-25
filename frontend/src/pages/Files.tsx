@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, download } from "../api";
 import { useBrand } from "../brand";
+import { listAttachments, listProjects, type AttachmentListRow } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { Field, Modal } from "../ui";
 
-type FileRow = { id: string; name: string; kind: string; url: string; brand_id: string | null; brand_name: string | null; project_name: string | null; uploader: { name: string }; created_at: string; shared: { id: string; name: string }[] };
+type FileRow = AttachmentListRow;
 type ClientOption = { id: string; name: string; brand_ids: string[] };
 
 export function FilesPage() {
@@ -15,8 +16,8 @@ export function FilesPage() {
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [pick, setPick] = useState<Record<string, string>>({});
-  async function load() { setRows((await api<{ results: FileRow[] }>("/attachments/")).results); }
-  useEffect(() => { load(); api<{ clients: ClientOption[] }>("/directory/").then((data) => setClients(data.clients)); }, []);
+  async function load() { setRows(await listAttachments()); }
+  useEffect(() => { load(); api<{ clients: ClientOption[] }>("/directory/").then((data) => setClients(data.clients)).catch(() => undefined); }, []);
   const visible = useMemo(() => rows.filter((row) => isAll || matches(row.brand_name)), [rows, matches, isAll]);
 
   async function addLink(event: FormEvent<HTMLFormElement>) {
@@ -46,7 +47,7 @@ export function FilesPage() {
     <div className="page">
       <div className="page-head">
         <div><p className="muted">50 MB хүртэл · HTTPS холбоос</p><h1>Материал</h1></div>
-        <button className="btn copper" onClick={async () => { setProjects((await api<{ results: { id: string; name: string }[] }>("/projects/")).results); setOpen(true); }}>Холбоос</button>
+        <button className="btn copper" onClick={async () => { setProjects(await listProjects()); setOpen(true); }}>Холбоос</button>
       </div>
       <form className="card composer" onSubmit={upload}>
         <input name="file" type="file" required />

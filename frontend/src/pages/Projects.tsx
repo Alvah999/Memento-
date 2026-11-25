@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, mnt, payLabel, projectStatus } from "../api";
 import { useBrand } from "../brand";
+import { listProjects } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
@@ -32,7 +33,7 @@ export function ProjectsPage() {
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   async function load() {
-    setRows((await api<{ results: Project[] }>("/projects/")).results);
+    setRows((await listProjects()) as Project[]);
   }
   useEffect(() => { load(); }, []);
   useEffect(() => {
