@@ -84,7 +84,8 @@ export async function supabaseRegister(payload: {
   if (!data.session && !data.user) {
     throw new ApiError(400, "Бүртгэж чадсангүй.");
   }
-  // Email confirmation may leave no session — caller still sees pending message.
+  // handle_new_user trigger writes registration_requests even without a session.
+  // When a session exists, also call the RPC (idempotent) so phone is stored.
   if (data.session) {
     const { data: reg, error: regError } = await getSupabase().rpc("rpc_submit_registration", {
       p_phone: (payload.phone || "").trim(),
@@ -136,9 +137,11 @@ export type TaskListRow = {
   id: string;
   title: string;
   due_date: string;
+  start_date?: string | null;
+  priority?: string;
   status: string;
   overdue: boolean;
-  assignee: { name: string };
+  assignee: { name: string; id?: string };
   project: { brand: string; id?: string; name?: string };
 };
 
@@ -158,8 +161,14 @@ export type DashboardSummary = {
   refreshed_at: string;
 };
 
+/** Calendar day in Asia/Ulaanbaatar (product display timezone). */
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ulaanbaatar",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 function isOverdue(due: string | null | undefined, status: string): boolean {
@@ -167,19 +176,45 @@ function isOverdue(due: string | null | undefined, status: string): boolean {
   return due < todayIso();
 }
 
+function personName(profile: { first_name?: string; last_name?: string } | null | undefined): string {
+  if (!profile) return "—";
+  return `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—";
+}
+
 export async function supabaseListProjects(): Promise<ProjectListRow[]> {
-  const { data, error } = await getSupabase()
+  const client = getSupabase();
+  const { data, error } = await client
     .from("projects")
-    .select("id, name, status, priority, archived, start_date, due_date, brand_id, brands(id, name, color), primary_manager_id")
+    .select(
+      "id, name, status, priority, archived, start_date, due_date, brand_id, brands(id, name, color), primary_manager_id, manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name)",
+    )
     .eq("archived", false)
     .order("updated_at", { ascending: false });
   if (error) mapSupabaseError(error);
+
+  const { data: taskRows, error: taskError } = await client
+    .from("tasks")
+    .select("project_id, status")
+    .is("parent_id", null)
+    .eq("archived", false);
+  if (taskError) mapSupabaseError(taskError);
+
+  const progressByProject = new Map<string, { total: number; done: number }>();
+  for (const row of (taskRows || []) as { project_id: string; status: string }[]) {
+    const bucket = progressByProject.get(row.project_id) || { total: 0, done: 0 };
+    bucket.total += 1;
+    if (row.status === "done") bucket.done += 1;
+    progressByProject.set(row.project_id, bucket);
+  }
+
   return ((data || []) as Record<string, unknown>[]).map((row) => {
     const brand = (row.brands as { id: string; name: string; color?: string } | null) || {
       id: String(row.brand_id || ""),
       name: "",
       color: "#7148D8",
     };
+    const manager = row.manager as { id?: string; first_name?: string; last_name?: string } | null;
+    const progress = progressByProject.get(String(row.id));
     return {
       id: String(row.id),
       name: String(row.name),
@@ -188,42 +223,65 @@ export async function supabaseListProjects(): Promise<ProjectListRow[]> {
       archived: Boolean(row.archived),
       start_date: (row.start_date as string | null) || null,
       due_date: (row.due_date as string | null) || null,
-      progress: 0,
+      progress: progress && progress.total > 0 ? Math.round((progress.done * 100) / progress.total) : 0,
       brand,
-      manager: { name: "—", id: row.primary_manager_id ? String(row.primary_manager_id) : undefined },
+      manager: {
+        name: personName(manager),
+        id: manager?.id || (row.primary_manager_id ? String(row.primary_manager_id) : undefined),
+      },
     };
   });
 }
 
 export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string }): Promise<TaskListRow[]> {
-  let query = getSupabase()
+  const client = getSupabase();
+  let contributorIds: string[] = [];
+  if (opts?.mine && opts.userId) {
+    const { data: contrib, error: contribError } = await client
+      .from("task_contributors")
+      .select("task_id")
+      .eq("user_id", opts.userId);
+    if (contribError) mapSupabaseError(contribError);
+    contributorIds = ((contrib || []) as { task_id: string }[]).map((row) => row.task_id);
+  }
+
+  let query = client
     .from("tasks")
     .select(
-      "id, title, status, due_date, primary_assignee_id, parent_id, archived, projects(id, name, brand_id, brands(name)), profiles:primary_assignee_id(first_name, last_name)",
+      "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, projects(id, name, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name)",
     )
     .is("parent_id", null)
     .eq("archived", false)
     .order("due_date", { ascending: true });
+
   if (opts?.mine && opts.userId) {
-    query = query.eq("primary_assignee_id", opts.userId);
+    const parts = [`primary_assignee_id.eq.${opts.userId}`];
+    if (contributorIds.length) parts.push(`id.in.(${contributorIds.join(",")})`);
+    query = query.or(parts.join(","));
   }
+
   const { data, error } = await query;
   if (error) mapSupabaseError(error);
   return ((data || []) as Record<string, unknown>[]).map((row) => {
     const project = row.projects as
       | { id?: string; name?: string; brands?: { name?: string } | null }
       | null;
-    const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+    const profile = row.profiles as { id?: string; first_name?: string; last_name?: string } | null;
     const due = (row.due_date as string | null) || "";
+    const start = (row.start_date as string | null) || null;
     const status = String(row.status);
-    const name = profile ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() : "—";
     return {
       id: String(row.id),
       title: String(row.title),
       due_date: due,
+      start_date: start,
+      priority: String(row.priority || "medium"),
       status,
-      overdue: isOverdue(due, status),
-      assignee: { name: name || "—" },
+      overdue: isOverdue(due || null, status),
+      assignee: {
+        name: personName(profile),
+        id: profile?.id || (row.primary_assignee_id ? String(row.primary_assignee_id) : undefined),
+      },
       project: {
         id: project?.id,
         name: project?.name,
@@ -317,7 +375,12 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
 }
 
 export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
-  const [projects, tasks] = await Promise.all([supabaseListProjects(), supabaseListTasks()]);
+  const me = await supabaseMe();
+  const mine = me.role === "employee";
+  const [projects, tasks] = await Promise.all([
+    supabaseListProjects(),
+    supabaseListTasks({ mine, userId: me.id }),
+  ]);
   const { count: approvalsPending } = await getSupabase()
     .from("approvals")
     .select("id", { count: "exact", head: true })
@@ -337,7 +400,7 @@ export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
   }
 
   const upcoming = tasks
-    .filter((row) => row.status !== "done")
+    .filter((row) => row.status !== "done" && row.due_date)
     .slice(0, 6)
     .map((row) => ({
       id: row.id,
@@ -355,7 +418,7 @@ export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
       done: projects.filter((row) => row.status === "done").length,
     },
     tasks: taskCounts,
-    approvals_pending: approvalsPending || 0,
+    approvals_pending: me.permissions.approve ? approvalsPending || 0 : 0,
     finance: null,
     upcoming,
     workload: { hours: "0", capacity: 40, percent: null },

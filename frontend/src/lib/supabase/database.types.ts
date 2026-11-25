@@ -49,6 +49,13 @@ export type Database = {
             referencedRelation: "brands";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "projects_primary_manager_id_fkey";
+            columns: ["primary_manager_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
         ];
       };
       tasks: {
@@ -58,6 +65,8 @@ export type Database = {
           parent_id: string | null;
           title: string;
           status: string;
+          priority: string;
+          start_date: string | null;
           due_date: string | null;
           primary_assignee_id: string | null;
           archived: boolean;
@@ -77,6 +86,24 @@ export type Database = {
             columns: ["primary_assignee_id"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      task_contributors: {
+        Row: {
+          id: string;
+          task_id: string;
+          user_id: string;
+        };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [
+          {
+            foreignKeyName: "task_contributors_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "tasks";
             referencedColumns: ["id"];
           },
         ];
