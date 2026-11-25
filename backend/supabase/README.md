@@ -35,6 +35,22 @@ SQL under `migrations/` mirrors the Django model schema (accounts + domain + Dja
 
 New model changes should go through normal `python manage.py makemigrations` / `migrate` against Supabase.
 
+## Cursor MCP + skills
+
+Project MCP config lives in `.cursor/mcp.json` (scoped to `rtlmuclxvwdmoziwnzri`). In Cursor IDE / CLI:
+
+```bash
+agent mcp enable supabase
+agent mcp login supabase
+agent mcp list
+```
+
+Optional agent skills (already vendored under `.agents/skills/`):
+
+```bash
+npx skills add supabase/agent-skills
+```
+
 ## Auth model
 
 The web app continues to use the **Django / DRF session API**. Supabase Auth is not required for the first cut; Postgres is the managed database.
