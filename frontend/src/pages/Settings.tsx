@@ -1,6 +1,13 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { changePassword } from "../lib/auth";
+import { dataBackend } from "../lib/supabase/client";
+import {
+  supabaseMfaStartEnroll,
+  supabaseMfaStatus,
+  supabaseMfaVerifyEnroll,
+  type MfaStatus,
+} from "../lib/supabase/mfa";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
@@ -10,6 +17,11 @@ export function SettingsPage() {
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
   const [audit, setAudit] = useState<{ id: string; action: string; message: string; actor: string; created_at: string }[]>([]);
   const [backups, setBackups] = useState<{ id: string; created_at: string; path: string }[]>([]);
+  const [mfa, setMfa] = useState<MfaStatus | null>(null);
+  const [mfaEnroll, setMfaEnroll] = useState<{ factorId: string; qr: string; secret: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const supabaseMode = dataBackend() === "supabase";
+  const privileged = Boolean(me && (me.role === "super_admin" || me.role === "ceo"));
 
   useEffect(() => {
     api<Record<string, string>>("/settings/organization/").then(setOrg);
@@ -18,7 +30,12 @@ export function SettingsPage() {
       api<{ results: typeof audit }>("/settings/audit-logs/").then((data) => setAudit(data.results));
       api<{ results: typeof backups }>("/settings/backups/").then((data) => setBackups(data.results));
     }
-  }, [me]);
+    if (supabaseMode && privileged) {
+      supabaseMfaStatus()
+        .then(setMfa)
+        .catch((error) => catchError(error, toast));
+    }
+  }, [me, privileged, supabaseMode, toast]);
 
   async function saveOrg(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,9 +75,64 @@ export function SettingsPage() {
           <Field label="Шинэ"><input name="password" type="password" minLength={12} required /></Field>
           <Field label="Давтах"><input name="password_confirm" type="password" minLength={12} required /></Field>
           <button className="btn" type="submit">Солих</button>
-          <p className="muted">Энэ орчинд TOTP 2FA холбогдоогүй. Нууц үг Argon2id, 12+ тэмдэгт.</p>
+          <p className="muted">
+            {supabaseMode
+              ? "Supabase Auth · нууц үг солих. Super Admin / CEO-д TOTP MFA заавал."
+              : "Django горимд TOTP 2FA холбогдоогүй. Нууц үг Argon2id, 12+ тэмдэгт."}
+          </p>
         </form>
       </div>
+      {supabaseMode && privileged && (
+        <article className="card" style={{ display: "grid", gap: 8, marginTop: 16 }}>
+          <h2>TOTP MFA</h2>
+          <p className="muted">
+            Одоогийн түвшин: {mfa?.aal || "…"} ·{" "}
+            {mfa?.enrolled ? "Баталгаажсан factor байна." : "Factor бүртгэгдээгүй — санхүүгийн RPC-д aal2 шаардана."}
+          </p>
+          {!mfa?.enrolled && !mfaEnroll && (
+            <button
+              className="btn"
+              type="button"
+              onClick={async () => {
+                try {
+                  setMfaEnroll(await supabaseMfaStartEnroll());
+                } catch (error) {
+                  catchError(error, toast);
+                }
+              }}
+            >
+              TOTP бүртгэх
+            </button>
+          )}
+          {mfaEnroll && (
+            <>
+              <p className="muted">Authenticator app-аар QR эсвэл secret-ийг нэмээд кодыг оруулна уу.</p>
+              <div dangerouslySetInnerHTML={{ __html: mfaEnroll.qr }} />
+              <code className="muted">{mfaEnroll.secret}</code>
+              <Field label="Баталгаажуулах код">
+                <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" />
+              </Field>
+              <button
+                className="btn"
+                type="button"
+                onClick={async () => {
+                  try {
+                    await supabaseMfaVerifyEnroll(mfaEnroll.factorId, mfaCode);
+                    toast("MFA баталгаажлаа.");
+                    setMfaEnroll(null);
+                    setMfaCode("");
+                    setMfa(await supabaseMfaStatus());
+                  } catch (error) {
+                    catchError(error, toast);
+                  }
+                }}
+              >
+                Баталгаажуулах
+              </button>
+            </>
+          )}
+        </article>
+      )}
       {me.permissions.audit && (
         <>
           <article className="card">

@@ -6,10 +6,13 @@ import {
   supabaseFinanceSummary,
   supabaseListChats,
   supabaseListMessages,
+  supabaseListNotifications,
   supabaseMarkChatRead,
+  supabaseMarkNotificationsRead,
   supabaseDownloadAttachment,
   supabasePortalFeedback,
   supabasePortalSummary,
+  supabasePostLedger,
   supabaseSendMessage,
   supabaseSendPortalFeedback,
   supabaseSubscribeMessages,
@@ -18,6 +21,7 @@ import {
   type CrmBrandRow,
   type DirectoryClient,
   type FinanceSummary,
+  type NotificationRow,
   type PortalSummary,
 } from "./supabase/modules";
 import {
@@ -42,6 +46,7 @@ export type {
   DashboardSummary,
   DirectoryClient,
   FinanceSummary,
+  NotificationRow,
   PortalSummary,
   ProjectListRow,
   TaskListRow,
@@ -70,6 +75,53 @@ export async function listTasks(opts?: { mine?: boolean; me?: Me | null }): Prom
 export async function getFinanceSummary(): Promise<FinanceSummary> {
   if (dataBackend() === "supabase") return supabaseFinanceSummary();
   return api("/finance/summary/");
+}
+
+export async function postLedgerEntry(input: {
+  projectId: string;
+  kind: "payments" | "expenses";
+  amount: FormDataEntryValue | null;
+  date: FormDataEntryValue | null;
+  note?: FormDataEntryValue | null;
+  category?: FormDataEntryValue | null;
+}): Promise<void> {
+  const ledgerKind = input.kind === "payments" ? "payment" : "expense";
+  if (dataBackend() === "supabase") {
+    await supabasePostLedger({
+      projectId: input.projectId,
+      kind: ledgerKind,
+      amount: String(input.amount ?? ""),
+      happenedOn: String(input.date ?? ""),
+      note: String(input.note ?? ""),
+      category: String(input.category ?? ""),
+    });
+    return;
+  }
+  await api(`/finance/projects/${input.projectId}/${input.kind}/`, {
+    method: "POST",
+    body: {
+      amount: input.amount,
+      date: input.date,
+      note: input.note,
+      category: input.category,
+    },
+  });
+}
+
+export async function listNotifications(): Promise<{ unread: number; results: NotificationRow[] }> {
+  if (dataBackend() === "supabase") return supabaseListNotifications();
+  return api("/notifications/");
+}
+
+export async function markNotificationsRead(notificationId?: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseMarkNotificationsRead(notificationId);
+    return;
+  }
+  const path = notificationId
+    ? `/notifications/${notificationId}/read/`
+    : "/notifications/read-all/";
+  await api(path, { method: "POST", body: {} });
 }
 
 export async function listApprovals(): Promise<ApprovalListRow[]> {

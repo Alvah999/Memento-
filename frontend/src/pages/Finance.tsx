@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { api, mnt, payLabel } from "../api";
+import { mnt, payLabel } from "../api";
 import { useBrand } from "../brand";
-import { getFinanceSummary, type FinanceSummary } from "../lib/data";
+import { getFinanceSummary, postLedgerEntry, type FinanceSummary } from "../lib/data";
 import { catchError, useApp } from "../App";
 
 type Row = FinanceSummary["projects"][number];
@@ -35,9 +35,13 @@ export function FinancePage() {
     const form = new FormData(formElement);
     const project = String(form.get("project"));
     try {
-      await api(`/finance/projects/${project}/${kind}/`, {
-        method: "POST",
-        body: { amount: form.get("amount"), date: form.get("date"), note: form.get("note"), category: form.get("category") },
+      await postLedgerEntry({
+        projectId: project,
+        kind,
+        amount: form.get("amount"),
+        date: form.get("date"),
+        note: form.get("note"),
+        category: form.get("category"),
       });
       formElement.reset();
       toast(kind === "payments" ? "Төлбөр бүртгэгдлээ." : "Зардал бүртгэгдлээ.");

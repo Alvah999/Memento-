@@ -19,6 +19,9 @@ export {
   supabaseMarkChatRead,
   supabaseSubscribeMessages,
   supabaseFinanceSummary,
+  supabasePostLedger,
+  supabaseListNotifications,
+  supabaseMarkNotificationsRead,
   supabaseCrmBrands,
   supabaseDirectoryClients,
   supabasePortalSummary,
@@ -27,3 +30,8 @@ export {
   supabaseDownloadAttachment,
 } from "./modules";
 export { mapSupabaseError } from "./errors";
+export {
+  supabaseMfaStatus,
+  supabaseMfaStartEnroll,
+  supabaseMfaVerifyEnroll,
+} from "./mfa";

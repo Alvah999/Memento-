@@ -506,3 +506,76 @@ export async function supabaseSendPortalFeedback(
   } as never);
   if (error) mapSupabaseError(error);
 }
+
+export async function supabasePostLedger(input: {
+  projectId: string;
+  kind: "payment" | "expense";
+  amount: number | string;
+  happenedOn: string;
+  category?: string;
+  note?: string;
+  idempotencyKey?: string;
+}): Promise<void> {
+  const { error } = await getSupabase().rpc("rpc_post_ledger", {
+    p_project_id: input.projectId,
+    p_kind: input.kind,
+    p_amount: Number(input.amount),
+    p_happened_on: input.happenedOn,
+    p_category: input.category || "",
+    p_note: input.note || "",
+    p_idempotency_key: input.idempotencyKey || undefined,
+  });
+  if (error) mapSupabaseError(error);
+}
+
+export type NotificationRow = {
+  id: string;
+  kind: string;
+  message: string;
+  url: string;
+  read: boolean;
+  created_at: string;
+};
+
+export async function supabaseListNotifications(): Promise<{
+  unread: number;
+  results: NotificationRow[];
+}> {
+  const me = await supabaseMe();
+  const { data, error } = await from("notifications")
+    .select("id, kind, message, url, read_at, created_at")
+    .eq("recipient_id", me.id)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error) mapSupabaseError(error);
+  const results = ((data || []) as {
+    id: string;
+    kind: string;
+    message: string;
+    url: string;
+    read_at: string | null;
+    created_at: string;
+  }[]).map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    message: row.message,
+    url: row.url || "",
+    read: Boolean(row.read_at),
+    created_at: row.created_at,
+  }));
+  return {
+    unread: results.reduce((count, row) => count + (row.read ? 0 : 1), 0),
+    results,
+  };
+}
+
+export async function supabaseMarkNotificationsRead(notificationId?: string): Promise<void> {
+  const me = await supabaseMe();
+  let query = from("notifications")
+    .update({ read_at: new Date().toISOString() } as never)
+    .eq("recipient_id", me.id)
+    .is("read_at", null);
+  if (notificationId) query = query.eq("id", notificationId);
+  const { error } = await query;
+  if (error) mapSupabaseError(error);
+}
