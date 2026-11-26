@@ -71,6 +71,17 @@ function solveIK(x0: number, y0: number, tx: number, ty: number, L1: number, L2:
   };
 }
 
+/** Colinear hip → knee → foot so legs read as straight posts, not bow-legged IK. */
+function solveStraightLimb(x0: number, y0: number, tx: number, ty: number, L1: number, L2: number) {
+  const ratio = L1 / (L1 + L2);
+  return {
+    jx: x0 + (tx - x0) * ratio,
+    jy: y0 + (ty - y0) * ratio,
+    ex: tx,
+    ey: ty,
+  };
+}
+
 function capsulePath(ax: number, ay: number, bx: number, by: number, ra: number, rb: number) {
   const ang = Math.atan2(by - ay, bx - ax);
   const nx = -Math.sin(ang);
@@ -236,14 +247,14 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
     }, 4100);
     track(() => clearInterval(blinkTimer));
 
-    const idleCycle = ["breathe", "look", "shift", "cross", "tap", "stretch"];
-    let idleIdx = 0;
-    const idleTimer = window.setInterval(() => {
-      if (rig.mode === "idle") {
-        idleIdx = (idleIdx + 1) % idleCycle.length;
-        rig.idleMode = idleCycle[idleIdx];
-      }
-    }, 4400);
+        const idleCycle = ["breathe", "look", "cross", "stretch", "breathe", "look"];
+        let idleIdx = 0;
+        const idleTimer = window.setInterval(() => {
+          if (rig.mode === "idle") {
+            idleIdx = (idleIdx + 1) % idleCycle.length;
+            rig.idleMode = idleCycle[idleIdx];
+          }
+        }, 4400);
     track(() => clearInterval(idleTimer));
   }
 
@@ -507,9 +518,10 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
         let tLx = 152; let tLy = 414 + Math.sin(t * 1.8) * 5; let tHandLRot = 0;
         let tRx = 608; let tRy = 414 + Math.sin(t * 1.8 + 0.5) * 5; let tHandRRot = 0;
         let tLfx = 326; let tLfy = 684; let tRfx = 434; let tRfy = 684;
-        let tBx = rig.isTypingLocked ? 0 : nx * 9;
-        let tBy = rig.isTypingLocked ? 0 : Math.sin(t * 1.9) * 3.5;
-        let tBtilt = rig.isTypingLocked ? 0 : nx * 2.2;
+        // Keep body sway subtle so planted legs stay vertical under the hips.
+        let tBx = rig.isTypingLocked ? 0 : nx * 3;
+        let tBy = rig.isTypingLocked ? 0 : Math.sin(t * 1.9) * 2;
+        let tBtilt = rig.isTypingLocked ? 0 : nx * 1.2;
         let tScaleX = 1; let tScaleY = 1;
         let tSquint = 0; let tWiden = 0; let tBrowL = 0; let tBrowR = 0;
         let mouthD = "M -16 42 Q 0 52 16 42";
@@ -539,16 +551,10 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
           } else if (rig.idleMode === "cross") {
             tLx = 432; tLy = 376; tRx = 328; tRy = 376;
             tHandLRot = -70; tHandRRot = 70;
-          } else if (rig.idleMode === "tap") {
-            tRfy = 684 - Math.abs(Math.sin(t * 6.5)) * 14;
-            tBx = -8; tBtilt = -1.5;
           } else if (rig.idleMode === "stretch") {
             tLx = 138; tLy = 230; tRx = 622; tRy = 230;
             tHandLRot = 160; tHandRRot = -160;
             tScaleY = 1.02; tScaleX = 0.985; tBy = -5;
-          } else if (rig.idleMode === "shift") {
-            tBx = Math.sin(t * 1.4) * 16;
-            tBtilt = Math.sin(t * 1.4) * 2.5;
           }
         } else if (rig.mode === "email") {
           tRx = 562; tRy = 382; tHandRRot = -25; tSquint = 0.18;
@@ -640,14 +646,22 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
         armRHl?.setAttribute("d", armRGeo.hl);
         handR?.setAttribute("transform", `translate(${ikArmR.ex.toFixed(1)}, ${ikArmR.ey.toFixed(1)}) rotate(${rig.handRRot.toFixed(1)})`);
 
-        const ikLegL = solveIK(hipL.x, hipL.y, rig.lfx, rig.lfy, 75, 73, true);
+        // Plant feet under hips (except welcome step-aside) so legs stay straight columns.
+        const steppingAside =
+          rig.mode === "welcome_pull" || rig.mode === "welcome_bow" || rig.mode === "welcome_enter";
+        const footLX = steppingAside ? rig.lfx : hipL.x;
+        const footLY = rig.lfy;
+        const footRX = steppingAside ? rig.rfx : hipR.x;
+        const footRY = rig.rfy;
+
+        const ikLegL = solveStraightLimb(hipL.x, hipL.y, footLX, footLY, 75, 73);
         const legLGeo = buildTaperedLimb(hipL.x, hipL.y, ikLegL.jx, ikLegL.jy, ikLegL.ex, ikLegL.ey, 17, 13, 10);
         legLShape.setAttribute("d", legLGeo.d);
         legLHl?.setAttribute("d", legLGeo.hl);
         footL?.setAttribute("transform", `translate(${ikLegL.ex.toFixed(1)}, ${ikLegL.ey.toFixed(1)})`);
         shadowL?.setAttribute("cx", ikLegL.ex.toFixed(1));
 
-        const ikLegR = solveIK(hipR.x, hipR.y, rig.rfx, rig.rfy, 75, 73, false);
+        const ikLegR = solveStraightLimb(hipR.x, hipR.y, footRX, footRY, 75, 73);
         const legRGeo = buildTaperedLimb(hipR.x, hipR.y, ikLegR.jx, ikLegR.jy, ikLegR.ex, ikLegR.ey, 17, 13, 10);
         legRShape.setAttribute("d", legRGeo.d);
         legRHl?.setAttribute("d", legRGeo.hl);
