@@ -1,0 +1,511 @@
+/* Scoped Golden Retriever uploader — MEMENTO OS tokens */
+.gr-uploader {
+  --gr-gold: #e2a812;
+  --gr-gold-deep: #c9920e;
+  --gr-cream: #f5e6c8;
+  --gr-purple: var(--purple, #7046e8);
+  --gr-surface: var(--white, #ffffff);
+  --gr-mist: var(--purple-mist, #f8f6ff);
+  --gr-line: var(--line, #efecf7);
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) 1fr;
+  gap: 0;
+  min-height: 420px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--gr-surface);
+  color: var(--ink, #17152c);
+}
+
+.gr-uploader.is-compact {
+  min-height: 360px;
+  grid-template-columns: minmax(200px, 260px) 1fr;
+}
+
+.gr-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gr-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 16px;
+  border-right: 1px solid var(--gr-line);
+  background: var(--gr-surface);
+}
+
+.gr-controls-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+
+.gr-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gr-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.gr-direct:disabled {
+  opacity: 0.4;
+}
+
+.gr-drop {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  text-align: center;
+  padding: 22px 14px;
+  border: 1px dashed var(--gr-line);
+  border-radius: 12px;
+  background: var(--gr-mist);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.gr-drop:hover,
+.gr-drop.is-dragover,
+.gr-drop:focus-visible {
+  border-color: var(--gr-purple);
+  background: #f3efff;
+  outline: none;
+}
+
+.gr-drop-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gr-purple);
+  background: #fff;
+  border: 1px solid var(--gr-line);
+}
+
+.gr-drop strong {
+  font-size: 14px;
+}
+
+.gr-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.gr-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--gr-mist);
+  padding: 4px;
+}
+
+.gr-queue-item.is-active {
+  border-color: #eae4fc;
+  background: #f3efff;
+}
+
+.gr-queue-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  padding: 6px 8px;
+  color: inherit;
+}
+
+.gr-queue-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gr-queue-meta strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gr-queue-meta .muted {
+  font-size: 12px;
+  color: var(--ink-soft, #6a647f);
+}
+
+.gr-queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gr-bulk-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gr-arena {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--gr-mist);
+  padding: 12px;
+}
+
+.gr-stage {
+  width: 100%;
+  flex: 1;
+  min-height: 300px;
+  touch-action: none;
+  cursor: grab;
+  border-radius: 16px;
+  outline: none;
+}
+
+.gr-stage:active {
+  cursor: grabbing;
+}
+
+.gr-stage:focus-visible {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--gr-purple);
+}
+
+.gr-arena-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 4px 0;
+  min-height: 22px;
+}
+
+.gr-percent {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--gr-purple);
+  font-variant-numeric: tabular-nums;
+}
+
+.gr-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+/* ——— Character motion (continuous, not hard cuts) ——— */
+.gr-dog-figure {
+  transform-origin: 0px 40px;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gr-dog-head {
+  transform-origin: 0px 12px;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gr-dog-tail {
+  transform-origin: 0px 0px;
+}
+
+.gr-dog-ear {
+  transform-origin: 6px -4px;
+}
+
+.gr-pupil {
+  transition: cx 80ms linear, cy 80ms linear;
+}
+
+.gr-face-alert,
+.gr-face-happy,
+.gr-face-sleep {
+  transition: opacity 180ms ease-out;
+}
+
+.gr-folder-check {
+  opacity: 0;
+  transform: translate(108px, -8px) scale(0.88);
+  transition: opacity 240ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.gr-folder-check.is-on {
+  opacity: 1;
+  transform: translate(108px, -8px) scale(1);
+}
+
+.gr-steak.is-dragging {
+  filter: drop-shadow(0 6px 10px rgba(23, 21, 44, 0.16));
+}
+
+/* Sleeping / satisfied — gentle breath (Stitch state 8) */
+.gr-dog.mood-sleeping .gr-dog-body,
+.gr-dog.mood-satisfied .gr-dog-body {
+  animation: gr-breathe 2.8s ease-in-out infinite;
+}
+
+.gr-dog.mood-sleeping .gr-dog-tail,
+.gr-dog.mood-satisfied .gr-dog-tail {
+  animation: gr-tail-slow 2.4s ease-in-out infinite;
+}
+
+/* Hungry / Excited */
+.gr-dog.mood-hungry .gr-dog-tail,
+.gr-dog.mood-excited .gr-dog-tail {
+  animation: gr-tail-wag 0.55s ease-in-out infinite;
+}
+
+.gr-dog.mood-excited .gr-dog-tail {
+  animation-duration: 0.28s;
+}
+
+.gr-dog.mood-hungry .gr-dog-ear.left,
+.gr-dog.mood-excited .gr-dog-ear.left {
+  animation: gr-ear-flop 1.6s ease-in-out infinite;
+}
+
+.gr-dog.mood-hungry .gr-dog-ear.right,
+.gr-dog.mood-excited .gr-dog-ear.right {
+  animation: gr-ear-flop 1.6s ease-in-out infinite reverse;
+}
+
+.gr-dog.mood-hungry .gr-eyelid,
+.gr-dog.mood-excited .gr-eyelid,
+.gr-dog.mood-aiming .gr-eyelid {
+  animation: gr-blink 4.2s ease-in-out infinite;
+}
+
+.gr-dog.mood-excited .gr-dog-head {
+  animation: gr-head-tilt 1.8s ease-in-out infinite;
+}
+
+/* Aiming — attentive */
+.gr-dog.mood-aiming .gr-dog-head {
+  transform: translateY(-2px) rotate(-4deg);
+}
+
+.gr-dog.mood-aiming .gr-dog-tail {
+  animation: gr-tail-wag 0.4s ease-in-out infinite;
+}
+
+/* Catching — jump toward steak (Stitch state 5) */
+.gr-dog.mood-catching .gr-dog-figure {
+  animation: gr-jump 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gr-dog.mood-catching .gr-dog-tail {
+  animation: gr-tail-wag 0.3s ease-in-out infinite;
+}
+
+/* Chewing — upload in progress (Stitch state 6) */
+.gr-dog.mood-chewing .gr-dog-head {
+  animation: gr-chew 0.42s ease-in-out infinite;
+}
+
+.gr-dog.mood-chewing .gr-dog-ear.left {
+  animation: gr-ear-flop 0.8s ease-in-out infinite;
+}
+
+.gr-dog.mood-chewing .gr-dog-ear.right {
+  animation: gr-ear-flop 0.8s ease-in-out infinite reverse;
+}
+
+/* Success — happy bounce + folder (Stitch state 7) */
+.gr-dog.mood-success .gr-dog-figure {
+  animation: gr-happy-bounce 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gr-dog.mood-success .gr-dog-tail {
+  animation: gr-tail-wag 0.22s ease-in-out infinite;
+}
+
+/* Satisfied — settle (Stitch state 8) */
+.gr-dog.mood-satisfied .gr-dog-figure {
+  animation: gr-settle 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Miss / disappointed */
+.gr-dog.mood-disappointed .gr-dog-head {
+  transform: translateY(4px) rotate(8deg);
+}
+
+.gr-dog.mood-disappointed .gr-dog-ear.left,
+.gr-dog.mood-disappointed .gr-dog-ear.right {
+  transform: rotate(12deg);
+}
+
+@keyframes gr-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.03, 0.96);
+  }
+}
+
+@keyframes gr-tail-wag {
+  0%,
+  100% {
+    transform: rotate(-18deg);
+  }
+  50% {
+    transform: rotate(28deg);
+  }
+}
+
+@keyframes gr-tail-slow {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes gr-ear-flop {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes gr-blink {
+  0%,
+  92%,
+  100% {
+    opacity: 0;
+  }
+  94%,
+  96% {
+    opacity: 1;
+  }
+}
+
+@keyframes gr-head-tilt {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes gr-jump {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  40% {
+    transform: translateY(-28px) scale(0.98, 1.04);
+  }
+  100% {
+    transform: translateY(-8px) scale(1, 1);
+  }
+}
+
+@keyframes gr-chew {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(2px) rotate(2deg);
+  }
+}
+
+@keyframes gr-mouth-chew {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.55);
+  }
+}
+
+@keyframes gr-happy-bounce {
+  0% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-18px);
+  }
+  55% {
+    transform: translateY(-4px);
+  }
+  75% {
+    transform: translateY(-10px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes gr-settle {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 900px) {
+  .gr-uploader,
+  .gr-uploader.is-compact {
+    grid-template-columns: 1fr;
+  }
+
+  .gr-controls {
+    border-right: 0;
+    border-bottom: 1px solid var(--gr-line);
+  }
+
+  .gr-stage {
+    min-height: 280px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gr-dog-body,
+  .gr-dog-tail,
+  .gr-dog-ear,
+  .gr-dog-head,
+  .gr-dog-figure {
+    animation: none !important;
+    transition: none !important;
+  }
+}
