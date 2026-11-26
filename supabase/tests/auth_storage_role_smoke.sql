@@ -1,0 +1,69 @@
+-- Critical Auth / Storage / role gates for isolated CI (never Seoul).
+-- Fails the job on any assertion error.
+
+do $$
+declare
+  bucket_public boolean;
+  mat_count int;
+begin
+  -- Private materials bucket must exist and not be public
+  select public into bucket_public
+  from storage.buckets
+  where id = 'materials';
+  if bucket_public is null then
+    raise exception 'storage bucket materials missing';
+  end if;
+  if bucket_public is true then
+    raise exception 'storage bucket materials must be private';
+  end if;
+
+  select count(*) into mat_count
+  from pg_policies
+  where schemaname = 'storage' and tablename = 'objects';
+  if mat_count < 1 then
+    raise exception 'storage.objects policies missing';
+  end if;
+
+  -- org_role enum must include production roles
+  if not exists (
+    select 1 from pg_enum e
+    join pg_type t on t.oid = e.enumtypid
+    where t.typname = 'org_role' and e.enumlabel = 'super_admin'
+  ) then
+    raise exception 'org_role.super_admin missing';
+  end if;
+  if not exists (
+    select 1 from pg_enum e
+    join pg_type t on t.oid = e.enumtypid
+    where t.typname = 'org_role' and e.enumlabel = 'client'
+  ) then
+    raise exception 'org_role.client missing';
+  end if;
+
+  -- MFA helper present for privileged finance/approvals
+  if to_regprocedure('public.require_privileged_mfa()') is null then
+    raise exception 'require_privileged_mfa missing';
+  end if;
+
+  -- Registration gate RPCs exist
+  if to_regprocedure('public.rpc_registration_status()') is null then
+    raise exception 'rpc_registration_status missing';
+  end if;
+  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text)') is null then
+    raise exception 'rpc_registration_decide missing';
+  end if;
+
+  -- Profiles cascade from auth.users (identity model)
+  if not exists (
+    select 1
+    from information_schema.table_constraints tc
+    join information_schema.key_column_usage kcu
+      on tc.constraint_name = kcu.constraint_name
+    where tc.table_schema = 'public'
+      and tc.table_name = 'profiles'
+      and tc.constraint_type = 'FOREIGN KEY'
+      and kcu.column_name = 'id'
+  ) then
+    raise exception 'profiles.id FK to auth.users missing';
+  end if;
+end $$;

@@ -1,8 +1,21 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api } from "../api";
 import { useBrand } from "../brand";
-import { createTask, listProjects, listTasks, startTask, submitTaskReview } from "../lib/data";
+import {
+  addChecklistItem,
+  addTaskComment,
+  createTask,
+  getProjectDetail,
+  getTaskDetail,
+  getWorkload,
+  listPeople,
+  listProjects,
+  listTasks,
+  patchTaskDates,
+  startTask,
+  submitTaskReview,
+  toggleChecklistItem,
+} from "../lib/data";
 import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
@@ -49,7 +62,7 @@ export function TasksPage() {
   useEffect(() => { load(); }, [search, me]);
   useEffect(() => {
     if (view !== "gantt") return;
-    api<{ results: { id: string; name: string; position: string }[] }>("/people/")
+    listPeople()
       .then((data) => setRoster(data.results.map((row) => ({ id: row.id, name: row.name, position: row.position }))))
       .catch(() => undefined);
   }, [view]);
@@ -58,10 +71,11 @@ export function TasksPage() {
   useEffect(() => {
     const now = new Date();
     const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const query = new URLSearchParams({ granularity: "month", anchor });
-    if (!isAll) query.set("brand", brand);
-    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>(`/workload/?${query}`)
-      .then((data) => setConflicts(data.conflicts.filter((row) => row.kind !== "project_concurrency").slice(0, 6)))
+    getWorkload({ granularity: "month", anchor, brand: isAll ? null : brand })
+      .then((data) => {
+        const conflicts = (data.conflicts as { kind: string; left: { title: string }; right: { title: string } }[] | undefined) || [];
+        setConflicts(conflicts.filter((row) => row.kind !== "project_concurrency").slice(0, 6));
+      })
       .catch(() => undefined);
   }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
@@ -92,7 +106,7 @@ export function TasksPage() {
             setProjects(listed);
             if (listed[0]) {
               try {
-                const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${listed[0].id}/`);
+                const detail = await getProjectDetail(listed[0].id);
                 setPeople(detail.members || []);
               } catch {
                 setPeople([]);
@@ -159,7 +173,7 @@ export function TasksPage() {
               me?.permissions.manage
                 ? async (id, start, end) => {
                     try {
-                      await api(`/tasks/${id}/`, { method: "PATCH", body: { start_date: start, due_date: end } });
+                      await patchTaskDates(id, start, end);
                       toast(mn.toast.saved);
                       await load();
                     } catch (error) {
@@ -178,7 +192,7 @@ export function TasksPage() {
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
             <Field label={mn.field.project}>
               <select name="project_id" required onChange={async (event) => {
-                const detail = await api<{ members?: { id: string; name: string }[] }>(`/projects/${event.target.value}/`);
+                const detail = await getProjectDetail(event.target.value);
                 setPeople(detail.members || []);
               }}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
             </Field>
@@ -196,24 +210,16 @@ export function TasksPage() {
 }
 
 function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
-  const { me, toast } = useApp();
+  const { toast } = useApp();
   const [task, setTask] = useState<Task | null>(null);
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
   async function load() {
-    setTask(await api<Task>(`/tasks/${id}/`));
+    setTask(await getTaskDetail(id));
     onChange();
   }
-  useEffect(() => { api<Task>(`/tasks/${id}/`).then(setTask).catch((error) => catchError(error, toast)); }, [id]);
+  useEffect(() => { getTaskDetail(id).then(setTask).catch((error) => catchError(error, toast)); }, [id]);
   if (!task) return null;
-
-  async function act(path: string, body: unknown = {}) {
-    try {
-      await api(path, { method: "POST", body });
-      toast(mn.toast.saved);
-      load();
-    } catch (error) { catchError(error, toast); }
-  }
 
   return (
     <div className="drawer-back" onMouseDown={onClose}>
@@ -227,14 +233,22 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           <label key={item.id} className="check">
             <input type="checkbox" checked={item.is_done} onChange={async (event) => {
               try {
-                await api(`/tasks/${task.id}/checklists/${item.id}/`, { method: "PATCH", body: { is_done: event.target.checked } });
+                await toggleChecklistItem(task.id, item.id, event.target.checked);
                 load();
               } catch (error) { catchError(error, toast); }
             }} />
             {item.title}{item.required ? " *" : ""}
           </label>
         ))}
-        <form className="composer" onSubmit={(event) => { event.preventDefault(); act(`/tasks/${task.id}/checklists/`, { title: check }); setCheck(""); }}>
+        <form className="composer" onSubmit={async (event) => {
+          event.preventDefault();
+          try {
+            await addChecklistItem(task.id, check);
+            setCheck("");
+            toast(mn.toast.saved);
+            load();
+          } catch (error) { catchError(error, toast); }
+        }}>
           <input value={check} onChange={(event) => setCheck(event.target.value)} placeholder="+" aria-label="Шалгах" />
           <button className="btn ghost" type="submit">+</button>
         </form>
@@ -274,7 +288,15 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           )}
         </div>
         {task.comments.map((row) => <p key={row.id}><b>{row.author.name}</b> {row.body}</p>)}
-        <form className="composer" onSubmit={(event) => { event.preventDefault(); act(`/tasks/${task.id}/comments/`, { body: comment }); setComment(""); }}>
+        <form className="composer" onSubmit={async (event) => {
+          event.preventDefault();
+          try {
+            await addTaskComment(task.id, comment);
+            setComment("");
+            toast(mn.toast.saved);
+            load();
+          } catch (error) { catchError(error, toast); }
+        }}>
           <input value={comment} onChange={(event) => setComment(event.target.value)} placeholder={mn.field.comment} aria-label={mn.field.comment} />
           <button className="btn" type="submit">{mn.action.send}</button>
         </form>

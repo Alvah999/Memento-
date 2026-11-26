@@ -769,7 +769,37 @@ export async function supabaseReportTable(kind: string): Promise<ReportTable> {
       }),
     };
   }
-  // workload / unknown — empty table; UI keeps Django workload path when dual-run unset
+  if (kind === "workload") {
+    const now = new Date();
+    const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const { data, error } = await getSupabase().rpc("rpc_workload" as never, {
+      p_granularity: "month",
+      p_anchor: anchor,
+      p_brand: null,
+    } as never);
+    if (error) mapSupabaseError(error);
+    const payload = data as {
+      rows?: {
+        person?: { name?: string };
+        totals?: {
+          projects?: number;
+          tasks?: number;
+          effort_hours?: string | number;
+          workload_percent?: number | null;
+        };
+      }[];
+    } | null;
+    return {
+      header: ["Хүн", "Төсөл", "Даалгавар", "Цаг", "%"],
+      rows: (payload?.rows || []).map((row) => [
+        row.person?.name || "—",
+        String(row.totals?.projects ?? 0),
+        String(row.totals?.tasks ?? 0),
+        String(row.totals?.effort_hours ?? "0"),
+        row.totals?.workload_percent == null ? "—" : String(row.totals.workload_percent),
+      ]),
+    };
+  }
   return { header: ["Info"], rows: [["Supabase тайлан бэлэн биш: " + kind]] };
 }
 

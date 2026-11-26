@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, download } from "../api";
+import { download } from "../api";
 import { useBrand } from "../brand";
 import { dataBackend } from "../lib/supabase/client";
-import { getReportTable, listProjects } from "../lib/data";
+import { getReportTable, getWorkload, listProjects } from "../lib/data";
 import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
 
@@ -41,27 +41,21 @@ export function ReportsPage() {
     (async () => {
       try {
         if (kind === "workload") {
-          if (dataBackend() === "supabase") {
-            if (cancelled) return;
-            setHeader([mn.nav.workload]);
-            setRows([["Django"]]);
-            return;
-          }
           const now = new Date();
           const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-          const params = new URLSearchParams({ granularity: "month", anchor });
-          if (!isAll) params.set("brand", brand);
-          const data = await api<{
-            rows: { person: { name: string }; totals: { projects: number; tasks: number; effort_hours: string; workload_percent: number | null } }[];
-          }>(`/workload/?${params}`);
+          const data = await getWorkload({ granularity: "month", anchor, brand: isAll ? null : brand });
           if (cancelled) return;
+          const rows = (data.rows as {
+            person: { name: string };
+            totals: { projects: number; tasks: number; effort_hours: string; workload_percent: number | null };
+          }[] | undefined) || [];
           setHeader(["Хүн", mn.nav.projects, mn.nav.tasks, "Цаг", "%"]);
           setRows(
-            data.rows.map((row) => [
+            rows.map((row) => [
               row.person.name,
               String(row.totals.projects),
               String(row.totals.tasks),
-              row.totals.effort_hours,
+              String(row.totals.effort_hours),
               row.totals.workload_percent === null ? mn.label.unknown : String(row.totals.workload_percent),
             ]),
           );
@@ -95,7 +89,8 @@ export function ReportsPage() {
   }, [rows, header, isAll, brand, kind, projectNames]);
 
   function exportVisible(format: "xlsx" | "csv") {
-    const useClientCsv = !isAll || kind === "workload" || kind === "personal";
+    const supabaseMode = dataBackend() === "supabase";
+    const useClientCsv = supabaseMode || !isAll || kind === "workload" || kind === "personal";
     if (!useClientCsv) {
       download(`/reports/${kind}/?format=${format === "xlsx" ? "xlsx" : "pdf"}`, `memento-${kind}.${format === "xlsx" ? "xlsx" : "pdf"}`).catch((error) => catchError(error, toast));
       return;
@@ -109,13 +104,15 @@ export function ReportsPage() {
     URL.revokeObjectURL(link.href);
   }
 
+  const supabaseMode = dataBackend() === "supabase";
+
   return (
     <div className="page">
       <div className="page-head">
         <h1>{mn.nav.reports}{isAll ? "" : ` · ${brand}`}</h1>
         <div className="toolbar">
-          <button className="btn ghost" onClick={() => exportVisible("xlsx")}>{isAll && kind !== "workload" && kind !== "personal" ? "Excel" : "CSV"}</button>
-          {isAll && kind !== "workload" && kind !== "personal" && (
+          <button className="btn ghost" onClick={() => exportVisible("xlsx")}>{!supabaseMode && isAll && kind !== "workload" && kind !== "personal" ? "Excel" : "CSV"}</button>
+          {!supabaseMode && isAll && kind !== "workload" && kind !== "personal" && (
             <button className="btn ghost" onClick={() => download(`/reports/${kind}/?format=pdf`, `memento-${kind}.pdf`).catch((error) => catchError(error, toast))}>PDF</button>
           )}
         </div>

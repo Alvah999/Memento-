@@ -1,8 +1,17 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, mnt } from "../api";
+import { mnt } from "../api";
 import { useBrand } from "../brand";
-import { listProjects, runProjectAction } from "../lib/data";
+import {
+  addProjectMember,
+  createProject,
+  getProjectDetail,
+  getWorkload,
+  listBrands,
+  listDirectoryPeople,
+  listProjects,
+  runProjectAction,
+} from "../lib/data";
 import { conflictKind, mn, payLabel, projectStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
@@ -40,10 +49,11 @@ export function ProjectsPage() {
   useEffect(() => {
     const now = new Date();
     const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const params = new URLSearchParams({ granularity: "month", anchor });
-    if (!isAll) params.set("brand", brand);
-    api<{ conflicts: { kind: string; left: { title: string }; right: { title: string } }[] }>(`/workload/?${params}`)
-      .then((data) => setConflicts(data.conflicts.filter((row) => row.kind === "project_concurrency").slice(0, 5)))
+    getWorkload({ granularity: "month", anchor, brand: isAll ? null : brand })
+      .then((data) => {
+        const conflicts = (data.conflicts as { kind: string; left: { title: string }; right: { title: string } }[] | undefined) || [];
+        setConflicts(conflicts.filter((row) => row.kind === "project_concurrency").slice(0, 5));
+      })
       .catch(() => undefined);
   }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.brand.name)), [rows, matches]);
@@ -52,10 +62,17 @@ export function ProjectsPage() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const member_ids = form.getAll("member_ids").map(String);
-    const body = Object.fromEntries(form.entries());
-    delete body.member_ids;
     try {
-      await api("/projects/", { method: "POST", body: { ...body, member_ids } });
+      await createProject({
+        brand_id: String(form.get("brand_id") || ""),
+        name: String(form.get("name") || ""),
+        primary_manager_id: String(form.get("primary_manager_id") || ""),
+        member_ids,
+        start_date: String(form.get("start_date") || ""),
+        due_date: String(form.get("due_date") || ""),
+        contract_amount: String(form.get("contract_amount") || "") || null,
+        description: String(form.get("description") || ""),
+      });
       setOpen(false);
       toast(mn.toast.saved);
       load();
@@ -67,9 +84,9 @@ export function ProjectsPage() {
       <div className="page-head">
         <h1>{mn.nav.projects}</h1>
         {me?.permissions.manage && <button className="btn copper" onClick={async () => {
-          const listed = (await api<{ results: { id: string; name: string }[] }>("/brands/")).results;
+          const listed = await listBrands();
           setBrands(listed.filter((row) => matches(row.name)));
-          setPeople((await api<{ people: { id: string; name: string }[] }>("/directory/")).people);
+          setPeople(await listDirectoryPeople());
           setOpen(true);
         }}>{mn.action.addProject}</button>}
       </div>
@@ -128,9 +145,9 @@ export function ProjectDetailPage() {
   const { me, toast } = useApp();
   const [project, setProject] = useState<Project | null>(null);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
-  async function load() { setProject(await api<Project>(`/projects/${id}/`)); }
+  async function load() { setProject((await getProjectDetail(String(id))) as Project); }
   useEffect(() => {
-    if (me?.permissions.manage) api<{ people: { id: string; name: string }[] }>("/directory/").then((data) => setPeople(data.people));
+    if (me?.permissions.manage) listDirectoryPeople().then(setPeople);
   }, [me?.permissions.manage]);
   useEffect(() => { load(); }, [id]);
   if (!project) return <div className="page" role="status">{mn.toast.loading}</div>;
@@ -180,7 +197,7 @@ export function ProjectDetailPage() {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
                   try {
-                    await api(`/projects/${project.id}/members/`, { method: "POST", body: { user_id: form.get("user_id") } });
+                    await addProjectMember(project.id, String(form.get("user_id") || ""));
                     toast(mn.toast.saved);
                     load();
                   } catch (error) { catchError(error, toast); }

@@ -1,0 +1,112 @@
+name: Supabase CI
+
+# Isolated free-tier verification — GitHub-hosted Docker, never Seoul production.
+on:
+  push:
+    branches: ["main", "feature/**", "cursor/**"]
+    paths:
+      - "supabase/**"
+      - "frontend/src/lib/supabase/**"
+      - "frontend/src/lib/data.ts"
+      - ".github/workflows/supabase-ci.yml"
+  pull_request:
+    paths:
+      - "supabase/**"
+      - "frontend/src/lib/supabase/**"
+      - "frontend/src/lib/data.ts"
+      - ".github/workflows/supabase-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  migrations-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Supabase CLI
+        run: npm install -g supabase@2.67.1
+
+      - name: Start local Supabase
+        run: supabase start -x studio,imgproxy,logflare,vector,supavisor
+
+      - name: Reset DB (apply migrations 01–19 + seed)
+        run: supabase db reset --yes
+
+      - name: List applied migrations
+        run: supabase migration list
+
+      - name: Install psql client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+
+      - name: Assert RPC grants + RLS
+        run: |
+          set -euo pipefail
+          DB_URL=$(supabase status -o env | sed -n 's/^DB_URL=//p' | tr -d '"')
+          test -n "$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/assert_parity_grants.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/parity_rpc_smoke.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_smoke.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/auth_storage_role_smoke.sql
+
+      - name: Auth + role synthetic verification
+        run: |
+          set -euo pipefail
+          DB_URL=$(supabase status -o env | sed -n 's/^DB_URL=//p' | tr -d '"')
+          ANON_KEY=$(supabase status -o env | sed -n 's/^ANON_KEY=//p' | tr -d '"')
+          API_URL=$(supabase status -o env | sed -n 's/^API_URL=//p' | tr -d '"')
+          SERVICE_KEY=$(supabase status -o env | sed -n 's/^SERVICE_ROLE_KEY=//p' | tr -d '"')
+          # Create isolated synthetic Auth user via Admin API (local only)
+          CREATE=$(curl -sS -X POST "$API_URL/auth/v1/admin/users" \
+            -H "apikey: $SERVICE_KEY" \
+            -H "Authorization: Bearer $SERVICE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"email":"ci-super@example.com","password":"CiTestPassphrase-12","email_confirm":true,"user_metadata":{"first_name":"CI","last_name":"Super"}}')
+          echo "$CREATE" | grep -q '"id"'
+          USER_ID=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$CREATE")
+          # Wire org + super_admin membership for role check
+          psql "$DB_URL" -v ON_ERROR_STOP=1 <<SQL
+          insert into public.profiles (id, email, first_name, last_name, email_verified, is_active)
+          values ('$USER_ID', 'ci-super@example.com', 'CI', 'Super', true, true)
+          on conflict (id) do update set email = excluded.email;
+          insert into public.memberships (user_id, organization_id, role, status)
+          select '$USER_ID', id, 'super_admin', 'active'
+          from public.organizations where slug = 'memento-demo'
+          on conflict (user_id, organization_id) do update set role = 'super_admin', status = 'active';
+          SQL
+          # Password login must succeed
+          LOGIN=$(curl -sS -X POST "$API_URL/auth/v1/token?grant_type=password" \
+            -H "apikey: $ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"email":"ci-super@example.com","password":"CiTestPassphrase-12"}')
+          echo "$LOGIN" | grep -q access_token
+          TOKEN=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<<"$LOGIN")
+          # rpc_me as authenticated role
+          ME=$(curl -sS -X POST "$API_URL/rest/v1/rpc/rpc_me" \
+            -H "apikey: $ANON_KEY" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json")
+          echo "$ME" | grep -q super_admin
+          # Storage: signed upload path metadata check (bucket private already asserted)
+          curl -sS -o /dev/null -w "%{http_code}" \
+            -H "apikey: $ANON_KEY" \
+            -H "Authorization: Bearer $TOKEN" \
+            "$API_URL/storage/v1/bucket/materials" | grep -E '200|400'
+
+      - name: Frontend build (Supabase mode compile)
+        working-directory: frontend
+        env:
+          VITE_DATA_BACKEND: supabase
+          VITE_SUPABASE_URL: http://127.0.0.1:54321
+          VITE_SUPABASE_PUBLISHABLE_KEY: placeholder-anon-key
+        run: |
+          npm ci
+          npm run build
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup || true

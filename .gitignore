@@ -12,6 +12,8 @@ frontend/dist/
 frontend/.env
 frontend/.env.*
 !frontend/.env.example
+!frontend/.env.supabase.local.example
+!frontend/.env.production.supabase.example
 backend/.env
 backend/.env.*
 !backend/.env.example
@@ -19,3 +21,13 @@ backend/.env.*
 .DS_Store
 
 frontend/.vite/
+
+# Supabase CLI local metadata (never commit)
+supabase/.temp/
+
+# Local migration rehearsal artifacts (synthetic dumps, encrypted backups, keys)
+backend/migration_artifacts/
+migration_artifacts/
+**/BACKUP_PASSPHRASE.txt
+*.memento.bak.enc
+*.memento.key

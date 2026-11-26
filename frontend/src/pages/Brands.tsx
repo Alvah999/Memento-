@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, mnt } from "../api";
+import { mnt } from "../api";
 import { useBrand } from "../brand";
-import { createBrand, listBrands } from "../lib/data";
+import { createBrand, getBrandDetail, listBrands, listDirectoryPeople } from "../lib/data";
 import { brandStatus, mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
@@ -44,7 +44,7 @@ export function BrandsPage() {
   useEffect(() => { load(); }, []);
   const visible = useMemo(() => rows.filter((row) => matches(row.name)), [rows, matches]);
   useEffect(() => {
-    if (open) api<{ people: { id: string; name: string }[] }>("/directory/").then((data) => setPeople(data.people)).catch(() => undefined);
+    if (open) listDirectoryPeople().then(setPeople).catch(() => undefined);
   }, [open]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -55,6 +55,10 @@ export function BrandsPage() {
         name: String(form.get("name") || ""),
         description: String(form.get("description") || ""),
         color: String(form.get("color") || "#7148D8"),
+        client_name: String(form.get("client_name") || ""),
+        email: String(form.get("email") || ""),
+        phone: String(form.get("phone") || ""),
+        primary_manager_id: String(form.get("primary_manager_id") || ""),
       });
       setOpen(false);
       toast(mn.toast.saved);
@@ -105,7 +109,7 @@ export function BrandsPage() {
 export function BrandDetailPage() {
   const { id } = useParams();
   const [brand, setBrand] = useState<Brand | null>(null);
-  useEffect(() => { api<Brand>(`/brands/${id}/`).then(setBrand); }, [id]);
+  useEffect(() => { getBrandDetail(String(id)).then((row) => setBrand(row as Brand)); }, [id]);
   if (!brand) return <div className="page" role="status">{mn.toast.loading}</div>;
   return (
     <div className="page">

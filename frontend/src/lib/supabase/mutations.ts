@@ -60,19 +60,29 @@ export async function supabaseCreateBrand(input: {
   name: string;
   description?: string;
   color?: string;
+  clientName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  primaryManagerId?: string;
 }): Promise<{ id: string; name: string }> {
   const me = await supabaseMe();
   const organizationId = me.organization?.id;
   if (!organizationId) throw new ApiError(400, "Байгууллага олдсонгүй.");
+  const payload = {
+    organization_id: organizationId,
+    name: input.name.trim(),
+    description: input.description || "",
+    color: input.color || "#7148D8",
+    client_name: input.clientName || "",
+    contact_email: input.contactEmail || "",
+    contact_phone: input.contactPhone || "",
+    primary_manager_id: input.primaryManagerId || me.id,
+    created_by_id: me.id,
+    status: "active",
+  };
   const { data, error } = await getSupabase()
     .from("brands")
-    .insert({
-      organization_id: organizationId,
-      name: input.name.trim(),
-      description: input.description || "",
-      color: input.color || "#7148D8",
-      status: "active",
-    })
+    .insert(payload as never)
     .select("id, name")
     .single();
   if (error) mapSupabaseError(error);

@@ -31,6 +31,24 @@ import {
   type PortalSummary,
 } from "./supabase/modules";
 import {
+  supabaseAddChecklistItem,
+  supabaseAddProjectMember,
+  supabaseAddTaskComment,
+  supabaseCreateProject,
+  supabaseDirectoryPeople,
+  supabaseGetBrandDetail,
+  supabaseGetProjectDetail,
+  supabaseGetTaskDetail,
+  supabaseListPeople,
+  supabasePatchTaskDates,
+  supabaseToggleChecklist,
+  type BrandDetail,
+  type PersonRow,
+  type ProjectDetail,
+  type TaskDetail,
+  type TeamRow,
+} from "./supabase/details";
+import {
   supabaseCreateAttachmentMeta,
   supabaseCreateBrand,
   supabaseCreateExternalLink,
@@ -61,6 +79,7 @@ import {
 export type {
   ApprovalListRow,
   AttachmentListRow,
+  BrandDetail,
   ChatListRow,
   ChatMessage,
   CrmBrandRow,
@@ -68,9 +87,13 @@ export type {
   DirectoryClient,
   FinanceSummary,
   NotificationRow,
+  PersonRow,
   PortalSummary,
+  ProjectDetail,
   ProjectListRow,
+  TaskDetail,
   TaskListRow,
+  TeamRow,
 };
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
@@ -321,9 +344,21 @@ export async function createBrand(input: {
   name: string;
   description?: string;
   color?: string;
+  client_name?: string;
+  email?: string;
+  phone?: string;
+  primary_manager_id?: string;
 }): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseCreateBrand(input);
+    await supabaseCreateBrand({
+      name: input.name,
+      description: input.description,
+      color: input.color,
+      clientName: input.client_name,
+      contactEmail: input.email,
+      contactPhone: input.phone,
+      primaryManagerId: input.primary_manager_id,
+    });
     return;
   }
   await api("/brands/", { method: "POST", body: input });
@@ -450,6 +485,98 @@ export async function getWorkload(opts: {
   const query = new URLSearchParams({ granularity: opts.granularity, anchor: opts.anchor });
   if (opts.brand) query.set("brand", opts.brand);
   return api(`/workload/?${query}`);
+}
+
+export async function getTaskDetail(taskId: string): Promise<TaskDetail> {
+  if (dataBackend() === "supabase") return supabaseGetTaskDetail(taskId);
+  return api(`/tasks/${taskId}/`);
+}
+
+export async function patchTaskDates(taskId: string, start: string | null, due: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabasePatchTaskDates(taskId, start, due);
+    return;
+  }
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { start_date: start, due_date: due } });
+}
+
+export async function toggleChecklistItem(taskId: string, itemId: string, isDone: boolean): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseToggleChecklist(itemId, isDone);
+    return;
+  }
+  await api(`/tasks/${taskId}/checklists/${itemId}/`, { method: "PATCH", body: { is_done: isDone } });
+}
+
+export async function addChecklistItem(taskId: string, title: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseAddChecklistItem(taskId, title);
+    return;
+  }
+  await api(`/tasks/${taskId}/checklists/`, { method: "POST", body: { title } });
+}
+
+export async function addTaskComment(taskId: string, body: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseAddTaskComment(taskId, body);
+    return;
+  }
+  await api(`/tasks/${taskId}/comments/`, { method: "POST", body: { body } });
+}
+
+export async function getProjectDetail(projectId: string): Promise<ProjectDetail> {
+  if (dataBackend() === "supabase") return supabaseGetProjectDetail(projectId);
+  return api(`/projects/${projectId}/`);
+}
+
+export async function createProject(input: {
+  brand_id: string;
+  name: string;
+  primary_manager_id: string;
+  member_ids?: string[];
+  start_date: string;
+  due_date: string;
+  contract_amount?: string | number | null;
+  description?: string;
+}): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseCreateProject({
+      brandId: input.brand_id,
+      name: input.name,
+      primaryManagerId: input.primary_manager_id,
+      memberIds: input.member_ids,
+      startDate: input.start_date,
+      dueDate: input.due_date,
+      contractAmount: input.contract_amount,
+      description: input.description,
+    });
+    return;
+  }
+  await api("/projects/", { method: "POST", body: input });
+}
+
+export async function addProjectMember(projectId: string, userId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseAddProjectMember(projectId, userId);
+    return;
+  }
+  await api(`/projects/${projectId}/members/`, { method: "POST", body: { user_id: userId } });
+}
+
+export async function getBrandDetail(brandId: string): Promise<BrandDetail> {
+  if (dataBackend() === "supabase") return supabaseGetBrandDetail(brandId);
+  return api(`/brands/${brandId}/`);
+}
+
+export async function listPeople(): Promise<{ results: PersonRow[]; teams: TeamRow[] }> {
+  if (dataBackend() === "supabase") return supabaseListPeople();
+  return api("/people/");
+}
+
+export async function listDirectoryPeople(): Promise<{ id: string; name: string }[]> {
+  if (dataBackend() === "supabase") return supabaseDirectoryPeople();
+  const data = await api<{ people: { id: string; name: string }[] }>("/directory/");
+  return data.people || [];
 }
 
 export { supabaseUploadAttachment, supabaseCreateAttachmentMeta };

@@ -44,13 +44,13 @@ Legend: **Done** = adapter + SQL/RLS present (local apply pending). **Partial** 
 | Registration decide | Settings approve/reject | `rpc_registration_decide` + Settings UI | Done (SQL+UI) | super_admin only |
 | Dashboard | `/dashboard/summary/` | Client aggregate | Partial | RLS lists |
 | Brands list/create | `/brands/` | `brands` select + insert | Done | Manager insert RLS |
-| Brand detail | `/brands/:id/` | — | Gap | — |
+| Brand detail | `/brands/:id/` | `supabaseGetBrandDetail` | Done | Contacts via RPC when restricted |
 | Projects list | `/projects/` | `supabaseListProjects` | Done | `can_view_project` |
 | Project start/complete/archive | `/projects/:id/{action}/` | `rpc_project_*` | Done | Phase 2 rules in SQL |
-| Project members | POST members | — | Gap | — |
+| Project create / members | POST project / members | `supabaseCreateProject` / `supabaseAddProjectMember` | Done | Manager RLS |
 | Tasks list/create | `/tasks/` | list + `rpc_create_task` | Done | Manager create |
 | Task start / submit | start, submit-review | `rpc_task_start`, `rpc_task_submit_review` | Done | Checklist/subtask/one-pending |
-| Task detail/checklist/comments | drawer `api` | PostgREST policies exist | Partial | Drawer still Django GET |
+| Task detail/checklist/comments | drawer | `supabaseGetTaskDetail` + checklist/comment writes | Done | RLS policies |
 | Approvals | list + decide | list + `rpc_decide_approval` | Done | MFA for privileged |
 | Materials list/download | list + download | list + signed URL | Done | `can_read_attachment` |
 | Materials upload/dedup | FileBlob SHA-256 | `file_blobs` + `rpc_create_attachment` + storage | Done | Org-scoped hash; no cross-org |
@@ -60,15 +60,15 @@ Legend: **Done** = adapter + SQL/RLS present (local apply pending). **Partial** 
 | Calendar | feed + create | feed + `rpc_create_calendar_event` | Done | Internal only |
 | Workload matrix | `/workload/` | `rpc_workload` | Done | Hours once/task/bucket; Unknown capacity |
 | Workload detail | `/workload/detail/` | — | Gap | Supabase UI skips detail |
-| Reports tables | `/reports/:kind/` | `supabaseReportTable` | Partial | Personal scope client-side |
-| Reports xlsx/pdf | download | — | Gap | Deferred (free tier) |
+| Reports tables | `/reports/:kind/` | `supabaseReportTable` (+ workload) | Done | CSV client export in supabase mode |
+| Reports xlsx/pdf | download | CSV only in supabase | Partial | Binary Edge deferred (free) |
 | Finance summary/post | summary + ledger | aggregate + `rpc_post_ledger` | Done | Whole MNT; MFA; no overpay |
-| Finance reverse/contract | reverse / contract | — | Gap | — |
+| Finance reverse/contract | reverse / contract | — | Gap | Not in current Finance UI |
 | Portal | summary/feedback/download | adapters | Done | Client isolation RLS |
 | Settings org | GET/PATCH | org row | Partial | CEO/super_admin |
 | Settings MFA | — | `mfa.ts` | Done | AAL2 privileged ops |
 | Search | `/search/` | `rpc_search` | Done | Internal |
-| People directory page | `/people/` | — | Gap | Workload covers matrix |
+| People directory page | `/people/` | `supabaseListPeople` | Done | Teams + workload % |
 
 ## Business rules encoded in migration `20261125_19_*`
 
@@ -105,11 +105,11 @@ Phase 3 Mongolian UI unchanged. Finance remains out of the sidebar.
 
 ## Remaining differences
 
-1. Task drawer detail / checklist / comments still call Django `api` for GET/PATCH.
-2. Project member add, brand detail payload, people page, finance reverse/contract, report binaries, workload cell detail.
+1. Workload cell detail panel still skipped in supabase mode; finance reverse/contract RPCs not exposed in UI.
+2. Report xlsx/pdf Edge binaries deferred — CSV client export used in supabase mode.
 3. Failed-login lockout parity with Supabase Auth.
 4. Password migration requires reset flow — no Argon2id import.
-5. Migration `19` (and `18` if missing) must be applied on an **isolated** local/staging DB only — never Seoul in this pass.
+5. Seoul still missing migrations `18`/`19` — apply only after `docs/PRODUCTION_CUTOVER.md` approval. CI applies them on isolated GitHub runners.
 
 ## Migration prerequisites (local)
 

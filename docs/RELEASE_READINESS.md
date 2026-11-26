@@ -328,6 +328,52 @@ Install Docker Desktop (or another Docker Engine), then `npx supabase start` + `
 | Browser smoke Supabase mode | **Not run** (no local stack) |
 | Default `VITE_DATA_BACKEND` | Still **django** |
 
+## Phase 5 — Migration & restoration rehearsal (2026-11-26)
+
+Baseline: local commit `e66772c`. Runbook: `docs/MIGRATION_RUNBOOK.md`.
+
+### Delivered
+
+- `.gitignore`: `supabase/.temp/`, `backend/migration_artifacts/`
+- Django export → Supabase import plan (no password hashes): `export_migration_snapshot`
+- Auth reset plan generator (force new passwords; no Argon2id import)
+- Encrypted local SQLite backup / isolated restore: `backup_local_encrypted`, `restore_local_encrypted`
+- Snapshot compare + restored-DB verify commands
+- Dependency: `cryptography` (free) for Fernet backups
+
+### Executed locally (real results)
+
+| Step | Result |
+|------|--------|
+| `git check-ignore supabase/.temp` | Covered by `.gitignore` |
+| `npx supabase start` | **Blocked** — `docker: command not found` |
+| `seed_demo` + `export_migration_snapshot` | OK — relationships_ok; finance 2 300 000 / 1 100 000 / 420 000 MNT |
+| Encrypted backup + restore digest | **Match** |
+| Compare live export vs restored export | **compare_ok=True** |
+| Apply SQL to local Supabase / RLS / Storage / MFA live | **Not run** (Docker) |
+| Browser Supabase mode | **Not run** |
+| Django `manage.py test` (domain + workload) | **34 OK** |
+| Seoul / production / push | Untouched |
+
+### Still blocked for Phase 5 completion
+
+Install Docker Desktop, then continue the runbook from §2 (local Supabase) through §9–§11.
+
+## Production release prep (2026-11-26) — Supabase cutover pack
+
+Authoritative gate: `docs/PRODUCTION_CUTOVER.md`. **No Seoul DDL, data load, Auth invite, or production env flip until APPROVE CUTOVER.**
+
+| Check | Result |
+|-------|--------|
+| Seoul migrations | `01`–`17` applied; **`18`/`19` missing**; row counts **0** |
+| Free slots | **Full** (Seoul + Singapore Django legacy) — no empty Free staging project |
+| Isolated verification | GitHub Actions `.github/workflows/supabase-ci.yml` (ubuntu Docker; never Seoul) |
+| SPA Django deps in supabase mode | Closed for tasks/projects/brands/people/reports/workload conflicts (via `details.ts` + `data.ts`) |
+| Remaining intentional Django-only | Settings backups; report xlsx/pdf binaries; workload cell detail panel; finance reverse/contract |
+| `npm run build` | **OK** (this pass) |
+| Live browser / RLS against Seoul | **Not run** (empty prod; awaiting approval) |
+| Default local backend | Still **django** until production env set |
+
 ## Phase 3 — Mongolian minimal UI (2026-11-26)
 
 Local only. Django remains the active backend (`VITE_DATA_BACKEND=django`). No commit, push, deploy, Seoul change, or paid service.

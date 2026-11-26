@@ -1,28 +1,13 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
+import { listPeople, type PersonRow, type TeamRow } from "../lib/data";
 import { mn, roleLabel } from "../lib/mn";
 
-type Person = {
-  id: string;
-  name: string;
-  email: string;
-  position: string;
-  department: string;
-  employment_status: string;
-  skills: string;
-  open_tasks: number;
-  done_tasks: number;
-  workload_percent: number | null;
-  role: string;
-};
-type Team = { id: string; name: string; members: { name: string }[] };
-
 export function PeoplePage() {
-  const [rows, setRows] = useState<Person[]>([]);
-  const [teams, setTeams] = useState<Team[]>([]);
+  const [rows, setRows] = useState<PersonRow[]>([]);
+  const [teams, setTeams] = useState<TeamRow[]>([]);
   useEffect(() => {
-    api<{ results: Person[]; teams: Team[] }>("/people/").then((data) => {
+    listPeople().then((data) => {
       setRows(data.results);
       setTeams(data.teams);
     });
