@@ -79,10 +79,16 @@ function LoginForm(props: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const email = props.email.trim();
+    const password = props.password;
+    if (!email || !password) {
+      api.showError("И-мэйл болон нууц үгээ оруулна уу.");
+      return;
+    }
     api.clearError();
     api.beginLoading();
     try {
-      const me = await signIn(props.email, props.password);
+      const me = await signIn(email, password);
       await props.refresh();
       await props.onSuccess(me);
     } catch (err) {
@@ -91,7 +97,7 @@ function LoginForm(props: {
   }
 
   return (
-    <form className="gk-form" onSubmit={submit} noValidate>
+    <form className="gk-form" onSubmit={submit}>
       <div>
         <label htmlFor="gk-email">И-мэйл</label>
         <input
@@ -175,14 +181,26 @@ function RegisterForm({ api }: { api: GatekeeperApi }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!firstName.trim() || !lastName.trim() || !email.trim() || !password || !passwordConfirm) {
+      api.showError("Шаардлагатай талбаруудыг бөглөнө үү.");
+      return;
+    }
+    if (password.length < 12) {
+      api.showError("Нууц үг хамгийн багадаа 12 тэмдэгт байна.");
+      return;
+    }
+    if (password !== passwordConfirm) {
+      api.showError("Нууц үг таарахгүй байна.");
+      return;
+    }
     api.clearError();
     setMessage("");
     api.beginLoading();
     try {
       const result = await registerAccount({
-        first_name: firstName,
-        last_name: lastName,
-        email,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        email: email.trim(),
         phone,
         password,
         password_confirm: passwordConfirm,
@@ -195,7 +213,7 @@ function RegisterForm({ api }: { api: GatekeeperApi }) {
   }
 
   return (
-    <form className="gk-form is-register" onSubmit={submit} noValidate>
+    <form className="gk-form is-register" onSubmit={submit}>
       <div className="gk-name-row">
         <div>
           <label htmlFor="gk-first">Нэр</label>

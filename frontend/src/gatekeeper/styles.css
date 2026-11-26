@@ -448,7 +448,8 @@
     max-height: min(420px, 48vh);
     overflow-y: auto;
   }
-  .gk-stage:has(.gk-form-layer.is-register) {
+  .gk-stage.is-register-stage {
+    margin-right: 0;
     align-items: flex-start;
     padding-top: 0.5rem;
   }
