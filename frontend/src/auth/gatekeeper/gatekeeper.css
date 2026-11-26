@@ -195,9 +195,9 @@
 .gk-form-layer {
   position: relative;
   z-index: 30;
-  width: min(280px, 78vw);
-  margin-top: 56px;
-  max-height: min(520px, 70vh);
+  width: min(260px, 72vw);
+  margin-top: 88px;
+  max-height: min(420px, 58vh);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -209,22 +209,39 @@
   opacity: 0;
   pointer-events: none;
 }
+.gk-form-layer.is-panel {
+  width: min(300px, 84vw);
+  margin-top: 72px;
+  max-height: min(520px, 68vh);
+  padding: 16px 14px 14px;
+  border-radius: 16px;
+  background: linear-gradient(165deg, rgba(91, 53, 201, 0.96) 0%, rgba(112, 70, 232, 0.96) 55%, rgba(72, 38, 171, 0.96) 100%);
+  box-shadow: 0 18px 40px rgba(91, 53, 201, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
 
 .gk-form-layer h1 {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: #fff;
-  margin: 0 0 16px;
+  margin: 0 0 10px;
   line-height: 1.2;
   text-align: center;
-  text-shadow: 0 2px 12px rgba(62, 31, 153, 0.35);
+  text-shadow: 0 2px 12px rgba(62, 31, 153, 0.45);
 }
 
 .gk-form {
   width: 100%;
   display: grid;
-  gap: 12px;
+  gap: 10px;
+}
+.gk-form.is-register {
+  gap: 8px;
+}
+.gk-form.is-register .gk-field input,
+.gk-form.is-register .gk-field select {
+  height: 36px;
 }
 
 .gk-field {
@@ -330,38 +347,50 @@
 .gk-links a {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(255, 255, 255, 0.92);
   text-decoration: none;
+  text-shadow: 0 1px 8px rgba(62, 31, 153, 0.55);
 }
 .gk-links a:hover { color: #fff; text-decoration: underline; }
 
-.gk-demos {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.gk-demos-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(720px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  width: 100%;
-  margin-top: 4px;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--gk-mist);
+  backdrop-filter: blur(10px);
 }
-.gk-demos button {
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
+.gk-demos-bar button {
+  border: 1px solid var(--gk-mist);
+  background: #fff;
+  color: var(--gk-ink);
   border-radius: 8px;
-  padding: 6px 8px;
+  padding: 6px 10px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
   line-height: 1.25;
 }
-.gk-demos button small {
+.gk-demos-bar button small {
   display: block;
   font-weight: 400;
-  opacity: 0.8;
+  color: var(--gk-outline);
   font-size: 10px;
 }
-.gk-demos button:hover {
-  background: rgba(255, 255, 255, 0.28);
+.gk-demos-bar button:hover {
+  border-color: var(--gk-primary);
+  color: var(--gk-primary-deep);
 }
 
 .gk-mode-tabs {
@@ -389,11 +418,43 @@
 }
 
 @media (max-width: 640px) {
-  .gk-root { padding: 12px 8px 72px; align-items: flex-start; }
-  .gk-stage { height: auto; min-height: 640px; }
-  .gk-form-layer { margin-top: 72px; }
-  .gk-demos { grid-template-columns: 1fr; }
-  .gk-welcome { top: 6%; }
+  .gk-root {
+    padding: 8px 8px 100px;
+    align-items: flex-start;
+  }
+  .gk-stage {
+    width: 100%;
+    height: min(620px, 78vh);
+    margin-top: 4px;
+  }
+  .gk-portal {
+    top: 0;
+    width: min(280px, 72vw);
+    transform: translateX(-50%) scale(0.92);
+    transform-origin: top center;
+  }
+  .gk-rig {
+    transform: scale(0.78) translateY(-36px);
+    transform-origin: top center;
+  }
+  .gk-form-layer {
+    margin-top: 120px;
+    width: min(340px, 92vw);
+    max-height: none;
+    padding: 16px 14px 14px;
+    border-radius: 16px;
+    background: linear-gradient(165deg, rgba(91, 53, 201, 0.96) 0%, rgba(112, 70, 232, 0.96) 55%, rgba(72, 38, 171, 0.96) 100%);
+    box-shadow: 0 18px 40px rgba(91, 53, 201, 0.32);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+  }
+  .gk-form-layer h1 { margin-bottom: 10px; font-size: 22px; }
+  .gk-demos-bar {
+    bottom: 8px;
+    padding: 6px;
+    gap: 4px;
+  }
+  .gk-demos-bar button { padding: 5px 8px; font-size: 10px; }
+  .gk-welcome { top: 4%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

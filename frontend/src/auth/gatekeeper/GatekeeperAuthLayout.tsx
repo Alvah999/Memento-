@@ -6,10 +6,12 @@ import "./gatekeeper.css";
 type Props = {
   title: string;
   children: ReactNode;
+  footer?: ReactNode;
+  panel?: boolean;
   onReady?: (api: GatekeeperApi) => void;
 };
 
-export function GatekeeperAuthLayout({ title, children, onReady }: Props) {
+export function GatekeeperAuthLayout({ title, children, footer, panel = false, onReady }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<GatekeeperApi | null>(null);
 
@@ -68,11 +70,13 @@ export function GatekeeperAuthLayout({ title, children, onReady }: Props) {
 
         <CharacterSvg />
 
-        <div id="auth-form-layer" className="gk-form-layer">
+        <div id="auth-form-layer" className={`gk-form-layer${panel ? " is-panel" : ""}`}>
           <h1>{title}</h1>
           {children}
         </div>
       </main>
+
+      {footer}
     </div>
   );
 }

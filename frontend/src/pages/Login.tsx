@@ -42,7 +42,27 @@ export function LoginPage() {
   }
 
   return (
-    <GatekeeperAuthLayout title="Тавтай морил." onReady={onReady}>
+    <GatekeeperAuthLayout
+      title="Тавтай морил."
+      onReady={onReady}
+      footer={(
+        <div className="gk-demos-bar" aria-label="Demo accounts">
+          {demos.map(([mail, label]) => (
+            <button
+              key={mail}
+              type="button"
+              onClick={() => {
+                setEmail(mail);
+                setPassword("MementoDemo12");
+              }}
+            >
+              {label}
+              <small>{mail}</small>
+            </button>
+          ))}
+        </div>
+      )}
+    >
       <nav className="gk-mode-tabs" aria-label="Auth">
         <Link to="/login" className="is-active">Нэвтрэх</Link>
         <Link to="/register">Бүртгүүлэх</Link>
@@ -94,26 +114,6 @@ export function LoginPage() {
             Нэвтрэх
           </button>
         </div>
-
-        <div className="gk-demos">
-          {demos.map(([mail, label]) => (
-            <button
-              key={mail}
-              type="button"
-              onClick={() => {
-                setEmail(mail);
-                setPassword("MementoDemo12");
-              }}
-            >
-              {label}
-              <small>{mail}</small>
-            </button>
-          ))}
-        </div>
-
-        <div className="gk-links">
-          <Link to="/register">Шинэ бүртгэл</Link>
-        </div>
       </form>
     </GatekeeperAuthLayout>
   );
@@ -153,13 +153,13 @@ export function RegisterPage() {
   }
 
   return (
-    <GatekeeperAuthLayout title="Бүртгүүлэх." onReady={onReady}>
+    <GatekeeperAuthLayout title="Бүртгүүлэх." panel onReady={onReady}>
       <nav className="gk-mode-tabs" aria-label="Auth">
         <Link to="/login">Нэвтрэх</Link>
         <Link to="/register" className="is-active">Бүртгүүлэх</Link>
       </nav>
 
-      <form id="register-form" className="gk-form" onSubmit={submit} noValidate>
+      <form id="register-form" className="gk-form is-register" onSubmit={submit} noValidate>
         <div className="gk-field" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <div>
             <label htmlFor="gk-first-name">Нэр</label>
