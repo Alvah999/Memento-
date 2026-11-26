@@ -226,9 +226,30 @@ class Approval(models.Model):
         ]
 
 
+def blob_upload_path(instance, filename):
+    return f"blobs/{instance.organization_id}/{instance.content_sha256[:2]}/{filename}"
+
+
+class FileBlob(models.Model):
+    """One stored object per organization and content hash. Access is on Attachment, not here."""
+
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="file_blobs")
+    content_sha256 = models.CharField(max_length=64)
+    size = models.PositiveIntegerField(default=0)
+    file = models.FileField(upload_to=blob_upload_path, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "content_sha256"], name="fileblob_org_sha256"),
+        ]
+
+
 class Attachment(models.Model):
     id = models.UUIDField(primary_key=True, default=uid, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="attachments")
+    blob = models.ForeignKey(FileBlob, null=True, blank=True, on_delete=models.PROTECT, related_name="attachments")
     brand = models.ForeignKey(Brand, null=True, blank=True, on_delete=models.CASCADE, related_name="attachments")
     project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.CASCADE, related_name="attachments")
     task = models.ForeignKey(Task, null=True, blank=True, on_delete=models.CASCADE, related_name="attachments")

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { listNotifications, markNotificationsRead, type NotificationRow } from "../lib/data";
+import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
 
 export function NotificationsPage() {
@@ -15,24 +16,24 @@ export function NotificationsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Мэдэгдэл</h1>
+        <h1>{mn.nav.notifications}</h1>
         <button
           className="btn ghost"
           onClick={async () => {
             try {
               await markNotificationsRead();
-              toast("Бүгдийг уншсан.");
+              toast(mn.action.readAll);
               load();
             } catch (error) {
               catchError(error, toast);
             }
           }}
         >
-          Бүгдийг уншсан
+          {mn.action.readAll}
         </button>
       </div>
       <div className="card">
-        {rows.length === 0 && <div className="empty">Мэдэгдэл алга.</div>}
+        {rows.length === 0 && <div className="empty">{mn.empty.notifications}</div>}
         {rows.map((row) => (
           <p key={row.id} style={{ opacity: row.read ? 0.6 : 1 }}>
             {row.url ? <Link to={row.url}>{row.message}</Link> : row.message}

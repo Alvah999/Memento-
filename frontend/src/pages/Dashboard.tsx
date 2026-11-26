@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { mnt, taskStatus } from "../api";
+import { mnt } from "../api";
 import { useBrand } from "../brand";
 import {
   getDashboardSummary,
@@ -11,12 +11,10 @@ import {
   type ProjectListRow,
   type TaskListRow,
 } from "../lib/data";
+import { mn, taskStatus } from "../lib/mn";
 import { Status } from "../ui";
 import { useApp } from "../App";
 
-type Summary = DashboardSummary;
-type TaskRow = TaskListRow;
-type ProjectRow = ProjectListRow;
 type FinanceRow = {
   project: { brand: { name: string } };
   contract_amount: string;
@@ -29,9 +27,9 @@ type FinanceRow = {
 export function DashboardPage() {
   const { me } = useApp();
   const { matches, isAll, brand } = useBrand();
-  const [data, setData] = useState<Summary | null>(null);
-  const [tasks, setTasks] = useState<TaskRow[]>([]);
-  const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [data, setData] = useState<DashboardSummary | null>(null);
+  const [tasks, setTasks] = useState<TaskListRow[]>([]);
+  const [projects, setProjects] = useState<ProjectListRow[]>([]);
   const [financeRows, setFinanceRows] = useState<FinanceRow[]>([]);
 
   useEffect(() => {
@@ -86,59 +84,57 @@ export function DashboardPage() {
   const brandRows = useMemo(() => {
     const counts = new Map<string, number>();
     for (const row of scopedProjects) {
-      const name = row.brand.name;
-      counts.set(name, (counts.get(name) || 0) + 1);
+      counts.set(row.brand.name, (counts.get(row.brand.name) || 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [scopedProjects]);
 
-  if (!data || !me) return <div className="page">Ачаалж байна…</div>;
+  if (!data || !me) return <div className="page" role="status">{mn.toast.loading}</div>;
   const activeProjects = isAll ? data.projects.active : scopedProjects.filter((row) => row.status === "in_progress").length;
   const openTasks = Object.entries(taskCounts).reduce((sum, [key, value]) => (key === "done" || key === "overdue" ? sum : sum + value), 0);
+
   return (
     <div className="page">
       <div className="page-head">
-        <div>
-          <p className="lede">Overview of projects, tasks and approvals{brand !== "All Brands" ? ` · ${brand}` : ""}</p>
-          <h1>Dashboard</h1>
-        </div>
-        <p className="muted">Шинэчлэгдсэн {data.refreshed_at.slice(0, 16).replace("T", " ")}</p>
+        <h1>{mn.nav.dashboard}{!isAll ? ` · ${brand}` : ""}</h1>
       </div>
       <section className="kpis">
-        <article className="stat-card"><span className="muted">Active projects</span><b>{activeProjects}</b></article>
-        <article className="stat-card"><span className="muted">Open tasks</span><b>{openTasks}</b></article>
-        <article className="stat-card"><span className="muted">Pending approvals</span><b>{isAll ? data.approvals_pending : taskCounts.in_review || 0}</b></article>
+        <article className="stat-card"><span className="muted">{mn.nav.projects}</span><b>{activeProjects}</b></article>
+        <article className="stat-card"><span className="muted">{mn.nav.tasks}</span><b>{openTasks}</b></article>
+        <article className="stat-card"><span className="muted">{mn.nav.approvals}</span><b>{isAll ? data.approvals_pending : taskCounts.in_review || 0}</b></article>
+        {finance && <article className="stat-card"><span className="muted">{mn.label.receivable}</span><b>{mnt(finance.receivable)}</b></article>}
       </section>
       <section className="grid-2">
         <article className="list-panel">
-          <h2>Projects by brand</h2>
+          <h2>{mn.nav.brand}</h2>
           {brandRows.map(([name, count]) => (
             <div key={name} className="row">{name} · {count}</div>
           ))}
-          {brandRows.length === 0 && <div className="row">No projects</div>}
+          {brandRows.length === 0 && <div className="empty">{mn.empty.projects}</div>}
         </article>
         <article className="list-panel">
-          <h2>Upcoming deadlines</h2>
+          <h2>{mn.nav.tasks}</h2>
           {upcoming.slice(0, 6).map((row) => (
-            <div key={row.id} className="row" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>
+            <div key={row.id} className="row row-task">
               <Link to={`/tasks?task=${row.id}`}>{row.title}</Link>
-              <span className="muted"> · {row.due_date}</span>
+              <span className="muted">{row.due_date}</span>
             </div>
           ))}
-          {upcoming.length === 0 && <div className="row">No open deadlines</div>}
-          {finance && (
-            <div className="row" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>
-              Receivable {mnt(finance.receivable)} · profit {mnt(finance.profit)}
-            </div>
-          )}
+          {upcoming.length === 0 && <div className="empty">{mn.empty.tasks}</div>}
         </article>
       </section>
       {upcoming.length > 0 && (
         <section className="list-panel">
-          <h2>Task detail</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Task</th><th>Status</th><th>Due</th><th>Owner</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>{mn.nav.tasks}</th>
+                  <th>Төлөв</th>
+                  <th>{mn.field.due}</th>
+                  <th>{mn.field.assignee}</th>
+                </tr>
+              </thead>
               <tbody>
                 {upcoming.map((row) => (
                   <tr key={row.id}>

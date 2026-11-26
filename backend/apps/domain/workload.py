@@ -165,9 +165,14 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
                 key = _bucket_key(granularity, day, columns)
                 if key is not None:
                     cell = matrix[user_id][key]
+                    first_in_bucket = task.id not in cell["task_ids"]
                     cell["project_ids"].add(task.project_id)
                     cell["task_ids"].add(task.id)
-                    cell["effort"] += task.estimated_hours
+                    if first_in_bucket:
+                        if task.estimated_hours and task.estimated_hours > 0:
+                            cell["effort"] += task.estimated_hours
+                        else:
+                            cell["flags"].add("unknown_effort")
                     if task.start_date is None:
                         cell["flags"].add("deadline_coincidence")
                 day += timedelta(days=1)
@@ -247,15 +252,17 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
         # period totals use distinct IDs across whole range (not sum of daily)
         all_projects = set()
         all_tasks = set()
-        effort = Decimal("0")
+        hours_by_task = {task.id: task.estimated_hours for task in person_tasks.get(uid, []) if task.status in ACTIVE_TASK}
         for col in columns:
             cell = matrix[uid][col]
             all_projects |= cell["project_ids"]
             all_tasks |= cell["task_ids"]
-            effort += cell["effort"]
             capacity = profile.weekly_hours or None
+            missing = capacity is None or "unknown_effort" in cell["flags"]
             # scale capacity roughly by granularity slice
-            if capacity is None:
+            if not cell["task_ids"]:
+                percent = None if capacity is None else 0
+            elif missing:
                 percent = None
             elif granularity == "day":
                 day_cap = Decimal(capacity) / Decimal("5")
@@ -290,17 +297,22 @@ def build_workload(membership, *, granularity="month", anchor: date | None = Non
             conflict_people += 1
         if person_overload:
             overload_people += 1
-        # summary percent for period
+        effort = sum((hours_by_task.get(task_id) or Decimal("0") for task_id in all_tasks), Decimal("0"))
+        missing_effort = any((hours_by_task.get(task_id) or Decimal("0")) <= 0 for task_id in all_tasks)
+        # summary percent for period — distinct task hours, not a sum of every day
         capacity = profile.weekly_hours or None
-        if capacity is None:
+        if capacity is None or missing_effort:
             summary_percent = None
+        elif not all_tasks:
+            summary_percent = 0
         elif granularity == "month":
             summary_percent = round(float(effort * 100 / (Decimal(capacity) * Decimal("4")))) if capacity else None
         elif granularity == "week":
             # 8 weeks shown — use average open effort vs weekly capacity on current week only
             current_week = today - timedelta(days=today.weekday())
             week_cell = matrix[uid][current_week] if current_week in set(columns) else None
-            summary_percent = None if not week_cell or not capacity else round(float(week_cell["effort"] * 100 / capacity))
+            week_unknown = week_cell is not None and "unknown_effort" in week_cell["flags"]
+            summary_percent = None if not week_cell or not capacity or week_unknown else round(float(week_cell["effort"] * 100 / capacity))
         else:
             summary_percent = None if not capacity else round(float(effort * 100 / (Decimal(capacity) * (Decimal("52") if granularity == "year" else Decimal("1")))))
         rows.append(

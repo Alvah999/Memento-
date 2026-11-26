@@ -8,6 +8,7 @@ import {
   type ProjectListRow,
   type TaskListRow,
 } from "../lib/data";
+import { mn, monthYearLabel, weekdaysShort } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
 import { Field, Modal } from "../ui";
@@ -84,7 +85,7 @@ export function CalendarPage() {
         endsAt: `${form.get("day")}T${form.get("end")}:00`,
       });
       setOpen(false);
-      toast("Уулзалт нэмэгдлээ.");
+      toast(mn.toast.saved);
       const data = await getCalendarFeed();
       setItems(data.items);
     } catch (error) { catchError(error, toast); }
@@ -94,30 +95,25 @@ export function CalendarPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <p className="lede">{view === "workload" ? "Calendar / People workload" : "Projects / Tasks / Events"}</p>
-          <h1>{view === "workload" ? "Who is working on how many projects?" : "Calendar"}</h1>
-          {view === "workload" ? (
-            <p className="muted">Illustrative workload counts · unique active projects per person</p>
-          ) : (
-            <p className="muted" style={{ marginTop: 6, fontWeight: 700, color: "var(--ink)", fontSize: 14 }}>
-              {cursor.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-            </p>
+          <h1>{view === "workload" ? mn.nav.workload : mn.nav.calendar}</h1>
+          {view === "calendar" && (
+            <p className="muted">{monthYearLabel(cursor)}</p>
           )}
         </div>
         <div className="toolbar">
           <div className="segmented">
-            <button className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>Month</button>
-            <button className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>Workload</button>
+            <button className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>{mn.nav.calendar}</button>
+            <button className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>{mn.nav.workload}</button>
           </div>
           {view === "calendar" && (
             <>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>←</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date())}>Today</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>→</button>
+              <button className="btn ghost" aria-label="Өмнөх" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>←</button>
+              <button className="btn ghost" onClick={() => setCursor(new Date())}>Өнөөдөр</button>
+              <button className="btn ghost" aria-label="Дараах" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>→</button>
               <button className="btn" onClick={() => {
                 setPickerProjects(projects.filter((row) => matches(row.brand.name)));
                 setOpen(true);
-              }}>+ New event</button>
+              }}>+ Үйл явдал</button>
             </>
           )}
         </div>
@@ -125,13 +121,11 @@ export function CalendarPage() {
       {view === "workload" ? (
         <section className="panel-surface">
           <WorkloadMatrix />
-          <p className="muted" style={{ marginTop: 12 }}>Daily count = distinct active projects assigned to the employee on that date</p>
-          <p className="muted">Month / Year tabs aggregate distinct projects per employee in selected period, not summed daily counts.</p>
         </section>
       ) : (
       <>
       <div className="cal">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <strong key={day} className="muted">{day}</strong>)}
+        {weekdaysShort.map((day) => <strong key={day} className="muted">{day}</strong>)}
         {cells.map((cell) => (
           <div key={cell.key} className="day" style={{ opacity: cell.inMonth ? 1 : 0.45 }}>
             <b>{cell.date.getDate()}</b>
@@ -140,23 +134,28 @@ export function CalendarPage() {
           </div>
         ))}
       </div>
-      <div className="cal-legend" aria-label="Legend">
-        <span><i style={{ background: "var(--chip-project)" }} /> Project</span>
-        <span><i style={{ background: "var(--chip-task)" }} /> Task</span>
-        <span><i style={{ background: "var(--chip-meeting)" }} /> Meeting</span>
-        <span><i style={{ background: "var(--chip-approval)" }} /> Approval</span>
+      <div className="cal-legend" aria-label="Тайлбар">
+        <span><i style={{ background: "var(--chip-project)" }} /> {mn.nav.projects}</span>
+        <span><i style={{ background: "var(--chip-task)" }} /> {mn.nav.tasks}</span>
+        <span><i style={{ background: "var(--chip-meeting)" }} /> Үйл явдал</span>
+        <span><i style={{ background: "var(--chip-approval)" }} /> {mn.nav.approvals}</span>
       </div>
       </>
       )}
       {open && (
-        <Modal title="Уулзалт" onClose={() => setOpen(false)}>
+        <Modal title="+ Үйл явдал" onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
-            <Field label="Нэр"><input name="title" required /></Field>
-            <Field label="Төсөл"><select name="project_id"><option value="">Байхгүй</option>{pickerProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
-            <Field label="Өдөр"><input name="day" type="date" required /></Field>
-            <Field label="Эхлэх"><input name="start" type="time" required defaultValue="10:00" /></Field>
-            <Field label="Дуусах"><input name="end" type="time" required defaultValue="11:00" /></Field>
-            <button className="btn" type="submit">Хадгалах</button>
+            <Field label={mn.field.title}><input name="title" required /></Field>
+            <Field label={mn.field.project}>
+              <select name="project_id">
+                <option value="">—</option>
+                {pickerProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+            </Field>
+            <Field label={mn.field.date}><input name="day" type="date" required /></Field>
+            <Field label={mn.field.start}><input name="start" type="time" required defaultValue="10:00" /></Field>
+            <Field label={mn.field.due}><input name="end" type="time" required defaultValue="11:00" /></Field>
+            <button className="btn" type="submit">{mn.action.save}</button>
           </form>
         </Modal>
       )}

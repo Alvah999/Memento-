@@ -7,17 +7,22 @@ import {
   MessageSquare,
   Users,
   Contact,
-  Wallet,
   FileBarChart2,
   Settings,
   Globe2,
   ChevronDown,
   Bell,
   ClipboardCheck,
+  CalendarDays,
+  ListTodo,
+  Tags,
+  Gauge,
   type LucideIcon,
 } from "lucide-react";
-import { ApiError, Me, api, roleLabel } from "./api";
+import { ApiError, Me } from "./api";
 import { fetchMe, prepareAuthTransport, signOut, subscribeAuth } from "./lib/auth";
+import { globalSearch } from "./lib/data";
+import { mn, roleLabel } from "./lib/mn";
 import { BrandProvider, BrandSwitcher } from "./brand";
 import { LoginPage, RegisterPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
@@ -38,19 +43,22 @@ import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean; show?: (me: Me) => boolean };
 
-/** Mandatory WORKSPACE sidebar — Tasks/Calendar/People/etc. stay as deep links only. */
+/** Primary sidebar. Finance stays reachable at /finance but is not listed. */
 const PRIMARY_NAV: NavItem[] = [
-  { path: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { path: "/projects", label: "Projects", icon: FolderKanban },
-  { path: "/files", label: "Materials", icon: Files },
-  { path: "/chats", label: "Chats", icon: MessageSquare },
+  { path: "/", label: mn.nav.dashboard, icon: LayoutDashboard, end: true },
+  { path: "/brands", label: mn.nav.brand, icon: Tags },
+  { path: "/projects", label: mn.nav.projects, icon: FolderKanban },
+  { path: "/tasks", label: mn.nav.tasks, icon: ListTodo },
+  { path: "/files", label: mn.nav.materials, icon: Files },
+  { path: "/chats", label: mn.nav.chat, icon: MessageSquare },
+  { path: "/calendar", label: mn.nav.calendar, icon: CalendarDays },
 ];
 
 const MANAGEMENT_NAV: NavItem[] = [
-  { path: "/crm", label: "CRM", icon: Contact, show: (me) => me.permissions.manage },
-  { path: "/finance", label: "Finance", icon: Wallet, show: (me) => me.permissions.finance },
-  { path: "/reports", label: "Reports", icon: FileBarChart2, show: (me) => me.permissions.finance },
-  { path: "/settings", label: "Settings", icon: Settings },
+  { path: "/crm", label: mn.nav.crm, show: (me) => me.permissions.manage, icon: Contact },
+  { path: "/people", label: mn.nav.workload, icon: Gauge },
+  { path: "/reports", label: mn.nav.reports, icon: FileBarChart2 },
+  { path: "/settings", label: mn.nav.settings, icon: Settings },
 ];
 
 const MANAGEMENT_PATHS = MANAGEMENT_NAV.map((item) => item.path);
@@ -95,7 +103,7 @@ export function App() {
   };
 
   const value = useMemo(() => ({ me, refresh, toast }), [me]);
-  if (!ready) return <div className="page">Ачаалж байна…</div>;
+  if (!ready) return <div className="page" role="status">{mn.toast.loading}</div>;
 
   return (
     <Ctx.Provider value={value}>
@@ -106,7 +114,7 @@ export function App() {
           <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
           <Route path="/*" element={<Guard><Shell /></Guard>} />
         </Routes>
-        {note && <div className={`toast ${note.bad ? "bad" : ""}`}>{note.text}</div>}
+        {note && <div className={`toast ${note.bad ? "bad" : ""}`} role="status">{note.text}</div>}
       </BrandProvider>
     </Ctx.Provider>
   );
@@ -115,9 +123,7 @@ export function App() {
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
   const { me } = useApp();
   if (!me) return <Navigate to="/login" replace />;
-  // Client accounts stay in the Client Portal shell only.
   if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
-  // Portal route stays a separate interface; internal users may open it from the sidebar.
   return <>{children}</>;
 }
 
@@ -129,7 +135,6 @@ function Shell() {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
   const managementActive = MANAGEMENT_PATHS.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
-  // Collapsed by default; auto-open only while a Management child route is active.
   const [managementOpen, setManagementOpen] = useState(false);
 
   useEffect(() => {
@@ -147,9 +152,7 @@ function Shell() {
       setHits([]);
       return;
     }
-    const data = await api<{ projects: { id: string; name: string }[]; tasks: { id: string; name: string }[]; brands: { id: string; name: string }[] }>(
-      `/search/?q=${encodeURIComponent(value)}`,
-    );
+    const data = await globalSearch(value);
     setHits([
       ...data.brands.map((row) => ({ ...row, kind: "brand" })),
       ...data.projects.map((row) => ({ ...row, kind: "project" })),
@@ -177,15 +180,15 @@ function Shell() {
 
   return (
     <div className="shell">
-      <aside className={`side ${open ? "open" : ""}`}>
+      <aside className={`side ${open ? "open" : ""}`} aria-label="Цэс">
         <div className="side-brand">
           <div className="mark">
-            <i>M</i> MEMENTO OS
+            <i>M</i> MEMENTO
           </div>
           <BrandSwitcher />
         </div>
         <nav>
-          <div className="nav-section">WORKSPACE</div>
+          <div className="nav-section">{mn.nav.workspace}</div>
           {primary.map(renderLink)}
           <div className={`nav-group ${managementOpen ? "open" : ""}`}>
             <button
@@ -196,7 +199,7 @@ function Shell() {
             >
               <span className="nav-label">
                 <Users size={16} strokeWidth={1.9} aria-hidden="true" />
-                Management
+                {mn.nav.management}
               </span>
               <ChevronDown className="nav-chevron" size={14} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -211,7 +214,7 @@ function Shell() {
           >
             <span className="nav-label">
               <Globe2 size={16} strokeWidth={1.9} aria-hidden="true" />
-              Client Portal
+              {mn.nav.portal}
             </span>
           </NavLink>
           <div className="nav-divider" aria-hidden="true" />
@@ -224,18 +227,24 @@ function Shell() {
             navigate("/login");
           }}
         >
-          Гарах
+          {mn.nav.logout}
         </button>
       </aside>
       <section className="main">
         <header className="top">
-          <button className="btn ghost menu-btn" onClick={() => setOpen((value) => !value)}>
-            Цэс
+          <button className="btn ghost menu-btn" aria-label={mn.nav.menu} onClick={() => setOpen((value) => !value)}>
+            {mn.nav.menu}
           </button>
           <div style={{ position: "relative", flex: 1 }}>
-            <input className="search" placeholder="Search brands, projects, tasks…" value={q} onChange={(event) => onSearch(event.target.value)} />
+            <input
+              className="search"
+              placeholder={mn.nav.search}
+              aria-label={mn.nav.search}
+              value={q}
+              onChange={(event) => onSearch(event.target.value)}
+            />
             {hits.length > 0 && (
-              <div className="card" style={{ position: "absolute", top: 48, width: "min(420px, 70vw)", zIndex: 6, background: "var(--white)", border: "1px solid var(--line)" }}>
+              <div className="card search-hits" role="listbox">
                 {hits.map((hit) => (
                   <button
                     key={hit.kind + hit.id}
@@ -257,11 +266,11 @@ function Shell() {
           </div>
           <div className="top-actions">
             {me.permissions.approve && (
-              <NavLink to="/approvals" className="top-icon" title="Approvals" aria-label="Approvals">
+              <NavLink to="/approvals" className="top-icon" title={mn.nav.approvals} aria-label={mn.nav.approvals}>
                 <ClipboardCheck size={18} strokeWidth={1.9} />
               </NavLink>
             )}
-            <NavLink to="/notifications" className="top-icon" title="Notifications" aria-label="Notifications">
+            <NavLink to="/notifications" className="top-icon" title={mn.nav.notifications} aria-label={mn.nav.notifications}>
               <Bell size={18} strokeWidth={1.9} />
             </NavLink>
             <div className="who">
@@ -295,5 +304,5 @@ function Shell() {
 }
 
 export function catchError(error: unknown, toast: (text: string, bad?: boolean) => void) {
-  toast(error instanceof ApiError ? error.message : "Алдаа гарлаа.", true);
+  toast(error instanceof ApiError ? error.message : mn.toast.error, true);
 }

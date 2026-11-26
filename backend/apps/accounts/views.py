@@ -13,8 +13,14 @@ from rest_framework.views import APIView
 
 from apps.domain.access import me_payload
 from apps.domain.models import EmployeeProfile, Membership, Organization, RegistrationRequest
+from config.authentication import SpaSessionAuthentication
 
 from .models import LoginAttempt, User
+
+
+def ensure_csrf(request):
+    """Login and register are anonymous, so DRF skips its session CSRF check."""
+    SpaSessionAuthentication().enforce_csrf(request)
 
 
 def error(status, code, message, details=None):
@@ -40,6 +46,7 @@ class RegisterView(APIView):
     authentication_classes = []
 
     def post(self, request):
+        ensure_csrf(request)
         data = request.data
         email = (data.get("email") or "").strip().lower()
         password = data.get("password") or ""
@@ -78,6 +85,7 @@ class LoginView(APIView):
     authentication_classes = []
 
     def post(self, request):
+        ensure_csrf(request)
         email = (request.data.get("email") or "").strip().lower()
         password = request.data.get("password") or ""
         since = timezone.now() - timedelta(minutes=15)

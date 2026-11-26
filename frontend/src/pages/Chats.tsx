@@ -10,6 +10,7 @@ import {
   type ChatMessage,
 } from "../lib/data";
 import { catchError, useApp } from "../App";
+import { dataBackend } from "../lib/supabase/client";
 
 export function ChatsPage() {
   const { toast } = useApp();
@@ -46,23 +47,51 @@ export function ChatsPage() {
       return;
     }
     let stop = false;
+    let markedThrough = "";
     async function pull() {
       const data = await listChatMessages(current!);
       if (stop) return;
       setMessages(data.messages);
       setReadOnly(data.read_only);
+      const newest = data.messages[data.messages.length - 1]?.id ?? "";
+      if (newest === markedThrough) return;
+      markedThrough = newest;
       await markChatRead(current!).catch(() => undefined);
     }
     pull().catch((error) => catchError(error, toast));
     const unsubscribe = subscribeChatMessages(current, () => {
+      if (document.hidden) return;
       pull().catch(() => undefined);
     });
-    const timer = window.setInterval(() => {
+    // Django has no realtime channel, so a visible tab polls slowly.
+    // Supabase realtime is the live path; the timer is only a fallback.
+    // Hidden tabs make no chat requests.
+    const pollMs = dataBackend() === "supabase" ? 60000 : 15000;
+    let timer = 0;
+    function arm() {
+      window.clearInterval(timer);
+      timer = 0;
+      if (document.hidden) return;
+      timer = window.setInterval(() => {
+        if (document.hidden) return;
+        pull().catch(() => undefined);
+      }, pollMs);
+    }
+    function onVisibility() {
+      if (document.hidden) {
+        window.clearInterval(timer);
+        timer = 0;
+        return;
+      }
       pull().catch(() => undefined);
-    }, 4000);
+      arm();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    arm();
     return () => {
       stop = true;
       unsubscribe();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(timer);
     };
   }, [current, toast]);
@@ -84,10 +113,7 @@ export function ChatsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div>
-          <p className="muted">Төсөл бүр нэг чат</p>
-          <h1>Чат</h1>
-        </div>
+        <h1>Чат</h1>
       </div>
       <div className="split">
         <div className="card chat-list">
@@ -98,10 +124,10 @@ export function ChatsPage() {
               onClick={() => setCurrent(chat.id)}
             >
               {chat.project.name}
-              <small style={{ display: "block" }}>{chat.unread ? `${chat.unread} шинэ` : chat.last_message}</small>
+              <small style={{ display: "block" }}>{chat.unread ? `${chat.unread}` : chat.last_message}</small>
             </button>
           ))}
-          {visible.length === 0 && <p className="empty">Энэ брэндийн чат алга.</p>}
+          {visible.length === 0 && <p className="empty">Чат алга</p>}
         </div>
         <div className="card">
           <div className="thread">
@@ -118,6 +144,7 @@ export function ChatsPage() {
               onChange={(event) => setBody(event.target.value)}
               disabled={readOnly}
               placeholder={readOnly ? "Зөвхөн унших" : "Мессеж"}
+              aria-label="Мессеж"
             />
             <button className="btn" disabled={readOnly}>
               Илгээх

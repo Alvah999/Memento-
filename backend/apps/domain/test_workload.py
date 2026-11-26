@@ -116,3 +116,18 @@ class WorkloadAggregationTests(TestCase):
         detail = build_workload_detail(membership, person_id=str(self.worker.id), day=month_key, granularity="month")
         self.assertEqual(detail["range_start"], month_key.isoformat())
         self.assertGreaterEqual(len(detail["items"]), 10)
+
+    def test_month_effort_is_counted_once_and_missing_capacity_is_unknown(self):
+        from apps.domain.access import membership_for
+
+        today = timezone.localdate()
+        membership = membership_for(self.admin)
+        payload = build_workload(membership, granularity="month", anchor=today)
+        row = next(item for item in payload["rows"] if item["person"]["id"] == str(self.worker.id))
+        self.assertEqual(Decimal(row["totals"]["effort_hours"]), Decimal("20"))
+        self.assertIsNotNone(row["totals"]["workload_percent"])
+        EmployeeProfile.objects.filter(user=self.worker).update(weekly_hours=0)
+        unknown = build_workload(membership_for(self.admin), granularity="day", anchor=today)
+        person = next(item for item in unknown["rows"] if item["person"]["id"] == str(self.worker.id))
+        self.assertIsNone(person["totals"]["workload_percent"])
+        self.assertTrue(all(cell["workload_percent"] is None for cell in person["cells"] if cell["tasks"]))

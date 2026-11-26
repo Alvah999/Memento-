@@ -4,7 +4,7 @@ import { dataBackend, supabaseListBrands } from "./lib/supabase";
 
 export type BrandChoice = { id: string; name: string };
 
-const ALL: BrandChoice = { id: "all", name: "All Brands" };
+const ALL: BrandChoice = { id: "all", name: "Бүгд" };
 const STORAGE_KEY = "memento.selectedBrandId";
 
 type BrandState = {

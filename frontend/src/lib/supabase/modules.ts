@@ -696,10 +696,18 @@ export async function supabaseReportTable(kind: string): Promise<ReportTable> {
       ]),
     };
   }
+  if (kind === "personal") {
+    const me = await supabaseMe();
+    const tasks = await supabaseListTasks({ mine: true, userId: me.id });
+    return {
+      header: ["Даалгавар", "Төсөл", "Төлөв", "Дуусах"],
+      rows: tasks.map((row) => [row.title, row.project.name || "", row.status, row.due_date || ""]),
+    };
+  }
   if (kind === "tasks") {
     const tasks = await supabaseListTasks();
     return {
-      header: ["Ажил", "Төсөл", "Брэнд", "Төлөв", "Хугацаа"],
+      header: ["Даалгавар", "Төсөл", "Брэнд", "Төлөв", "Хугацаа"],
       rows: tasks.map((row) => [
         row.title,
         row.project.name || "",
@@ -799,21 +807,50 @@ export async function supabaseListNotifications(): Promise<{
   unread: number;
   results: NotificationRow[];
 }> {
-  const me = await supabaseMe();
-  const { data, error } = await from("notifications")
-    .select("id, kind, message, url, read_at, created_at")
-    .eq("recipient_id", me.id)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (error) mapSupabaseError(error);
-  const results = ((data || []) as {
-    id: string;
-    kind: string;
-    message: string;
-    url: string;
-    read_at: string | null;
-    created_at: string;
-  }[]).map((row) => ({
+  const { data, error } = await getSupabase().rpc("rpc_notification_summary" as never);
+  if (error) {
+    // Fallback for DBs that have not applied migration 19 yet.
+    const me = await supabaseMe();
+    const { data: rows, error: listError } = await from("notifications")
+      .select("id, kind, message, url, read_at, created_at")
+      .eq("recipient_id", me.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (listError) mapSupabaseError(listError);
+    const { count, error: countError } = await from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", me.id)
+      .is("read_at", null);
+    if (countError) mapSupabaseError(countError);
+    const results = ((rows || []) as {
+      id: string;
+      kind: string;
+      message: string;
+      url: string;
+      read_at: string | null;
+      created_at: string;
+    }[]).map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      message: row.message,
+      url: row.url || "",
+      read: Boolean(row.read_at),
+      created_at: row.created_at,
+    }));
+    return { unread: count ?? results.filter((row) => !row.read).length, results };
+  }
+  const payload = data as {
+    unread?: number;
+    results?: {
+      id: string;
+      kind: string;
+      message: string;
+      url: string;
+      read_at: string | null;
+      created_at: string;
+    }[];
+  };
+  const results = (payload.results || []).map((row) => ({
     id: row.id,
     kind: row.kind,
     message: row.message,
@@ -821,10 +858,7 @@ export async function supabaseListNotifications(): Promise<{
     read: Boolean(row.read_at),
     created_at: row.created_at,
   }));
-  return {
-    unread: results.reduce((count, row) => count + (row.read ? 0 : 1), 0),
-    results,
-  };
+  return { unread: Number(payload.unread || 0), results };
 }
 
 export async function supabaseMarkNotificationsRead(notificationId?: string): Promise<void> {

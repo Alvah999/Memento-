@@ -1,4 +1,6 @@
 import { ApiError, ensureCsrf, getCsrfToken } from "../../api";
+import { dataBackend } from "../../lib/supabase/client";
+import { supabaseUploadAttachment } from "../../lib/supabase/mutations";
 
 export type UploadResult = {
   id: string;
@@ -20,7 +22,7 @@ export function fileKey(file: File) {
   return `${file.name}::${file.size}::${file.lastModified}`;
 }
 
-/** Real Django Materials upload with XHR progress — endpoint from AttachmentUploadView. */
+/** Dual-run Materials upload with progress (Django XHR or Supabase storage). */
 export function uploadAttachmentWithProgress(
   file: File,
   options: {
@@ -29,6 +31,16 @@ export function uploadAttachmentWithProgress(
     onProgress: (percent: number) => void;
   },
 ): Promise<UploadResult> {
+  if (dataBackend() === "supabase") {
+    return supabaseUploadAttachment(file, options).then((row) => ({
+      id: String(row.id),
+      name: String(row.name || options.name),
+      size: row.size,
+      mime: row.mime,
+      kind: row.kind,
+    }));
+  }
+
   return new Promise(async (resolve, reject) => {
     try {
       await ensureCsrf();

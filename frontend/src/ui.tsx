@@ -1,6 +1,14 @@
 import { FormEvent, ReactNode, useEffect } from "react";
 import { taskStatus } from "./api";
 
+/** Format an ISO/date string as Mongolian YYYY.MM.DD without changing the source value. */
+export function formatMnDate(value?: string | null) {
+  if (!value) return "";
+  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return String(value);
+  return `${match[1]}.${match[2]}.${match[3]}`;
+}
+
 export function Status({ value, map }: { value: string; map?: Record<string, string> }) {
   const label = (map || taskStatus)[value] || value;
   return (

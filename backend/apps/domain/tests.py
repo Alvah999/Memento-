@@ -1,13 +1,14 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib.auth.hashers import identify_hasher
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.accounts.models import User
+from apps.accounts.models import LoginAttempt, User
 from apps.domain.models import (
     Approval,
     Attachment,
@@ -17,8 +18,11 @@ from apps.domain.models import (
     ClientBrand,
     Conversation,
     EmployeeProfile,
+    FileBlob,
     LedgerEntry,
     Membership,
+    Message,
+    Notification,
     Organization,
     Project,
     ProjectFinance,
@@ -76,6 +80,12 @@ class RuleTests(TestCase):
     def as_user(self, user):
         client = APIClient()
         client.force_authenticate(user=user)
+        return client
+
+    def anonymous(self):
+        client = APIClient()
+        client.get("/api/v1/auth/csrf/")
+        client.credentials(HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
         return client
 
     def test_finance_formula(self):
@@ -311,3 +321,274 @@ class RuleTests(TestCase):
         self.assertNotIn("Нууц төсөл", projects)
         self.assertNotIn("Нууц", brands)
         self.assertEqual(employee.get("/api/v1/directory/").json()["clients"], [])
+
+    def test_passwords_use_argon2_and_lockout_blocks_the_sixth_try(self):
+        self.assertEqual(identify_hasher(self.admin.password).algorithm, "argon2")
+        client = self.anonymous()
+        for _ in range(5):
+            failed = client.post("/api/v1/auth/login/", {"email": "admin@memento.mn", "password": "wrong-password"}, format="json")
+            self.assertEqual(failed.status_code, 401)
+        locked = client.post("/api/v1/auth/login/", {"email": "admin@memento.mn", "password": "MementoDemo12"}, format="json")
+        self.assertEqual(locked.status_code, 429)
+        self.assertEqual(LoginAttempt.objects.filter(email="admin@memento.mn", success=False).count(), 5)
+
+    def test_csrf_blocks_login_without_a_token(self):
+        client = Client(enforce_csrf_checks=True)
+        blocked = client.post(
+            "/api/v1/auth/login/",
+            data={"email": "admin@memento.mn", "password": "MementoDemo12"},
+            content_type="application/json",
+        )
+        self.assertEqual(blocked.status_code, 403)
+        client.get("/api/v1/auth/csrf/")
+        token = client.cookies["csrftoken"].value
+        allowed = client.post(
+            "/api/v1/auth/login/",
+            data={"email": "admin@memento.mn", "password": "MementoDemo12"},
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.json()["role"], "super_admin")
+
+    def test_registration_approval_assigns_role_and_logout_ends_the_session(self):
+        guest = self.anonymous()
+        created = guest.post(
+            "/api/v1/auth/register/",
+            {
+                "email": "new.hire@memento.mn",
+                "password": "River-Stone-44",
+                "password_confirm": "River-Stone-44",
+                "first_name": "Шинэ",
+                "last_name": "Ажилтан",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        pending = guest.post("/api/v1/auth/login/", {"email": "new.hire@memento.mn", "password": "River-Stone-44"}, format="json")
+        self.assertEqual(pending.status_code, 403)
+        queue = self.as_user(self.admin).get("/api/v1/settings/registration-requests/").json()["results"]
+        request_id = next(row["id"] for row in queue if row["email"] == "new.hire@memento.mn")
+        approved = self.as_user(self.admin).post(
+            f"/api/v1/settings/registration-requests/{request_id}/approve/",
+            {"role": "employee"},
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200)
+        session = self.anonymous()
+        signed = session.post(
+            "/api/v1/auth/login/",
+            {"email": "new.hire@memento.mn", "password": "River-Stone-44"},
+            format="json",
+        )
+        self.assertEqual(signed.status_code, 200)
+        self.assertEqual(signed.json()["role"], "employee")
+        self.assertEqual(session.get("/api/v1/auth/me/").status_code, 200)
+        self.assertEqual(session.post("/api/v1/auth/logout/").status_code, 200)
+        self.assertIn(session.get("/api/v1/auth/me/").status_code, (401, 403))
+        session.post(
+            "/api/v1/auth/login/",
+            {"email": "new.hire@memento.mn", "password": "River-Stone-44"},
+            format="json",
+        )
+        store = session.session
+        store.set_expiry(timezone.now() - timedelta(minutes=1))
+        store.save()
+        self.assertIn(session.get("/api/v1/auth/me/").status_code, (401, 403))
+
+    def test_anonymous_and_client_cannot_open_staff_or_private_files(self):
+        anonymous = APIClient()
+        self.assertIn(anonymous.get("/api/v1/projects/").status_code, (401, 403))
+        self.assertIn(anonymous.get(f"/api/v1/attachments/{self.private.id}/download/").status_code, (401, 403))
+        client = self.as_user(self.client)
+        self.assertEqual(client.get("/api/v1/projects/").status_code, 403)
+        self.assertEqual(client.get("/api/v1/chats/").status_code, 403)
+        self.assertEqual(client.get(f"/api/v1/attachments/{self.private.id}/download/").status_code, 404)
+        self.assertEqual(client.get(f"/api/v1/projects/{self.project.id}/").status_code, 403)
+
+    def test_brand_detail_hides_projects_the_employee_is_not_on(self):
+        today = timezone.localdate()
+        Project.objects.create(
+            organization=self.org, brand=self.brand, name="Нууц дотор", status="planned",
+            start_date=today, due_date=today + timedelta(days=4),
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        detail = self.as_user(self.employee).get(f"/api/v1/brands/{self.brand.id}/")
+        self.assertEqual(detail.status_code, 200)
+        names = [row["name"] for row in detail.json()["projects"]]
+        self.assertEqual(names, ["Хавар"])
+        self.assertEqual(detail.json()["project_count"], 1)
+
+    def test_project_lifecycle_and_archive_rules(self):
+        today = timezone.localdate()
+        created = self.as_user(self.manager).post(
+            "/api/v1/projects/",
+            {
+                "brand_id": str(self.brand.id),
+                "name": "Амьдралын мөчлөг",
+                "primary_manager_id": str(self.manager.id),
+                "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=5)).isoformat(),
+                "member_ids": [str(self.employee.id)],
+                "contract_amount": "1000",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        project_id = created.json()["id"]
+        self.assertEqual(created.json()["status"], "planned")
+        early = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        self.assertEqual(early.status_code, 422)
+        started = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/start/", {}, format="json")
+        self.assertEqual(started.status_code, 200)
+        self.assertEqual(started.json()["status"], "in_progress")
+        task = self.as_user(self.manager).post(
+            "/api/v1/tasks/",
+            {"project_id": project_id, "title": "Нэг ажил", "primary_assignee_id": str(self.employee.id), "due_date": (today + timedelta(days=2)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(task.status_code, 201)
+        blocked = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        self.assertEqual(blocked.status_code, 422)
+        Task.objects.filter(id=task.json()["id"]).update(status="done")
+        Approval.objects.create(task_id=task.json()["id"], requested_by=self.employee, status="pending")
+        pending = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        self.assertEqual(pending.status_code, 422)
+        Approval.objects.filter(task_id=task.json()["id"]).update(status="approved")
+        finished = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        self.assertEqual(finished.status_code, 200)
+        self.assertEqual(finished.json()["status"], "done")
+        manager_archive = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
+        self.assertEqual(manager_archive.status_code, 403)
+        owed = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
+        self.assertEqual(owed.status_code, 422)
+        paid = self.as_user(self.manager).post(
+            f"/api/v1/finance/projects/{project_id}/payments/",
+            {"amount": "1000", "date": today.isoformat()},
+            format="json",
+        )
+        self.assertEqual(paid.status_code, 201)
+        self.assertEqual(paid.json()["receivable"], "0")
+        self.assertEqual(paid.json()["profit"], "1000")
+        archived = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
+        self.assertEqual(archived.status_code, 200)
+        self.assertTrue(archived.json()["archived"])
+
+    def test_employee_cannot_change_status_and_revision_can_be_resubmitted(self):
+        denied = self.as_user(self.employee).patch(f"/api/v1/tasks/{self.task.id}/", {"status": "done", "title": "Өөрчлөв"}, format="json")
+        self.assertEqual(denied.status_code, 403)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "in_progress")
+        self.task.checklist.update(is_done=True)
+        child = Task.objects.create(
+            project=self.project, parent=self.task, title="Дэд", status="todo", due_date=self.task.due_date,
+            primary_assignee=self.employee, created_by=self.manager,
+        )
+        blocked = self.as_user(self.employee).post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        self.assertEqual(blocked.status_code, 422)
+        self.as_user(self.employee).post(f"/api/v1/tasks/{child.id}/start/", {}, format="json")
+        submitted = self.as_user(self.employee).post(f"/api/v1/tasks/{child.id}/submit-review/", {}, format="json")
+        self.assertEqual(submitted.status_code, 200)
+        approval = Approval.objects.get(task=child, status="pending")
+        self.as_user(self.manager).post(f"/api/v1/approvals/{approval.id}/approve/", {}, format="json")
+        parent = self.as_user(self.employee).post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        self.assertEqual(parent.status_code, 200)
+        parent_approval = Approval.objects.get(task=self.task, status="pending")
+        revised = self.as_user(self.manager).post(
+            f"/api/v1/approvals/{parent_approval.id}/request-revision/",
+            {"reason": "Дахиад"},
+            format="json",
+        )
+        self.assertEqual(revised.status_code, 200)
+        self.assertTrue(Notification.objects.filter(recipient=self.employee, kind="approval").exists())
+        again = self.as_user(self.employee).post(f"/api/v1/tasks/{self.task.id}/start/", {}, format="json")
+        self.assertEqual(again.status_code, 200)
+        resubmitted = self.as_user(self.employee).post(f"/api/v1/tasks/{self.task.id}/submit-review/", {}, format="json")
+        self.assertEqual(resubmitted.status_code, 200)
+        self.assertEqual(Approval.objects.filter(task=self.task, status="pending").count(), 1)
+
+    def test_chat_unread_follows_project_membership(self):
+        outsider = self.make_user("outsider@memento.mn", "employee")
+        sent = self.as_user(self.manager).post(f"/api/v1/chats/{self.project.conversation.id}/messages/", {"body": "Сайн уу"}, format="json")
+        self.assertEqual(sent.status_code, 201)
+        inbox = self.as_user(self.employee).get("/api/v1/chats/")
+        row = next(item for item in inbox.json()["results"] if item["id"] == str(self.project.conversation.id))
+        self.assertEqual(row["unread"], 1)
+        self.assertEqual(self.as_user(outsider).get(f"/api/v1/chats/{self.project.conversation.id}/messages/").status_code, 404)
+        self.as_user(self.employee).post(f"/api/v1/chats/{self.project.conversation.id}/read/", {}, format="json")
+        cleared = self.as_user(self.employee).get("/api/v1/chats/")
+        row = next(item for item in cleared.json()["results"] if item["id"] == str(self.project.conversation.id))
+        self.assertEqual(row["unread"], 0)
+        self.assertEqual(Message.objects.filter(conversation=self.project.conversation).count(), 1)
+
+    def test_notification_unread_counts_past_the_page(self):
+        now = timezone.now()
+        old = Notification.objects.create(recipient=self.employee, kind="assignment", message="хуучин", dedup_key="old")
+        Notification.objects.filter(pk=old.pk).update(created_at=now - timedelta(days=2))
+        for index in range(50):
+            Notification.objects.create(recipient=self.employee, kind="chat", message=f"шинэ {index}", read_at=now)
+        payload = self.as_user(self.employee).get("/api/v1/notifications/")
+        self.assertEqual(payload.status_code, 200)
+        self.assertEqual(payload.json()["unread"], 1)
+        self.assertEqual(len(payload.json()["results"]), 50)
+
+    def test_personal_report_is_only_the_callers_work(self):
+        Task.objects.create(
+            project=self.project, title="Менежерийнх", status="todo", due_date=timezone.localdate(),
+            primary_assignee=self.manager, created_by=self.manager,
+        )
+        personal = self.as_user(self.employee).get("/api/v1/reports/personal/")
+        self.assertEqual(personal.status_code, 200)
+        titles = [row[0] for row in personal.json()["rows"]]
+        self.assertIn("Visual", titles)
+        self.assertNotIn("Менежерийнх", titles)
+        self.assertEqual(self.as_user(self.employee).get("/api/v1/reports/finance/").status_code, 403)
+        hidden = Brand.objects.create(
+            organization=self.org, name="Нууц", client_name="Нууц ХХК", contact_email="secret@m.mn",
+            primary_manager=self.admin, created_by=self.admin,
+        )
+        brands = self.as_user(self.manager).get("/api/v1/reports/brands/")
+        names = [row[0] for row in brands.json()["rows"]]
+        self.assertIn("Салхи", names)
+        self.assertNotIn(hidden.name, names)
+
+    @override_settings(MEDIA_ROOT="backend/test-media")
+    def test_identical_bytes_share_storage_without_sharing_access(self):
+        payload = b"same-bytes-memento"
+        first = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": SimpleUploadedFile("a.txt", payload, content_type="text/plain"), "name": "Эх", "project_id": str(self.project.id), "task_id": str(self.task.id)},
+            format="multipart",
+        )
+        self.assertEqual(first.status_code, 201)
+        other = self.make_user("peer@memento.mn", "employee")
+        today = timezone.localdate()
+        other_project = Project.objects.create(
+            organization=self.org, brand=self.brand, name="Өөр төсөл", status="in_progress",
+            start_date=today, due_date=today + timedelta(days=3),
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        ProjectMember.objects.create(project=other_project, user=other)
+        ProjectMember.objects.create(project=other_project, user=self.manager, project_role="manager")
+        second = self.as_user(self.manager).post(
+            "/api/v1/attachments/upload/",
+            {"file": SimpleUploadedFile("b.txt", payload, content_type="text/plain"), "name": "Хуулбар", "project_id": str(other_project.id)},
+            format="multipart",
+        )
+        self.assertEqual(second.status_code, 201)
+        self.assertNotEqual(first.json()["id"], second.json()["id"])
+        self.assertEqual(FileBlob.objects.count(), 1)
+        usage = self.as_user(self.admin).get("/api/v1/settings/organization/").json()["storage"]
+        self.assertEqual(usage["physical_bytes"], len(payload))
+        self.assertEqual(usage["logical_bytes"], len(payload) * 2)
+        self.assertNotIn("storage", self.as_user(self.employee).get("/api/v1/settings/organization/").json())
+        self.assertEqual(self.as_user(other).get(f"/api/v1/attachments/{first.json()['id']}/download/").status_code, 404)
+        kept = self.as_user(self.manager).get(f"/api/v1/attachments/{second.json()['id']}/download/")
+        self.assertEqual(kept.status_code, 200)
+        self.assertIn(payload, b"".join(kept.streaming_content))
+        removed = self.as_user(self.manager).delete(f"/api/v1/attachments/{first.json()['id']}/")
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(FileBlob.objects.count(), 1)
+        self.as_user(self.manager).delete(f"/api/v1/attachments/{second.json()['id']}/")
+        self.assertEqual(FileBlob.objects.count(), 0)
+        self.assertEqual(Attachment.objects.filter(kind="file").count(), 0)

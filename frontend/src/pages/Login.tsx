@@ -1,16 +1,17 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerAccount, signIn } from "../lib/auth";
+import { mn } from "../lib/mn";
 import { useApp } from "../App";
 import { Field } from "../ui";
 
 const demos = [
-  ["admin@memento.mn", "Super Admin"],
-  ["ceo@memento.mn", "CEO"],
+  ["admin@memento.mn", "Супер админ"],
+  ["ceo@memento.mn", "Гүйцэтгэх захирал"],
   ["manager@memento.mn", "Менежер"],
   ["nomin@memento.mn", "Ажилтан"],
   ["client@memento.mn", "Харилцагч"],
-];
+] as const;
 
 export function LoginPage() {
   const { refresh } = useApp();
@@ -18,47 +19,90 @@ export function LoginPage() {
   const [email, setEmail] = useState("manager@memento.mn");
   const [password, setPassword] = useState("MementoDemo12");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [gateOpen, setGateOpen] = useState(false);
+  const [picked, setPicked] = useState("manager@memento.mn");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    setBusy(true);
+    setGateOpen(true);
     try {
       const me = await signIn(email, password);
       await refresh();
       navigate(me.permissions.client ? "/portal" : "/");
     } catch (err) {
+      setGateOpen(false);
       setError(err instanceof Error ? err.message : "Нэвтэрч чадсангүй.");
+    } finally {
+      setBusy(false);
     }
   }
 
+  function pickDemo(mail: string) {
+    setPicked(mail);
+    setEmail(mail);
+    setPassword("MementoDemo12");
+    setError("");
+  }
+
   return (
-    <div className="auth">
-      <section className="auth-hero">
-        <div className="mark"><i>M</i> MEMENTO VIVERE</div>
-        <div className="brand-lockup">
-          <div className="product">MEMENTO<span>OS</span></div>
-          <h1>Ажлаа нэг дор.</h1>
-          <p>Брэнд, төсөл, ажил, материал, хяналт, санхүү — creative agency workspace.</p>
+    <div className={`auth${gateOpen ? " gate-open" : ""}`}>
+      <section className="auth-hero" aria-hidden="true">
+        <div className="mark">
+          <i>M</i> MEMENTO
         </div>
-        <p className="muted">Demo нууц үг: MementoDemo12</p>
+        <div className="brand-lockup">
+          <div className="product">
+            MEMENTO<span>OS</span>
+          </div>
+        </div>
+        <div className="gate-bars" />
       </section>
       <section className="auth-panel">
-        <form className="panel" onSubmit={submit}>
-          <h2>Нэвтрэх</h2>
-          <p className="muted">Имэйл, нууц үгээр нэвтэрнэ. Pending бүртгэл өгөгдөл харахгүй.</p>
-          {error && <div className="error">{error}</div>}
-          <Field label="Имэйл"><input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></Field>
-          <Field label="Нууц үг"><input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required /></Field>
-          <button className="btn copper" type="submit">Нэвтрэх</button>
-          <div className="demo-grid">
+        <form className="panel" onSubmit={submit} aria-label={mn.action.login} aria-busy={busy}>
+          <h2>{mn.action.login}</h2>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+          <Field label={mn.field.email}>
+            <input
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              type="email"
+              required
+              autoComplete="username"
+            />
+          </Field>
+          <Field label={mn.field.password}>
+            <input
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              type="password"
+              required
+              autoComplete="current-password"
+            />
+          </Field>
+          <button className="btn copper" type="submit" disabled={busy}>
+            {busy ? mn.toast.loading : mn.action.login}
+          </button>
+          <div className="demo-grid" role="group" aria-label="Эрх">
             {demos.map(([mail, label]) => (
-              <button key={mail} type="button" onClick={() => { setEmail(mail); setPassword("MementoDemo12"); }}>
+              <button
+                key={mail}
+                type="button"
+                className={picked === mail ? "is-picked" : undefined}
+                aria-pressed={picked === mail}
+                onClick={() => pickDemo(mail)}
+              >
                 {label}
-                <small>{mail}</small>
               </button>
             ))}
           </div>
-          <Link to="/register">Бүртгүүлэх</Link>
+          <Link to="/register">{mn.action.register}</Link>
         </form>
       </section>
     </div>
@@ -68,11 +112,13 @@ export function LoginPage() {
 export function RegisterPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setError("");
+    setBusy(true);
     try {
       const result = await registerAccount({
         first_name: String(form.get("first_name") || ""),
@@ -85,29 +131,59 @@ export function RegisterPage() {
       setMessage(result.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Бүртгэж чадсангүй.");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
     <div className="auth">
-      <section className="auth-hero">
-        <div className="mark"><i>M</i> MEMENTO OS</div>
-        <h1>Хүсэлт илгээнэ.</h1>
-        <p>Super Admin байгууллага, эрхийг оноосны дараа нэвтэрнэ.</p>
+      <section className="auth-hero" aria-hidden="true">
+        <div className="mark">
+          <i>M</i> MEMENTO
+        </div>
+        <div className="brand-lockup">
+          <div className="product">
+            MEMENTO<span>OS</span>
+          </div>
+        </div>
+        <div className="gate-bars" />
       </section>
       <section className="auth-panel">
-        <form className="panel" onSubmit={submit}>
-          <h2>Бүртгүүлэх</h2>
-          {error && <div className="error">{error}</div>}
-          {message && <div className="card">{message}</div>}
-          <Field label="Нэр"><input name="first_name" required /></Field>
-          <Field label="Овог"><input name="last_name" required /></Field>
-          <Field label="Имэйл"><input name="email" type="email" required /></Field>
-          <Field label="Утас"><input name="phone" /></Field>
-          <Field label="Нууц үг"><input name="password" type="password" minLength={12} required /></Field>
-          <Field label="Давтах"><input name="password_confirm" type="password" minLength={12} required /></Field>
-          <button className="btn" type="submit">Илгээх</button>
-          <Link to="/login">Буцах</Link>
+        <form className="panel" onSubmit={submit} aria-label={mn.action.register} aria-busy={busy}>
+          <h2>{mn.action.register}</h2>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+          {message && (
+            <div className="card" role="status">
+              {message}
+            </div>
+          )}
+          <Field label={mn.field.firstName}>
+            <input name="first_name" required autoComplete="given-name" />
+          </Field>
+          <Field label={mn.field.lastName}>
+            <input name="last_name" required autoComplete="family-name" />
+          </Field>
+          <Field label={mn.field.email}>
+            <input name="email" type="email" required autoComplete="email" />
+          </Field>
+          <Field label={mn.field.phone}>
+            <input name="phone" autoComplete="tel" />
+          </Field>
+          <Field label={mn.field.password}>
+            <input name="password" type="password" minLength={12} required autoComplete="new-password" />
+          </Field>
+          <Field label={mn.field.passwordAgain}>
+            <input name="password_confirm" type="password" minLength={12} required autoComplete="new-password" />
+          </Field>
+          <button className="btn" type="submit" disabled={busy}>
+            {busy ? mn.toast.loading : mn.action.send}
+          </button>
+          <Link to="/login">{mn.action.back}</Link>
         </form>
       </section>
     </div>

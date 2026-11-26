@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, brandStatus, mnt } from "../api";
+import { api, mnt } from "../api";
 import { useBrand } from "../brand";
+import { createBrand, listBrands } from "../lib/data";
+import { brandStatus, mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { Field, Modal, Status } from "../ui";
 
@@ -27,22 +29,35 @@ export function BrandsPage() {
   const [open, setOpen] = useState(false);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   async function load() {
-    const data = await api<{ results: Brand[] }>("/brands/");
-    setRows(data.results);
+    const listed = await listBrands();
+    setRows(
+      listed.map((row) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status || "active",
+        color: row.color || "#7148D8",
+        manager: { name: "—", id: "" },
+        project_count: 0,
+      })),
+    );
   }
   useEffect(() => { load(); }, []);
   const visible = useMemo(() => rows.filter((row) => matches(row.name)), [rows, matches]);
   useEffect(() => {
-    if (open) api<{ people: { id: string; name: string }[] }>("/directory/").then((data) => setPeople(data.people));
+    if (open) api<{ people: { id: string; name: string }[] }>("/directory/").then((data) => setPeople(data.people)).catch(() => undefined);
   }, [open]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
-      await api("/brands/", { method: "POST", body: Object.fromEntries(form.entries()) });
+      await createBrand({
+        name: String(form.get("name") || ""),
+        description: String(form.get("description") || ""),
+        color: String(form.get("color") || "#7148D8"),
+      });
       setOpen(false);
-      toast("Брэнд үүслээ.");
+      toast(mn.toast.saved);
       load();
     } catch (error) { catchError(error, toast); }
   }
@@ -50,8 +65,8 @@ export function BrandsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><p className="muted">Байгууллага → брэнд</p><h1>Брэнд</h1></div>
-        {me?.role === "super_admin" || me?.role === "ceo" ? <button className="btn copper" onClick={() => setOpen(true)}>Брэнд үүсгэх</button> : null}
+        <h1>{mn.nav.brand}</h1>
+        {me?.role === "super_admin" || me?.role === "ceo" ? <button className="btn copper" onClick={() => setOpen(true)}>{mn.action.addBrand}</button> : null}
       </div>
       <div className="cards">
         {visible.map((row) => (
@@ -62,24 +77,24 @@ export function BrandsPage() {
             </div>
             <div>
               <h2>{row.name}</h2>
-              <p className="muted">{row.manager.name} · {row.project_count} төсөл</p>
+              <p className="muted">{row.manager.name} · {row.project_count}</p>
             </div>
           </Link>
         ))}
-        {visible.length === 0 && <div className="card empty">Энэ брэндийн жагсаалт хоосон.</div>}
+        {visible.length === 0 && <div className="card empty">{mn.empty.projects}</div>}
       </div>
       {open && (
-        <Modal title="Шинэ брэнд" onClose={() => setOpen(false)}>
+        <Modal title={mn.action.addBrand} onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
-            <Field label="Нэр"><input name="name" required /></Field>
+            <Field label={mn.field.name}><input name="name" required /></Field>
             <Field label="Харилцагч"><input name="client_name" required /></Field>
-            <Field label="Имэйл"><input name="email" type="email" /></Field>
-            <Field label="Утас"><input name="phone" /></Field>
-            <Field label="Менежер">
+            <Field label={mn.field.email}><input name="email" type="email" /></Field>
+            <Field label={mn.field.phone}><input name="phone" /></Field>
+            <Field label={mn.field.manager}>
               <select name="primary_manager_id" required>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select>
             </Field>
-            <Field label="Тайлбар"><textarea name="description" /></Field>
-            <button className="btn" type="submit">Хадгалах</button>
+            <Field label={mn.field.description}><textarea name="description" /></Field>
+            <button className="btn" type="submit">{mn.action.save}</button>
           </form>
         </Modal>
       )}
@@ -91,28 +106,29 @@ export function BrandDetailPage() {
   const { id } = useParams();
   const [brand, setBrand] = useState<Brand | null>(null);
   useEffect(() => { api<Brand>(`/brands/${id}/`).then(setBrand); }, [id]);
-  if (!brand) return <div className="page">Ачаалж байна…</div>;
+  if (!brand) return <div className="page" role="status">{mn.toast.loading}</div>;
   return (
     <div className="page">
       <div className="page-head">
-        <div>
-          <p className="muted">Брэнд</p>
-          <h1>{brand.name}</h1>
-        </div>
+        <h1>{brand.name}</h1>
         <Status value={brand.status} map={brandStatus} />
       </div>
       <section className="grid-2">
         <article className="card">
-          <p>{brand.description}</p>
-          <p className="muted">Менежер: {brand.manager.name}</p>
-          {brand.contacts_hidden ? <p className="muted">Харилцагчийн холбоо барих мэдээлэл энэ эрхэд харагдахгүй.</p> : (
-            <p>Харилцагч: {brand.client_name} · {brand.contact_email} · {brand.contact_phone}</p>
+          {brand.description ? <p>{brand.description}</p> : null}
+          <p>{brand.manager.name}</p>
+          {brand.contacts_hidden ? null : (
+            <p>{brand.client_name} · {brand.contact_email} · {brand.contact_phone}</p>
           )}
         </article>
         <article className="card">
-          <h2>Төслүүд</h2>
+          <h2>{mn.nav.projects}</h2>
           {(brand.projects || []).map((project) => (
-            <p key={project.id}><Link to={`/projects/${project.id}`}>{project.name}</Link> · {project.progress}% {project.finance ? `· авлага ${mnt(project.finance.receivable)}` : ""}</p>
+            <p key={project.id}>
+              <Link to={`/projects/${project.id}`}>{project.name}</Link>
+              · {project.progress}%
+              {project.finance ? ` · ${mnt(project.finance.receivable)}` : ""}
+            </p>
           ))}
         </article>
       </section>

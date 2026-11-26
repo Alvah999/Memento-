@@ -31,9 +31,24 @@ import {
   type PortalSummary,
 } from "./supabase/modules";
 import {
+  supabaseCreateAttachmentMeta,
+  supabaseCreateBrand,
+  supabaseCreateExternalLink,
+  supabaseCreateTask,
+  supabaseProjectAction,
+  supabaseRegistrationDecide,
+  supabaseSearch,
+  supabaseShareAttachment,
+  supabaseTaskStart,
+  supabaseTaskSubmitReview,
+  supabaseUploadAttachment,
+  supabaseWorkload,
+} from "./supabase/mutations";
+import {
   supabaseDashboardSummary,
   supabaseListApprovals,
   supabaseListAttachments,
+  supabaseListBrands,
   supabaseListProjects,
   supabaseListTasks,
   type ApprovalListRow,
@@ -295,3 +310,146 @@ export async function downloadAttachment(attachmentId: string, filename: string)
   }
   await download(`/attachments/${attachmentId}/download/`, filename);
 }
+
+export async function listBrands(): Promise<{ id: string; name: string; color?: string; status?: string }[]> {
+  if (dataBackend() === "supabase") return supabaseListBrands();
+  const data = await api<{ results: { id: string; name: string; color?: string; status?: string }[] }>("/brands/");
+  return data.results;
+}
+
+export async function createBrand(input: {
+  name: string;
+  description?: string;
+  color?: string;
+}): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseCreateBrand(input);
+    return;
+  }
+  await api("/brands/", { method: "POST", body: input });
+}
+
+export async function createTask(input: Record<string, FormDataEntryValue | null>): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseCreateTask({
+      projectId: String(input.project_id || ""),
+      title: String(input.title || ""),
+      dueDate: String(input.due_date || ""),
+      assigneeId: String(input.primary_assignee_id || ""),
+      description: String(input.description || ""),
+      priority: String(input.priority || "medium"),
+      startDate: input.start_date ? String(input.start_date) : null,
+      estimatedHours: String(input.estimated_hours || "0"),
+    });
+    return;
+  }
+  await api("/tasks/", { method: "POST", body: input });
+}
+
+export async function startTask(taskId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseTaskStart(taskId);
+    return;
+  }
+  await api(`/tasks/${taskId}/start/`, { method: "POST", body: {} });
+}
+
+export async function submitTaskReview(taskId: string, comment = ""): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseTaskSubmitReview(taskId, comment);
+    return;
+  }
+  await api(`/tasks/${taskId}/submit-review/`, { method: "POST", body: { comment } });
+}
+
+export async function runProjectAction(
+  projectId: string,
+  action: "start" | "complete" | "archive",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseProjectAction(projectId, action);
+    return;
+  }
+  await api(`/projects/${projectId}/${action}/`, { method: "POST", body: {} });
+}
+
+export async function createExternalLink(input: {
+  name: string;
+  url: string;
+  projectId?: string | null;
+  brandId?: string | null;
+  description?: string;
+}): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseCreateExternalLink(input);
+    return;
+  }
+  await api("/attachments/external-link/", {
+    method: "POST",
+    body: {
+      name: input.name,
+      url: input.url,
+      project_id: input.projectId || null,
+      brand_id: input.brandId || null,
+      description: input.description || "",
+    },
+  });
+}
+
+export async function shareAttachment(attachmentId: string, userId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseShareAttachment(attachmentId, userId);
+    return;
+  }
+  await api(`/attachments/${attachmentId}/share/`, { method: "POST", body: { user_id: userId } });
+}
+
+export async function decideRegistration(
+  requestId: string,
+  action: "approve" | "reject",
+  opts?: { role?: string; reason?: string },
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseRegistrationDecide(requestId, action, opts);
+    return;
+  }
+  if (action === "approve") {
+    await api(`/settings/registration-requests/${requestId}/approve/`, {
+      method: "POST",
+      body: { role: opts?.role || "employee" },
+    });
+    return;
+  }
+  await api(`/settings/registration-requests/${requestId}/reject/`, {
+    method: "POST",
+    body: { reason: opts?.reason || "" },
+  });
+}
+
+export async function globalSearch(q: string): Promise<{
+  brands: { id: string; name: string }[];
+  projects: { id: string; name: string }[];
+  tasks: { id: string; name: string }[];
+}> {
+  if (dataBackend() === "supabase") return supabaseSearch(q);
+  return api(`/search/?q=${encodeURIComponent(q)}`);
+}
+
+export async function getWorkload(opts: {
+  granularity: string;
+  anchor: string;
+  brand?: string | null;
+}): Promise<Record<string, unknown>> {
+  if (dataBackend() === "supabase") {
+    return supabaseWorkload({
+      granularity: opts.granularity,
+      anchor: opts.anchor,
+      brand: opts.brand,
+    });
+  }
+  const query = new URLSearchParams({ granularity: opts.granularity, anchor: opts.anchor });
+  if (opts.brand) query.set("brand", opts.brand);
+  return api(`/workload/?${query}`);
+}
+
+export { supabaseUploadAttachment, supabaseCreateAttachmentMeta };

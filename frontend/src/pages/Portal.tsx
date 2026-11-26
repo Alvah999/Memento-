@@ -8,6 +8,7 @@ import {
   sendPortalFeedback,
   type PortalSummary,
 } from "../lib/data";
+import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
 
 export function PortalPage() {
@@ -18,25 +19,16 @@ export function PortalPage() {
     if (!me?.permissions.client) return;
     getPortalSummary().then(setData).catch((error) => catchError(error, toast));
   }, [me, toast]);
-  if (!me) return <div className="page">Ачаалж байна…</div>;
+  if (!me) return <div className="page" role="status">{mn.toast.loading}</div>;
   if (!me.permissions.client) {
     return (
       <div className="page" style={{ maxWidth: 640, margin: "0 auto" }}>
         <div className="page-head">
-          <div>
-            <div className="mark">
-              <i>M</i> CLIENT
-            </div>
-            <h1>Client Portal</h1>
-            <p className="muted">This portal is a separate workspace for client accounts. Internal modules stay in MEMENTO OS.</p>
-          </div>
+          <h1>{mn.nav.portal}</h1>
         </div>
         <div className="card" style={{ display: "grid", gap: 12 }}>
-          <p className="muted">Sign in as a client to view shared materials and send feedback. Workspace tools are not available here.</p>
           <div className="toolbar">
-            <button className="btn" type="button" onClick={() => navigate("/")}>
-              Back to workspace
-            </button>
+            <button className="btn" type="button" onClick={() => navigate("/")}>{mn.action.back}</button>
             <button
               className="btn ghost"
               type="button"
@@ -46,23 +38,20 @@ export function PortalPage() {
                 navigate("/login");
               }}
             >
-              Client login
+              {mn.action.login}
             </button>
           </div>
         </div>
       </div>
     );
   }
-  if (!data) return <div className="page">Ачаалж байна…</div>;
+  if (!data) return <div className="page" role="status">{mn.toast.loading}</div>;
   return (
     <div className="page" style={{ maxWidth: 980, margin: "0 auto" }}>
       <div className="page-head">
         <div>
-          <div className="mark">
-            <i>M</i> CLIENT
-          </div>
-          <h1>Сайн байна уу, {me.first_name}</h1>
-          <p className="muted">Зөвхөн тантай хуваалцсан материал. Дотоод ажил, санхүү, чат харагдахгүй.</p>
+          <div className="mark"><i>M</i> MEMENTO</div>
+          <h1>{me.first_name}</h1>
         </div>
         <button
           className="btn ghost"
@@ -72,7 +61,7 @@ export function PortalPage() {
             navigate("/login");
           }}
         >
-          Гарах
+          {mn.nav.logout}
         </button>
       </div>
       <PortalHome data={data} onSent={() => getPortalSummary().then(setData)} />
@@ -94,7 +83,7 @@ function PortalHome({ data, onSent }: { data: PortalSummary; onSent: () => void 
     try {
       await sendPortalFeedback(id, String(form.get("body") || ""), String(form.get("type") || "feedback"));
       formElement.reset();
-      toast("Санал илгээгдлээ. Ажлын төлөв өөрчлөгдөхгүй.");
+      toast(mn.toast.sent);
       onSent();
     } catch (error) {
       catchError(error, toast);
@@ -111,46 +100,37 @@ function PortalHome({ data, onSent }: { data: PortalSummary; onSent: () => void 
           </article>
         ))}
       </div>
-      <h2>Хуваалцсан материал · {data.materials.length}</h2>
+      <h2>{mn.nav.materials}</h2>
+      {data.materials.length === 0 && <div className="empty">{mn.empty.materials}</div>}
       {data.materials.map((material) => (
         <article key={material.id} className="card" style={{ display: "grid", gap: 8 }}>
-          <strong>
-            {material.name} · v{material.version}
-          </strong>
-          <p className="muted">
-            {material.brand} · {material.project}
-          </p>
-          <p>{material.description}</p>
+          <strong>{material.name} · v{material.version}</strong>
+          <p className="muted">{material.brand} · {material.project}</p>
+          {material.description ? <p>{material.description}</p> : null}
           {material.kind === "link" && material.url ? (
-            <a href={material.url} target="_blank" rel="noreferrer">
-              Нээх
-            </a>
+            <a href={material.url} target="_blank" rel="noreferrer">Нээх</a>
           ) : material.kind === "file" ? (
             <button
               type="button"
               className="btn"
-              onClick={() =>
-                downloadAttachment(material.id, material.name).catch((error) => catchError(error, toast))
-              }
+              onClick={() => downloadAttachment(material.id, material.name).catch((error) => catchError(error, toast))}
             >
-              Татах
+              {mn.action.download}
             </button>
           ) : null}
           <form onSubmit={(event) => send(event, material.id)} className="composer">
-            <select name="type">
+            <select name="type" aria-label="Төрөл">
               <option value="feedback">Санал</option>
-              <option value="revision">Засварын хүсэлт</option>
+              <option value="revision">Засвар</option>
             </select>
-            <input name="body" placeholder="Саналаа бичнэ үү" required />
-            <button className="btn copper" type="submit">
-              Илгээх
-            </button>
+            <input name="body" placeholder="Санал" required aria-label="Санал" />
+            <button className="btn copper" type="submit">{mn.action.send}</button>
           </form>
         </article>
       ))}
-      <h2>Миний түүх</h2>
+      <h2>Түүх</h2>
       <div className="card">
-        {history.length === 0 && <p className="muted">Санал хараахан алга.</p>}
+        {history.length === 0 && <p className="empty">{mn.empty.feedback}</p>}
         {history.map((row) => (
           <p key={row.id}>
             <b>{row.material}</b> · {row.kind === "revision" ? "Засвар" : "Санал"} · {row.body}

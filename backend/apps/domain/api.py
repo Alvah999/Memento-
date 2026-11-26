@@ -1,3 +1,4 @@
+import hashlib
 import io
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -6,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.http import FileResponse, HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -58,6 +59,7 @@ from .models import (
     Conversation,
     Department,
     EmployeeProfile,
+    FileBlob,
     Holiday,
     LedgerEntry,
     Membership,
@@ -123,7 +125,7 @@ def brand_payload(brand, membership, detailed=False):
         "color": brand.color,
         "description": brand.description,
         "manager": person(brand.primary_manager),
-        "project_count": brand.projects.count(),
+        "project_count": project_detail_qs(membership).filter(brand=brand).count(),
     }
     reveal = membership.role in {"super_admin", "ceo"} or (
         membership.role == "manager" and brand_qs(membership).filter(pk=brand.pk).exists()
@@ -336,9 +338,8 @@ class BrandDetailView(APIView):
         if brand is None:
             raise ApiError(404, "not_found", "Брэнд олдсонгүй.")
         payload = brand_payload(brand, membership, detailed=True)
-        payload["projects"] = [
-            project_payload(row, membership) for row in brand.projects.select_related("brand", "primary_manager")
-        ]
+        visible_projects = project_detail_qs(membership).filter(brand=brand).select_related("brand", "primary_manager")
+        payload["projects"] = [project_payload(row, membership) for row in visible_projects]
         return Response(payload)
 
 
@@ -464,6 +465,8 @@ class ProjectActionView(APIView):
                 raise ApiError(422, "invalid_state", "Зөвхөн төлөвлөсөн төслийг эхлүүлнэ.")
             project.status = "in_progress"
         elif action == "complete":
+            if project.status != "in_progress":
+                raise ApiError(422, "invalid_state", "Явагдаж буй төслийг л дуусгана.")
             if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
                 raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
             if Approval.objects.filter(task__project=project, status="pending").exists():
@@ -565,6 +568,18 @@ class TaskDetailView(APIView):
         if membership.role == "employee":
             if not assigned(request.user, task):
                 raise ApiError(403, "forbidden", "Зөвхөн өөрийн ажлыг засна.")
+            blocked = set(data) & {
+                "status",
+                "title",
+                "priority",
+                "due_date",
+                "start_date",
+                "estimated_hours",
+                "primary_assignee_id",
+                "archived",
+            }
+            if blocked:
+                raise ApiError(403, "forbidden", "Ажилтан зөвхөн тайлбараа засна.")
             if "description" in data:
                 task.description = data.get("description") or ""
             task.save()
@@ -825,21 +840,81 @@ class AttachmentUploadView(APIView):
         if file_extension(upload.name) in BLOCKED_EXTENSIONS or file_extension(name) in BLOCKED_EXTENSIONS:
             raise ApiError(400, "blocked_type", "Энэ төрлийн файлыг хориглоно.")
         stored_ext = file_extension(upload.name)
-        upload.name = f"{uuid4().hex}.{stored_ext}" if stored_ext else uuid4().hex
+        digest = _sha256_upload(upload)
         project = _linked_project(membership, request.data.get("project_id"))
+        task = None
+        if request.data.get("task_id"):
+            task = task_qs(membership).filter(id=request.data.get("task_id")).first()
+            if task is None:
+                raise ApiError(404, "not_found", "Ажил олдсонгүй.")
+            project = task.project
+        blob = _reuse_or_store_blob(membership.organization, upload, digest, upload.size, stored_ext)
         row = Attachment.objects.create(
             organization=membership.organization,
             project=project,
             brand=project.brand if project else None,
+            task=task,
             name=name,
             kind="file",
-            file=upload,
+            blob=blob,
             mime=upload.content_type or "",
             size=upload.size,
             uploaded_by=request.user,
         )
         audit(membership, "attachment.upload", "attachment", row.id, row.name)
         return Response(attachment_payload(row), status=201)
+
+
+def _sha256_upload(upload):
+    digest = hashlib.sha256()
+    for chunk in upload.chunks():
+        digest.update(chunk)
+    upload.seek(0)
+    return digest.hexdigest()
+
+
+def _reuse_or_store_blob(organization, upload, digest, size, stored_ext):
+    existing = FileBlob.objects.filter(organization=organization, content_sha256=digest).first()
+    if existing is not None:
+        return existing
+    stored_name = f"{digest}.{stored_ext}" if stored_ext else digest
+    upload.name = stored_name
+    blob = FileBlob(organization=organization, content_sha256=digest, size=size, file=upload)
+    try:
+        blob.save()
+    except IntegrityError:
+        blob = FileBlob.objects.get(organization=organization, content_sha256=digest)
+    return blob
+
+
+def storage_usage(organization):
+    blobs = FileBlob.objects.filter(organization=organization)
+    physical = blobs.aggregate(total=Sum("size"))["total"] or 0
+    logical = Attachment.objects.filter(organization=organization, kind="file").aggregate(total=Sum("size"))["total"] or 0
+    return {
+        "physical_bytes": physical,
+        "logical_bytes": logical,
+        "saved_bytes": max(logical - physical, 0),
+        "blob_count": blobs.count(),
+        "file_count": Attachment.objects.filter(organization=organization, kind="file").count(),
+        "free_tier_storage_bytes": 1024**3,
+    }
+
+
+def _stored_file(row):
+    if row.blob_id and row.blob.file:
+        return row.blob.file
+    if row.file:
+        return row.file
+    return None
+
+
+def _release_blob(blob):
+    if blob is None or Attachment.objects.filter(blob=blob).exists():
+        return
+    if blob.file:
+        blob.file.delete(save=False)
+    blob.delete()
 
 
 class AttachmentShareView(APIView):
@@ -876,9 +951,10 @@ class AttachmentDownloadView(APIView):
         row = _visible_attachment(membership, attachment_id)
         if row.kind == "link":
             return Response({"url": row.external_url})
-        if not row.file:
+        stored = _stored_file(row)
+        if stored is None:
             raise ApiError(404, "not_found", "Файл алга.")
-        response = FileResponse(row.file.open("rb"), as_attachment=True, filename=row.name)
+        response = FileResponse(stored.open("rb"), as_attachment=True, filename=row.name)
         response["Content-Type"] = "application/octet-stream"
         response["X-Content-Type-Options"] = "nosniff"
         return response
@@ -932,6 +1008,25 @@ def attachment_payload(row):
         "shared": [person(user) for user in row.shared_with.all()],
         "created_at": row.created_at.isoformat(),
     }
+
+
+class AttachmentDetailView(APIView):
+    @guard
+    def delete(self, request, attachment_id):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        row = _visible_attachment(membership, attachment_id)
+        if membership.role not in MANAGERS and row.uploaded_by_id != request.user.id:
+            raise ApiError(403, "forbidden", "Энэ материалыг устгах эрхгүй.")
+        blob = row.blob
+        legacy = row.file if row.blob_id is None else None
+        with transaction.atomic():
+            row.delete()
+            if legacy:
+                legacy.delete(save=False)
+            _release_blob(blob)
+        audit(membership, "attachment.delete", "attachment", attachment_id, row.name)
+        return Response({"ok": True})
 
 
 class ChatListView(APIView):
@@ -1065,6 +1160,8 @@ class NotificationListView(APIView):
     @guard
     def get(self, request):
         membership = membership_for(request.user)
+        qs = Notification.objects.filter(recipient=request.user)
+        unread = qs.filter(read_at__isnull=True).count()
         rows = [
             {
                 "id": str(row.id),
@@ -1074,9 +1171,9 @@ class NotificationListView(APIView):
                 "read": row.read_at is not None,
                 "created_at": row.created_at.isoformat(),
             }
-            for row in Notification.objects.filter(recipient=request.user).order_by("-created_at")[:50]
+            for row in qs.order_by("-created_at")[:50]
         ]
-        return Response({"unread": sum(1 for row in rows if not row["read"]), "results": rows, "role": membership.role})
+        return Response({"unread": unread, "results": rows, "role": membership.role})
 
 
 class NotificationReadView(APIView):
@@ -1216,9 +1313,23 @@ def report_rows(membership, kind, date_from=None, date_to=None):
             tasks = task_qs(membership).filter(primary_assignee=profile.user, parent__isnull=True)
             open_tasks = tasks.exclude(status="done")
             hours = sum((row.estimated_hours for row in open_tasks), Decimal("0"))
-            percent = round(float(hours) * 100 / profile.weekly_hours) if profile.weekly_hours else 0
-            body.append([profile.user.full_name, profile.position, open_tasks.count(), tasks.filter(status="done").count(), f"{percent}%"])
+            if not profile.weekly_hours or open_tasks.filter(estimated_hours__lte=0).exists():
+                load = "Unknown"
+            else:
+                load = f"{round(float(hours) * 100 / profile.weekly_hours)}%"
+            body.append([profile.user.full_name, profile.position, open_tasks.count(), tasks.filter(status="done").count(), load])
         return header, body
+    if kind == "personal":
+        tasks = (
+            task_qs(membership)
+            .filter(parent__isnull=True)
+            .filter(Q(primary_assignee=membership.user) | Q(contributors__user=membership.user))
+            .distinct()
+            .select_related("project", "primary_assignee")
+        )
+        return ["Ажил", "Төсөл", "Төлөв", "Дуусах", "Цаг"], [
+            [row.title, row.project.name, row.status, row.due_date.isoformat(), str(row.estimated_hours)] for row in tasks
+        ]
     header = ["Хэсэг", "Нэр", "Утга", "Тэмдэглэл"]
     parts = []
     for label, (columns, body) in (
@@ -1234,8 +1345,11 @@ class ReportView(APIView):
     @guard
     def get(self, request, kind):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
-        if kind not in {"projects", "tasks", "employees", "brands", "finance", "combined"}:
+        if kind == "personal":
+            require_roles(membership, INTERNAL)
+        else:
+            require_roles(membership, MANAGERS)
+        if kind not in {"projects", "tasks", "employees", "brands", "finance", "combined", "personal"}:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
         date_from = parse_date(request.GET.get("date_from") or "")
         date_to = parse_date(request.GET.get("date_to") or "")
@@ -1348,6 +1462,11 @@ class OrganizationSettingsView(APIView):
                 "currency": org.currency,
                 "language": org.language,
                 "primary_color": org.primary_color,
+                **(
+                    {"storage": storage_usage(org)}
+                    if membership.role in {"super_admin", "ceo"}
+                    else {}
+                ),
             }
         )
 
@@ -1421,7 +1540,11 @@ class RegistrationDecisionView(APIView):
                 raise ApiError(400, "validation", "Эрх буруу байна.")
             row.status = "approved"
             row.assigned_role = role
-            Membership.objects.create(user=row.user, organization=membership.organization, role=role, status="active")
+            Membership.objects.update_or_create(
+                user=row.user,
+                organization=membership.organization,
+                defaults={"role": role, "status": "active"},
+            )
             if role != "client":
                 EmployeeProfile.objects.get_or_create(user=row.user, defaults={"organization": membership.organization, "position": "Ажилтан"})
             if role == "client" and request.data.get("brand_id"):

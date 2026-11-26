@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useBrand } from "../brand";
+import { getWorkload } from "../lib/data";
+import { dataBackend } from "../lib/supabase/client";
+import { mn, monthsShort } from "../lib/mn";
 import { catchError, useApp } from "../App";
 
 type Cell = {
@@ -45,10 +48,10 @@ type Detail = {
 };
 
 const GRANULARITIES = [
-  ["day", "Day"],
-  ["week", "Week"],
-  ["month", "Month"],
-  ["year", "Year"],
+  ["day", "Өдөр"],
+  ["week", "Долоо хоног"],
+  ["month", "Сар"],
+  ["year", "Жил"],
 ] as const;
 
 function heatClass(projects: number, conflict: boolean) {
@@ -79,9 +82,9 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
     setLoading(true);
     const params = new URLSearchParams({ granularity, anchor });
     if (!isAll) params.set("brand", brand);
-    api<WorkloadPayload>(`/workload/?${params}`)
+    getWorkload({ granularity, anchor, brand: isAll ? null : brand })
       .then((payload) => {
-        if (!stop) setData(payload);
+        if (!stop) setData(payload as unknown as WorkloadPayload);
       })
       .catch((error) => catchError(error, toast))
       .finally(() => {
@@ -94,6 +97,10 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => {
     if (!selected) {
+      setDetail(null);
+      return;
+    }
+    if (dataBackend() === "supabase") {
       setDetail(null);
       return;
     }
@@ -119,46 +126,53 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
     return data.columns.map((key) => {
       const d = new Date(`${key}T00:00:00`);
       if (granularity === "day") return String(d.getDate());
-      if (granularity === "week") return `W${Math.ceil((((d.getTime() - new Date(d.getFullYear(), 0, 1).getTime()) / 86400000) + 1) / 7)}`;
+      if (granularity === "week") {
+        const week = Math.ceil((((d.getTime() - new Date(d.getFullYear(), 0, 1).getTime()) / 86400000) + 1) / 7);
+        return `${week}-р дол.`;
+      }
       if (granularity === "year") return String(d.getFullYear());
-      return d.toLocaleString("en", { month: "short" });
+      return monthsShort[d.getMonth()];
     });
   }, [data, granularity]);
 
-  if (loading && !data) return <div className="card empty">Loading workload…</div>;
-  if (!data) return <div className="card empty">Workload data unavailable.</div>;
+  if (loading && !data) return <div className="card empty">{mn.toast.loading}</div>;
+  if (!data) return <div className="card empty">{mn.empty.people}</div>;
 
   return (
     <div className={`workload ${compact ? "compact" : ""}`}>
       <div className="workload-toolbar">
-        <div className="segmented" role="group" aria-label="Period">
+        <div className="segmented" role="group" aria-label={mn.nav.workload}>
           {GRANULARITIES.map(([value, label]) => (
             <button key={value} type="button" className={`btn ${granularity === value ? "active" : "ghost"}`} onClick={() => setGranularity(value)}>
               {label}
             </button>
           ))}
         </div>
-        <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label="Anchor date" />
+        <input type="date" value={anchor} onChange={(event) => setAnchor(event.target.value)} aria-label={mn.field.date} />
         <div className="workload-summary muted">
-          {data.summary.people} people · {data.summary.conflict_people} conflict · {data.summary.overload_people} overload
+          {data.summary.people} · {data.summary.conflict_people} зөрчил · {data.summary.overload_people} хэтэрсэн
         </div>
       </div>
 
-      <div className="workload-legend" aria-label="Workload legend">
+      <div className="workload-legend" aria-label={mn.nav.workload}>
         {data.legend.map((item) => (
           <span key={item.id} className={`legend-item legend-${item.id}`}>
             <i />
-            {item.label}
+            {item.id === "density" ? "Нягтрал" :
+              item.id === "project_concurrency" ? "Төсөл давхцал" :
+              item.id === "task_concurrency" ? "Даалгавар давхцал" :
+              item.id === "deadline_coincidence" ? "Хугацаа давхцал" :
+              item.id === "capacity_overload" ? "Ачаалал хэтэрсэн" : item.label}
           </span>
         ))}
       </div>
 
-      <div className="workload-scroll" role="grid" aria-label="Employee workload matrix">
+      <div className="workload-scroll" role="grid" aria-label={mn.nav.workload}>
         <table className="workload-table">
           <thead>
             <tr>
-              <th scope="col">Person</th>
-              <th scope="col">Totals</th>
+              <th scope="col">Хүн</th>
+              <th scope="col">Нийт</th>
               {columnLabels.map((label, index) => (
                 <th key={data.columns[index]} scope="col">{label}</th>
               ))}
@@ -175,10 +189,10 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
                 </th>
                 <td>
                   <div className="totals-cell">
-                    <span title="Unique projects">P {row.totals.projects}</span>
-                    <span title="Unique tasks">T {row.totals.tasks}</span>
-                    <span title="Workload percent">
-                      {row.totals.workload_percent === null ? "Unknown" : `${row.totals.workload_percent}%`}
+                    <span title={mn.nav.projects}>P {row.totals.projects}</span>
+                    <span title={mn.nav.tasks}>T {row.totals.tasks}</span>
+                    <span title={mn.nav.workload}>
+                      {row.totals.workload_percent === null ? mn.label.unknown : `${row.totals.workload_percent}%`}
                     </span>
                   </div>
                 </td>
@@ -189,11 +203,11 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
                       <button
                         type="button"
                         className={`matrix-cell ${heatClass(cell.projects, conflict)}`}
-                        title={`${cell.projects} projects · ${cell.tasks} tasks`}
+                        title={`${cell.projects} · ${cell.tasks}`}
                         onClick={() => setSelected({ personId: row.person.id, day: cell.key, name: row.person.name })}
                       >
-                        <span aria-label={`${cell.projects} projects`}>{cell.projects} projects</span>
-                        {conflict && <span className="conflict-dot" aria-label="Conflict" />}
+                        <span aria-label={`${cell.projects} ${mn.nav.projects}`}>{cell.projects}</span>
+                        {conflict && <span className="conflict-dot" aria-label="Зөрчил" />}
                       </button>
                     </td>
                   );
@@ -203,7 +217,7 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
             {data.rows.length === 0 && (
               <tr>
                 <td colSpan={2 + data.columns.length} className="empty">
-                  No people in scope for this period.
+                  {mn.empty.people}
                 </td>
               </tr>
             )}
@@ -212,7 +226,7 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
       </div>
 
       {selected && (
-        <aside className="workload-drawer card" aria-label="Overlap details">
+        <aside className="workload-drawer card" aria-label={mn.nav.workload}>
           <div className="page-head" style={{ alignItems: "center" }}>
             <div>
               <p className="muted">{selected.name}</p>
@@ -222,21 +236,21 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
                   : selected.day}
               </h2>
             </div>
-            <button type="button" className="btn ghost" onClick={() => setSelected(null)}>
-              Close
+            <button type="button" className="btn ghost" onClick={() => setSelected(null)} aria-label="Хаах">
+              ×
             </button>
           </div>
-          {!detail && <div className="empty">Loading details…</div>}
-          {detail && detail.items.length === 0 && <div className="empty">No scheduled assignments in this period.</div>}
+          {!detail && <div className="empty">{mn.toast.loading}</div>}
+          {detail && detail.items.length === 0 && <div className="empty">{mn.empty.tasks}</div>}
           {detail && detail.items.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Task</th>
-                    <th>Project</th>
-                    <th>Window</th>
-                    <th>Hours</th>
+                    <th>{mn.nav.tasks}</th>
+                    <th>{mn.nav.projects}</th>
+                    <th>Хугацаа</th>
+                    <th>Цаг</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -244,7 +258,6 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
                     <tr key={item.id}>
                       <td>
                         <Link to={item.url}>{item.title}</Link>
-                        {item.date_only && <div className="muted">date-only coincidence</div>}
                       </td>
                       <td>
                         {item.project.name}
@@ -260,7 +273,7 @@ export function WorkloadMatrix({ compact = false }: { compact?: boolean }) {
               </table>
               {detail.overlaps.length > 0 && (
                 <p className="muted" style={{ marginTop: 10 }}>
-                  {detail.overlaps.length} overlap pair(s) detected for this period.
+                  {detail.overlaps.length} давхцал
                 </p>
               )}
             </div>
@@ -276,19 +289,17 @@ export function WorkloadKpiCard() {
   const { brand, isAll } = useBrand();
   const [summary, setSummary] = useState<{ conflict_people: number; overload_people: number; conflicts: number } | null>(null);
   useEffect(() => {
-    const params = new URLSearchParams({ granularity: "month", anchor: localISODate() });
-    if (!isAll) params.set("brand", brand);
-    api<WorkloadPayload>(`/workload/?${params}`)
-      .then((payload) => setSummary(payload.summary))
+    getWorkload({ granularity: "month", anchor: localISODate(), brand: isAll ? null : brand })
+      .then((payload) => setSummary((payload as unknown as WorkloadPayload).summary))
       .catch((error) => catchError(error, toast));
   }, [brand, isAll, toast]);
   if (!summary) return null;
   return (
     <article className="card kpi">
-      <span className="muted">Conflicts</span>
+      <span className="muted">Зөрчил</span>
       <b>{summary.conflicts}</b>
       <span className="muted">
-        {summary.conflict_people} people · {summary.overload_people} overload
+        {summary.conflict_people} · {summary.overload_people} хэтэрсэн
       </span>
     </article>
   );

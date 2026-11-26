@@ -196,7 +196,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
       setProgress(100);
       setMoodSafe("success");
       setShowFolderCheck(true);
-      onToast?.("Файл орлоо.");
+      onToast?.("Орлоо");
       onUploaded(result);
 
       await wait(reduced.current ? 200 : 900);
@@ -424,8 +424,8 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
             <button
               type="button"
               className="btn ghost icon-only gr-direct"
-              aria-label="Шууд байршуулах"
-              title="Шууд байршуулах"
+              aria-label="Байршуулах"
+              title="Байршуулах"
               disabled={!active || isBusy}
               onClick={() => void directUpload()}
             >
@@ -457,7 +457,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
               <span className="gr-drop-icon" aria-hidden="true">
                 <UploadCloud size={22} strokeWidth={1.8} />
               </span>
-              <strong>Файл нэмэх</strong>
+              <strong>Файл сонгох</strong>
             </div>
           ) : (
             <ul className="gr-queue">
@@ -508,7 +508,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
           {queue.length > 0 ? (
             <div className="gr-queue-actions">
               <button type="button" className="btn ghost" disabled={isBusy} onClick={() => inputRef.current?.click()}>
-                Файл нэмэх
+                +
               </button>
               <button
                 type="button"
@@ -526,7 +526,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
         </div>
       </aside>
 
-      <section className="gr-arena" aria-label="Файл байршуулах">
+      <section className="gr-arena" aria-label="Файл сонгох">
         <svg
           ref={stageRef}
           className="gr-stage"

@@ -1,8 +1,17 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { api } from "../api";
 import { useBrand } from "../brand";
-import { downloadAttachment, listAttachments, listProjects, type AttachmentListRow } from "../lib/data";
+import {
+  createExternalLink,
+  downloadAttachment,
+  listAttachments,
+  listDirectoryClients,
+  listProjects,
+  shareAttachment,
+  type AttachmentListRow,
+} from "../lib/data";
+import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { GoldenRetrieverUploader } from "../components/GoldenRetrieverUploader";
 import { Field, Modal } from "../ui";
 
 type FileRow = AttachmentListRow;
@@ -17,28 +26,26 @@ export function FilesPage() {
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [pick, setPick] = useState<Record<string, string>>({});
   async function load() { setRows(await listAttachments()); }
-  useEffect(() => { load(); api<{ clients: ClientOption[] }>("/directory/").then((data) => setClients(data.clients)).catch(() => undefined); }, []);
+  useEffect(() => {
+    load();
+    listDirectoryClients()
+      .then((clients) => setClients(clients as ClientOption[]))
+      .catch(() => undefined);
+  }, []);
   const visible = useMemo(() => rows.filter((row) => isAll || matches(row.brand_name)), [rows, matches, isAll]);
 
   async function addLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
-      await api("/attachments/external-link/", { method: "POST", body: Object.fromEntries(form.entries()) });
+      await createExternalLink({
+        name: String(form.get("name") || ""),
+        url: String(form.get("url") || ""),
+        projectId: String(form.get("project_id") || "") || null,
+        description: String(form.get("description") || ""),
+      });
       setOpen(false);
-      toast("Холбоос нэмэгдлээ.");
-      load();
-    } catch (error) { catchError(error, toast); }
-  }
-
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    try {
-      await api("/attachments/upload/", { method: "POST", form });
-      formElement.reset();
-      toast("Файл орлоо.");
+      toast(mn.toast.saved);
       load();
     } catch (error) { catchError(error, toast); }
   }
@@ -46,17 +53,21 @@ export function FilesPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><p className="muted">50 MB хүртэл · HTTPS холбоос</p><h1>Материал</h1></div>
-        <button className="btn copper" onClick={async () => { setProjects(await listProjects()); setOpen(true); }}>Холбоос</button>
+        <h1>{mn.nav.materials}</h1>
+        <button className="btn copper" onClick={async () => { setProjects(await listProjects()); setOpen(true); }}>{mn.action.addLink}</button>
       </div>
-      <form className="card composer" onSubmit={upload}>
-        <input name="file" type="file" required />
-        <input name="name" placeholder="Нэр" required />
-        <button className="btn" type="submit">Оруулах</button>
-      </form>
+      <div className="card">
+        <GoldenRetrieverUploader
+          onUploaded={() => {
+            toast(mn.toast.uploaded);
+            void load();
+          }}
+          onToast={(text, bad) => toast(text, bad)}
+        />
+      </div>
       <div className="card table-wrap">
         <table>
-          <thead><tr><th>Нэр</th><th>Төсөл</th><th>Хэн</th><th>Хуваалт</th></tr></thead>
+          <thead><tr><th>{mn.field.name}</th><th>{mn.nav.projects}</th><th>Хэн</th><th>{mn.action.share}</th></tr></thead>
           <tbody>
             {visible.map((row) => (
               <tr key={row.id}>
@@ -70,10 +81,10 @@ export function FilesPage() {
                 <td>{row.project_name}</td>
                 <td>{row.uploader.name}</td>
                 <td>
-                  {row.shared.map((user) => user.name).join(", ") || "Дотоод"}
+                  {row.shared.map((user) => user.name).join(", ") || "—"}
                   {me?.permissions.manage && clients.some((client) => row.brand_id && client.brand_ids.includes(row.brand_id)) && (
                     <>
-                      <select value={pick[row.id] || ""} onChange={(event) => setPick({ ...pick, [row.id]: event.target.value })}>
+                      <select value={pick[row.id] || ""} onChange={(event) => setPick({ ...pick, [row.id]: event.target.value })} aria-label="Харилцагч">
                         <option value="">Харилцагч</option>
                         {clients.filter((client) => row.brand_id && client.brand_ids.includes(row.brand_id)).map((client) => (
                           <option key={client.id} value={client.id}>{client.name}</option>
@@ -82,31 +93,36 @@ export function FilesPage() {
                       <button className="btn ghost" type="button" onClick={async () => {
                         const userId = pick[row.id];
                         if (!userId) {
-                          toast("Харилцагчаа сонгоно уу.");
+                          toast("Харилцагч сонгоно уу.", true);
                           return;
                         }
                         try {
-                          await api(`/attachments/${row.id}/share/`, { method: "POST", body: { user_id: userId } });
-                          toast("Харилцагчид хуваалцлаа.");
+                          await shareAttachment(row.id, userId);
+                          toast(mn.toast.shared);
                           load();
                         } catch (error) { catchError(error, toast); }
-                      }}>Хуваалцах</button>
+                      }}>{mn.action.share}</button>
                     </>
                   )}
                 </td>
               </tr>
             ))}
-            {visible.length === 0 && <tr><td colSpan={4} className="empty">Энэ брэндийн материал алга.</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={4} className="empty">{mn.empty.materials}</td></tr>}
           </tbody>
         </table>
       </div>
       {open && (
-        <Modal title="Гадаад холбоос" onClose={() => setOpen(false)}>
+        <Modal title={mn.action.addLink} onClose={() => setOpen(false)}>
           <form onSubmit={addLink} style={{ display: "grid", gap: 10 }}>
-            <Field label="Нэр"><input name="name" required /></Field>
-            <Field label="HTTPS"><input name="url" type="url" required placeholder="https://" /></Field>
-            <Field label="Төсөл"><select name="project_id">{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
-            <button className="btn" type="submit">Нэмэх</button>
+            <Field label={mn.field.name}><input name="name" required /></Field>
+            <Field label={mn.field.url}><input name="url" type="url" required placeholder="https://" /></Field>
+            <Field label={mn.field.project}>
+              <select name="project_id">
+                <option value="">—</option>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+            </Field>
+            <button className="btn" type="submit">{mn.action.save}</button>
           </form>
         </Modal>
       )}

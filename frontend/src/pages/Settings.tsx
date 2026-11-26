@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { changePassword } from "../lib/auth";
-import { getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
-import { dataBackend } from "../lib/supabase/client";
+import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
+import { dataBackend, getSupabase } from "../lib/supabase/client";
 import {
   supabaseMfaCancelEnroll,
   supabaseMfaStartEnroll,
@@ -10,6 +10,7 @@ import {
   supabaseMfaVerifyEnroll,
   type MfaStatus,
 } from "../lib/supabase/mfa";
+import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
@@ -54,10 +55,37 @@ export function SettingsPage() {
       }
     })();
 
-    if (!supabaseMode && me?.permissions.audit) {
-      api<{ results: typeof requests }>("/settings/registration-requests/").then((data) => setRequests(data.results));
-      api<{ results: typeof audit }>("/settings/audit-logs/").then((data) => setAudit(data.results));
-      api<{ results: typeof backups }>("/settings/backups/").then((data) => setBackups(data.results));
+    if (me?.permissions.audit) {
+      if (supabaseMode) {
+        void (async () => {
+          try {
+            const { data, error } = await getSupabase()
+              .from("registration_requests")
+              .select("id, status, profiles(first_name, last_name, email)")
+              .eq("status", "pending");
+            if (error) throw error;
+            if (cancelled) return;
+            setRequests(
+              ((data || []) as {
+                id: string;
+                status: string;
+                profiles?: { first_name?: string; last_name?: string; email?: string } | null;
+              }[]).map((row) => ({
+                id: row.id,
+                status: row.status,
+                name: `${row.profiles?.first_name || ""} ${row.profiles?.last_name || ""}`.trim() || "—",
+                email: row.profiles?.email || "",
+              })),
+            );
+          } catch (error) {
+            if (!cancelled) catchError(error, toast);
+          }
+        })();
+      } else {
+        api<{ results: typeof requests }>("/settings/registration-requests/").then((data) => setRequests(data.results));
+        api<{ results: typeof audit }>("/settings/audit-logs/").then((data) => setAudit(data.results));
+        api<{ results: typeof backups }>("/settings/backups/").then((data) => setBackups(data.results));
+      }
     }
     if (supabaseMode && privileged) {
       supabaseMfaStatus()
@@ -93,21 +121,16 @@ export function SettingsPage() {
     }
   }
 
-  if (!me || !orgReady || !org) return <div className="page">Ачаалж байна…</div>;
+  if (!me || !orgReady || !org) return <div className="page" role="status">Ачаалж байна…</div>;
   return (
     <div className="page">
       <div className="page-head">
-        <div>
-          <p className="muted">
-            {me.organization.timezone} · {me.organization.currency}
-          </p>
-          <h1>Тохиргоо</h1>
-        </div>
+        <h1>Тохиргоо</h1>
       </div>
       <div className="grid-2">
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>Байгууллага</h2>
-          {!me.permissions.org_settings && <p className="muted">Зөвхөн CEO болон Super Admin засна.</p>}
+          {!me.permissions.org_settings && <p className="muted">Зөвхөн удирдлага засна.</p>}
           <Field label="Нэр">
             <input name="name" defaultValue={org.name} disabled={!me.permissions.org_settings} />
           </Field>
@@ -140,21 +163,13 @@ export function SettingsPage() {
           <button className="btn" type="submit">
             Солих
           </button>
-          <p className="muted">
-            {supabaseMode
-              ? "Supabase Auth · нууц үг солих. Super Admin / CEO-д TOTP MFA заавал."
-              : "Django горимд TOTP 2FA холбогдоогүй. Нууц үг Argon2id, 12+ тэмдэгт."}
-          </p>
         </form>
       </div>
       {supabaseMode && privileged && (
         <article className="card" style={{ display: "grid", gap: 8, marginTop: 16 }}>
-          <h2>TOTP MFA</h2>
+          <h2>MFA</h2>
           <p className="muted">
-            Одоогийн түвшин: {mfa?.aal || "…"} ·{" "}
-            {mfa?.enrolled
-              ? "Баталгаажсан factor байна."
-              : "Factor бүртгэгдээгүй — санхүүгийн RPC-д aal2 шаардана."}
+            {mfa?.enrolled ? "Баталгаажсан" : "Бүртгээгүй"}
           </p>
           {!mfa?.enrolled && !mfaEnroll && (
             <button
@@ -168,15 +183,15 @@ export function SettingsPage() {
                 }
               }}
             >
-              TOTP бүртгэх
+              Бүртгэх
             </button>
           )}
           {mfaEnroll && (
             <>
-              <p className="muted">Authenticator app-аар QR эсвэл secret-ийг нэмээд кодыг оруулна уу.</p>
+              <p className="muted">QR эсвэл нууц код</p>
               <div dangerouslySetInnerHTML={{ __html: mfaEnroll.qr }} />
               <code className="muted">{mfaEnroll.secret}</code>
-              <Field label="Баталгаажуулах код">
+              <Field label="Код">
                 <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" />
               </Field>
               <div style={{ display: "flex", gap: 8 }}>
@@ -211,32 +226,34 @@ export function SettingsPage() {
                     }
                   }}
                 >
-                  Цуцлах
+                  {mn.action.cancel}
                 </button>
               </div>
             </>
           )}
         </article>
       )}
-      {!supabaseMode && me.permissions.audit && (
+      {me.permissions.audit && (
         <>
           <article className="card">
             <div className="page-head">
               <h2>Бүртгэлийн хүсэлт</h2>
-              <button
-                className="btn ghost"
-                onClick={async () => {
-                  try {
-                    await api("/settings/backups/", { method: "POST", body: {} });
-                    toast("Нөөцлөлт үүслээ.");
-                    setBackups((await api<{ results: typeof backups }>("/settings/backups/")).results);
-                  } catch (error) {
-                    catchError(error, toast);
-                  }
-                }}
-              >
-                Нөөцлөх
-              </button>
+              {!supabaseMode && (
+                <button
+                  className="btn ghost"
+                  onClick={async () => {
+                    try {
+                      await api("/settings/backups/", { method: "POST", body: {} });
+                      toast("Нөөцлөлт үүслээ.");
+                      setBackups((await api<{ results: typeof backups }>("/settings/backups/")).results);
+                    } catch (error) {
+                      catchError(error, toast);
+                    }
+                  }}
+                >
+                  Нөөцлөх
+                </button>
+              )}
             </div>
             {requests.filter((row) => row.status === "pending").length === 0 && (
               <p className="muted">Хүлээгдэж буй хүсэлт алга.</p>
@@ -249,13 +266,10 @@ export function SettingsPage() {
                   <button
                     className="btn"
                     onClick={async () => {
-                      await api(`/settings/registration-requests/${row.id}/approve/`, {
-                        method: "POST",
-                        body: { role: "employee" },
-                      });
+                      await decideRegistration(row.id, "approve", { role: "employee" });
                       toast("Ажилтан эрхээр зөвшөөрлөө.");
                       refresh();
-                      setRequests((await api<{ results: typeof requests }>("/settings/registration-requests/")).results);
+                      setRequests((prev) => prev.filter((item) => item.id !== row.id));
                     }}
                   >
                     Ажилтан
@@ -263,39 +277,42 @@ export function SettingsPage() {
                   <button
                     className="btn ghost"
                     onClick={async () => {
-                      await api(`/settings/registration-requests/${row.id}/reject/`, {
-                        method: "POST",
-                        body: { reason: "Одоогоор баг дүүрсэн." },
-                      });
-                      setRequests((await api<{ results: typeof requests }>("/settings/registration-requests/")).results);
+                      await decideRegistration(row.id, "reject", { reason: "Одоогоор баг дүүрсэн." });
+                      setRequests((prev) => prev.filter((item) => item.id !== row.id));
                     }}
                   >
                     Татгалзах
                   </button>
                 </p>
               ))}
-            <h3>Нөөц</h3>
-            {backups.map((row) => (
-              <p key={row.id} className="muted">
-                {row.created_at.slice(0, 16)} · {row.path}
-              </p>
-            ))}
-          </article>
-          <article className="card table-wrap">
-            <h2>Audit</h2>
-            <table>
-              <tbody>
-                {audit.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.created_at.slice(0, 16).replace("T", " ")}</td>
-                    <td>{row.actor}</td>
-                    <td>{row.action}</td>
-                    <td>{row.message}</td>
-                  </tr>
+            {!supabaseMode && (
+              <>
+                <h3>Нөөц</h3>
+                {backups.map((row) => (
+                  <p key={row.id} className="muted">
+                    {row.created_at.slice(0, 16)} · {row.path}
+                  </p>
                 ))}
-              </tbody>
-            </table>
+              </>
+            )}
           </article>
+          {!supabaseMode && (
+            <article className="card table-wrap">
+              <h2>Аудит</h2>
+              <table>
+                <tbody>
+                  {audit.map((row) => (
+                    <tr key={row.id}>
+                      <td>{row.created_at.slice(0, 16).replace("T", " ")}</td>
+                      <td>{row.actor}</td>
+                      <td>{row.action}</td>
+                      <td>{row.message}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </article>
+          )}
         </>
       )}
     </div>

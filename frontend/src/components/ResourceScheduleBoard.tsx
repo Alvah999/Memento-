@@ -387,7 +387,7 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
       </div>
 
       {tasks.length === 0 ? (
-        <div className="schedule-empty">Хугацаатай ажил алга.</div>
+        <div className="schedule-empty">Хугацаатай даалгавар алга</div>
       ) : (
         <div className="schedule-scroll" ref={scrollRef}>
           <div

@@ -29,14 +29,11 @@ export function CrmPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div>
-          <p className="muted">Харилцагч ба брэнд · цалин, ирц, AI автоматжуулалт байхгүй</p>
-          <h1>CRM</h1>
-        </div>
+        <h1>CRM</h1>
       </div>
       <section className="grid-2">
         <article className="card table-wrap">
-          <h2>Брэнд харилцагч</h2>
+          <h2>Брэнд</h2>
           <table>
             <thead>
               <tr>

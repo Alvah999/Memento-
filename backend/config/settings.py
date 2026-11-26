@@ -199,3 +199,8 @@ if not DEBUG or _cross_site:
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
+
+# Idle sessions expire after 14 days. Each authenticated request refreshes that window.
+# Logout flushes the session immediately.
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
+SESSION_SAVE_EVERY_REQUEST = True

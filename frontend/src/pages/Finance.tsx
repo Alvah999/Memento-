@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { mnt, payLabel } from "../api";
+import { mnt } from "../api";
 import { useBrand } from "../brand";
 import { getFinanceSummary, postLedgerEntry, type FinanceSummary } from "../lib/data";
+import { mn, payLabel } from "../lib/mn";
 import { catchError, useApp } from "../App";
 
 type Row = FinanceSummary["projects"][number];
@@ -44,25 +45,25 @@ export function FinancePage() {
         category: form.get("category"),
       });
       formElement.reset();
-      toast(kind === "payments" ? "Төлбөр бүртгэгдлээ." : "Зардал бүртгэгдлээ.");
+      toast(mn.toast.saved);
       load();
     } catch (error) { catchError(error, toast); }
   }
 
   return (
     <div className="page">
-      <div className="page-head"><div><p className="muted">Авлага = үнэ − төлсөн. Ашиг = үнэ − зардал. MNT.</p><h1>Санхүү</h1></div></div>
+      <div className="page-head"><h1>{mn.nav.finance}</h1></div>
       {scopedTotals && (
         <section className="kpis">
-          <article className="card kpi"><span className="muted">Гэрээ</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.contract_amount)}</b></article>
-          <article className="card kpi"><span className="muted">Төлсөн</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.received)}</b></article>
-          <article className="card kpi"><span className="muted">Авлага</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.receivable)}</b></article>
-          <article className="card kpi"><span className="muted">Ашиг</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.profit)}</b></article>
+          <article className="card kpi"><span className="muted">{mn.label.contract}</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.contract_amount)}</b></article>
+          <article className="card kpi"><span className="muted">{mn.label.received}</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.received)}</b></article>
+          <article className="card kpi"><span className="muted">{mn.label.receivable}</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.receivable)}</b></article>
+          <article className="card kpi"><span className="muted">{mn.label.profit}</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.profit)}</b></article>
         </section>
       )}
       <div className="card table-wrap">
         <table>
-          <thead><tr><th>Төсөл</th><th>Үнэ</th><th>Төлсөн</th><th>Авлага</th><th>Зардал</th><th>Ашиг</th><th>Төлөв</th></tr></thead>
+          <thead><tr><th>{mn.nav.projects}</th><th>{mn.label.contract}</th><th>{mn.label.received}</th><th>{mn.label.receivable}</th><th>{mn.label.expense}</th><th>{mn.label.profit}</th><th>Төлөв</th></tr></thead>
           <tbody>
             {visible.map((row) => (
               <tr key={row.project.id}>
@@ -75,7 +76,7 @@ export function FinancePage() {
                 <td>{payLabel[row.payment_status]}</td>
               </tr>
             ))}
-            {visible.length === 0 && <tr><td colSpan={7} className="empty">Энэ брэндийн санхүү алга.</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={7} className="empty">{mn.empty.projects}</td></tr>}
           </tbody>
         </table>
       </div>

@@ -51,6 +51,11 @@ function csrfToken() {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+/** Public CSRF accessor for XHR uploads that need upload progress events. */
+export function getCsrfToken() {
+  return csrfToken();
+}
+
 function clearCsrfCache() {
   cachedCsrf = "";
 }
@@ -123,48 +128,14 @@ export async function download(path: string, filename: string) {
   URL.revokeObjectURL(link.href);
 }
 
-export const taskStatus: Record<string, string> = {
-  todo: "Хийх",
-  in_progress: "Хийгдэж буй",
-  in_review: "Хяналтад",
-  revision: "Засварт",
-  done: "Дууссан",
-};
-
-export const projectStatus: Record<string, string> = {
-  planned: "Төлөвлөж буй",
-  in_progress: "Хэрэгжиж буй",
-  done: "Дууссан",
-};
-
-export const brandStatus: Record<string, string> = {
-  active: "Идэвхтэй",
-  paused: "Түр зогссон",
-  completed: "Дууссан",
-  archived: "Архив",
-  planned: "Төлөвлөсөн",
-};
-
-export const priorityLabel: Record<string, string> = {
-  low: "Бага",
-  medium: "Дунд",
-  high: "Өндөр",
-  urgent: "Яаралтай",
-};
-
-export const roleLabel: Record<string, string> = {
-  super_admin: "Super Admin",
-  ceo: "CEO",
-  manager: "Менежер",
-  employee: "Ажилтан",
-  client: "Харилцагч",
-};
-
-export const payLabel: Record<string, string> = {
-  unpaid: "Төлөөгүй",
-  partial: "Хэсэгчлэн төлсөн",
-  paid: "Бүрэн төлсөн",
-};
+export {
+  brandStatus,
+  payLabel,
+  priorityLabel,
+  projectStatus,
+  roleLabel,
+  taskStatus,
+} from "./lib/mn";
 
 export function mnt(value: string | number) {
   return `${new Intl.NumberFormat("mn-MN").format(Number(value))} ₮`;
