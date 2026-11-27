@@ -5,20 +5,12 @@ import { extractFirstName, GatekeeperApi } from "../auth/gatekeeper/runGatekeepe
 import { registerAccount, signIn } from "../lib/auth";
 import { useApp } from "../App";
 
-const demos = [
-  ["admin@memento.mn", "Super Admin"],
-  ["ceo@memento.mn", "CEO"],
-  ["manager@memento.mn", "Менежер"],
-  ["nomin@memento.mn", "Ажилтан"],
-  ["client@memento.mn", "Харилцагч"],
-];
-
 export function LoginPage() {
   const { refresh } = useApp();
   const navigate = useNavigate();
   const apiRef = useRef<GatekeeperApi | null>(null);
-  const [email, setEmail] = useState("manager@memento.mn");
-  const [password, setPassword] = useState("MementoDemo12");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
@@ -42,27 +34,7 @@ export function LoginPage() {
   }
 
   return (
-    <GatekeeperAuthLayout
-      title="Тавтай морил."
-      onReady={onReady}
-      footer={(
-        <div className="gk-demos-bar" aria-label="Demo accounts">
-          {demos.map(([mail, label]) => (
-            <button
-              key={mail}
-              type="button"
-              onClick={() => {
-                setEmail(mail);
-                setPassword("MementoDemo12");
-              }}
-            >
-              {label}
-              <small>{mail}</small>
-            </button>
-          ))}
-        </div>
-      )}
-    >
+    <GatekeeperAuthLayout title="Тавтай морил." onReady={onReady}>
       <nav className="gk-mode-tabs" aria-label="Auth">
         <Link to="/login" className="is-active">Нэвтрэх</Link>
         <Link to="/register">Бүртгүүлэх</Link>
@@ -83,7 +55,12 @@ export function LoginPage() {
         </div>
 
         <div className="gk-field">
-          <label htmlFor="gk-password">Нууц үг</label>
+          <div className="gk-label-row">
+            <label htmlFor="gk-password">Нууц үг</label>
+            <a className="gk-forgot" href="#forgot" onClick={(e) => e.preventDefault()}>
+              Нууц үг мартсан?
+            </a>
+          </div>
           <div className="gk-field-password">
             <input
               id="gk-password"
@@ -127,6 +104,7 @@ export function RegisterPage() {
 
   const onReady = useCallback((api: GatekeeperApi) => {
     apiRef.current = api;
+    api.setAuthVariant("register");
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -153,7 +131,7 @@ export function RegisterPage() {
   }
 
   return (
-    <GatekeeperAuthLayout title="Бүртгүүлэх." panel onReady={onReady}>
+    <GatekeeperAuthLayout title="Бүртгүүлэх." panel variant="register" onReady={onReady}>
       <nav className="gk-mode-tabs" aria-label="Auth">
         <Link to="/login">Нэвтрэх</Link>
         <Link to="/register" className="is-active">Бүртгүүлэх</Link>
@@ -219,7 +197,7 @@ export function RegisterPage() {
 
         <div>
           <button id="gk-submit" type="submit" className="gk-submit">
-            Илгээх
+            Бүртгүүлэх
           </button>
         </div>
 

@@ -8,26 +8,34 @@ type Props = {
   children: ReactNode;
   footer?: ReactNode;
   panel?: boolean;
+  variant?: "login" | "register";
   onReady?: (api: GatekeeperApi) => void;
 };
 
-export function GatekeeperAuthLayout({ title, children, footer, panel = false, onReady }: Props) {
+export function GatekeeperAuthLayout({
+  title,
+  children,
+  footer,
+  panel = false,
+  variant = "login",
+  onReady,
+}: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<GatekeeperApi | null>(null);
 
   useEffect(() => {
     if (!rootRef.current) return;
-    const api = runGatekeeper(rootRef.current);
+    const api = runGatekeeper(rootRef.current, { variant });
     apiRef.current = api;
     onReady?.(api);
     return () => {
       api.destroy();
       apiRef.current = null;
     };
-  }, [onReady]);
+  }, [onReady, variant]);
 
   return (
-    <div className="gk-root" ref={rootRef}>
+    <div className="gk-root" ref={rootRef} data-gk-variant={variant}>
       <canvas id="universe-canvas" className="gk-canvas" aria-hidden="true" />
 
       <button id="skip-welcome-btn" type="button" className="gk-skip" hidden>
@@ -71,7 +79,7 @@ export function GatekeeperAuthLayout({ title, children, footer, panel = false, o
         <CharacterSvg />
 
         <div id="auth-form-layer" className={`gk-form-layer${panel ? " is-panel" : ""}`}>
-          <h1>{title}</h1>
+          <h1 className="font-editorial">{title}</h1>
           {children}
         </div>
       </main>

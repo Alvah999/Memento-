@@ -12,13 +12,20 @@ export type GatekeeperMode =
   | "welcome_bow"
   | "welcome_enter";
 
+export type GatekeeperAuthVariant = "login" | "register";
+
 export type GatekeeperApi = {
   setMode: (mode: GatekeeperMode) => void;
+  setAuthVariant: (variant: GatekeeperAuthVariant) => void;
   showLoading: () => void;
   showError: () => void;
   playWelcome: (firstName: string) => Promise<void>;
   resetIdle: () => void;
   destroy: () => void;
+};
+
+export type GatekeeperOptions = {
+  variant?: GatekeeperAuthVariant;
 };
 
 type Rig = {
@@ -119,7 +126,8 @@ function el<T extends Element>(id: string) {
   return document.getElementById(id) as T | null;
 }
 
-export function runGatekeeper(root: HTMLElement): GatekeeperApi {
+export function runGatekeeper(root: HTMLElement, options: GatekeeperOptions = {}): GatekeeperApi {
+  let authVariant: GatekeeperAuthVariant = options.variant ?? "login";
   const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const cleanups: Array<() => void> = [];
   const timers: number[] = [];
@@ -188,6 +196,7 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
   const footR = el<SVGGElement>("foot-right");
   const shadowL = el<SVGEllipseElement>("shadow-left");
   const shadowR = el<SVGEllipseElement>("shadow-right");
+  const shadowGround = el<SVGEllipseElement>("shadow-ground");
   const armLShape = el<SVGPathElement>("arm-left-shape");
   const armLHl = el<SVGPathElement>("arm-left-hl");
   const handL = el<SVGGElement>("hand-left");
@@ -385,31 +394,42 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
         width * 0.5, height * 0.5, Math.max(width, height) * 0.88,
       );
       bgGrad.addColorStop(0, "#FFFFFF");
-      bgGrad.addColorStop(0.45, "#F8F6FF");
-      bgGrad.addColorStop(0.82, "#EAE4FC");
-      bgGrad.addColorStop(1, "#DED4FA");
+      bgGrad.addColorStop(0.38, "#F8F6FF");
+      bgGrad.addColorStop(0.72, "#EAE4FC");
+      bgGrad.addColorStop(1, "#D8CEF8");
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
       const bloom1 = ctx.createRadialGradient(
         width * 0.24 + nx * 55, height * 0.28 + ny * 45, 10,
-        width * 0.24 + nx * 55, height * 0.28 + ny * 45, width * 0.38,
+        width * 0.24 + nx * 55, height * 0.28 + ny * 45, width * 0.42,
       );
-      bloom1.addColorStop(0, "rgba(112, 70, 232, 0.14)");
-      bloom1.addColorStop(0.5, "rgba(234, 228, 252, 0.22)");
+      bloom1.addColorStop(0, "rgba(112, 70, 232, 0.18)");
+      bloom1.addColorStop(0.45, "rgba(234, 228, 252, 0.28)");
       bloom1.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = bloom1;
       ctx.fillRect(0, 0, width, height);
 
       const bloom2 = ctx.createRadialGradient(
         width * 0.78 - nx * 45, height * 0.72 - ny * 35, 10,
-        width * 0.78 - nx * 45, height * 0.72 - ny * 35, width * 0.42,
+        width * 0.78 - nx * 45, height * 0.72 - ny * 35, width * 0.46,
       );
-      bloom2.addColorStop(0, "rgba(91, 53, 201, 0.12)");
-      bloom2.addColorStop(0.6, "rgba(234, 228, 252, 0.18)");
+      bloom2.addColorStop(0, "rgba(91, 53, 201, 0.16)");
+      bloom2.addColorStop(0.55, "rgba(234, 228, 252, 0.22)");
       bloom2.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = bloom2;
       ctx.fillRect(0, 0, width, height);
+
+      // Soft lavender ground plane for a grounded stage feel.
+      const ground = ctx.createRadialGradient(
+        width * 0.5, height * 0.92, 20,
+        width * 0.5, height * 0.88, width * 0.55,
+      );
+      ground.addColorStop(0, "rgba(91, 53, 201, 0.10)");
+      ground.addColorStop(0.55, "rgba(234, 228, 252, 0.22)");
+      ground.addColorStop(1, "rgba(248, 246, 255, 0)");
+      ctx.fillStyle = ground;
+      ctx.fillRect(0, height * 0.62, width, height * 0.38);
 
       const isPortalOpen = rig.mode === "welcome_pull" || rig.mode === "welcome_bow" || rig.mode === "welcome_enter";
       for (let layer = 0; layer < 3; layer++) {
@@ -537,7 +557,16 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
           tWiden = 0.25; tBrowL = -5; tBrowR = -5;
           mouthD = "M -18 40 Q 0 56 18 40";
         } else if (rig.mode === "idle") {
-          if (distHandL < 95) {
+          if (authVariant === "register") {
+            // Curious lean when switching to signup — slightly wider eyes + tilt.
+            tWiden = 0.22;
+            tBrowL = -4 + Math.sin(t * 1.1) * 1.2;
+            tBrowR = -3 + Math.cos(t * 1.05) * 1.1;
+            tBtilt = 2.4 + nx * 1.4;
+            tBy = -3 + Math.sin(t * 1.7) * 1.5;
+            tLx = 168; tLy = 396; tRx = 592; tRy = 396;
+            mouthD = "M -14 41 Q 0 54 14 41";
+          } else if (distHandL < 95) {
             tLx = Math.max(85, Math.min(200, svgPtr.x + 12));
             tLy = Math.max(250, Math.min(440, svgPtr.y));
             tHandLRot = 40; tBrowL = -3;
@@ -635,13 +664,13 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
         const hipR = toWorld(434, 536);
 
         const ikArmL = solveIK(shL.x, shL.y, rig.lx, rig.ly, 92, 86, false);
-        const armLGeo = buildTaperedLimb(shL.x, shL.y, ikArmL.jx, ikArmL.jy, ikArmL.ex, ikArmL.ey, 15, 11.5, 8.5);
+        const armLGeo = buildTaperedLimb(shL.x, shL.y, ikArmL.jx, ikArmL.jy, ikArmL.ex, ikArmL.ey, 16.5, 12.5, 9.5);
         armLShape.setAttribute("d", armLGeo.d);
         armLHl?.setAttribute("d", armLGeo.hl);
         handL?.setAttribute("transform", `translate(${ikArmL.ex.toFixed(1)}, ${ikArmL.ey.toFixed(1)}) rotate(${rig.handLRot.toFixed(1)})`);
 
         const ikArmR = solveIK(shR.x, shR.y, rig.rx, rig.ry, 92, 86, true);
-        const armRGeo = buildTaperedLimb(shR.x, shR.y, ikArmR.jx, ikArmR.jy, ikArmR.ex, ikArmR.ey, 15, 11.5, 8.5);
+        const armRGeo = buildTaperedLimb(shR.x, shR.y, ikArmR.jx, ikArmR.jy, ikArmR.ex, ikArmR.ey, 16.5, 12.5, 9.5);
         armRShape.setAttribute("d", armRGeo.d);
         armRHl?.setAttribute("d", armRGeo.hl);
         handR?.setAttribute("transform", `translate(${ikArmR.ex.toFixed(1)}, ${ikArmR.ey.toFixed(1)}) rotate(${rig.handRRot.toFixed(1)})`);
@@ -655,18 +684,25 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
         const footRY = rig.rfy;
 
         const ikLegL = solveStraightLimb(hipL.x, hipL.y, footLX, footLY, 75, 73);
-        const legLGeo = buildTaperedLimb(hipL.x, hipL.y, ikLegL.jx, ikLegL.jy, ikLegL.ex, ikLegL.ey, 17, 13, 10);
+        const legLGeo = buildTaperedLimb(hipL.x, hipL.y, ikLegL.jx, ikLegL.jy, ikLegL.ex, ikLegL.ey, 18.5, 14, 11);
         legLShape.setAttribute("d", legLGeo.d);
         legLHl?.setAttribute("d", legLGeo.hl);
         footL?.setAttribute("transform", `translate(${ikLegL.ex.toFixed(1)}, ${ikLegL.ey.toFixed(1)})`);
         shadowL?.setAttribute("cx", ikLegL.ex.toFixed(1));
 
         const ikLegR = solveStraightLimb(hipR.x, hipR.y, footRX, footRY, 75, 73);
-        const legRGeo = buildTaperedLimb(hipR.x, hipR.y, ikLegR.jx, ikLegR.jy, ikLegR.ex, ikLegR.ey, 17, 13, 10);
+        const legRGeo = buildTaperedLimb(hipR.x, hipR.y, ikLegR.jx, ikLegR.jy, ikLegR.ex, ikLegR.ey, 18.5, 14, 11);
         legRShape.setAttribute("d", legRGeo.d);
         legRHl?.setAttribute("d", legRGeo.hl);
         footR?.setAttribute("transform", `translate(${ikLegR.ex.toFixed(1)}, ${ikLegR.ey.toFixed(1)})`);
         shadowR?.setAttribute("cx", ikLegR.ex.toFixed(1));
+
+        const midFootX = (ikLegL.ex + ikLegR.ex) * 0.5;
+        shadowGround?.setAttribute("cx", midFootX.toFixed(1));
+        shadowGround?.setAttribute(
+          "rx",
+          Math.max(96, Math.abs(ikLegR.ex - ikLegL.ex) * 0.72 + 48).toFixed(1),
+        );
 
         const eyeLRect = eyeLeftGroup?.getBoundingClientRect();
         const eyeRRect = eyeRightGroup?.getBoundingClientRect();
@@ -723,6 +759,7 @@ export function runGatekeeper(root: HTMLElement): GatekeeperApi {
 
   const api: GatekeeperApi = {
     setMode: (mode) => { rig.mode = mode; },
+    setAuthVariant: (variant) => { authVariant = variant; },
     showLoading: () => {
       rig.isTypingLocked = false;
       rig.mode = "loading";

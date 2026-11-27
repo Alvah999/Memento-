@@ -7,6 +7,7 @@
   --gk-mist: #eae4fc;
   --gk-soft: #f8f6ff;
   --gk-surface: #ffffff;
+  --gk-muted: #77718f;
   --gk-outline: #6a647f;
   --gk-error: #ba1a1a;
   --gk-error-bg: #ffdad6;
@@ -19,10 +20,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--gk-surface);
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 18%, rgba(255, 255, 255, 0.95) 0%, transparent 70%),
+    radial-gradient(ellipse 90% 60% at 50% 100%, rgba(234, 228, 252, 0.85) 0%, transparent 65%),
+    linear-gradient(180deg, #f8f6ff 0%, #ffffff 42%, #eae4fc 100%);
   color: var(--gk-ink);
   font-family: Inter, "Plus Jakarta Sans", sans-serif;
-  padding: 24px 16px 96px;
+  padding: 24px 16px 48px;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -224,14 +228,15 @@
 }
 
 .gk-form-layer h1 {
-  font-size: 24px;
-  font-weight: 700;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(26px, 4.2vw, 32px);
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: #fff;
-  margin: 0 0 10px;
-  line-height: 1.2;
+  margin: 0 0 12px;
+  line-height: 1.15;
   text-align: center;
-  text-shadow: 0 2px 12px rgba(62, 31, 153, 0.45);
+  text-shadow: 0 2px 14px rgba(62, 31, 153, 0.5);
 }
 
 .gk-form {
@@ -249,29 +254,53 @@
 
 .gk-field {
   display: grid;
-  gap: 4px;
+  gap: 5px;
+}
+.gk-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 .gk-field label {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.92);
+  letter-spacing: 0.01em;
+}
+.gk-forgot {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.gk-forgot:hover {
+  color: #fff;
+  text-decoration: underline;
 }
 .gk-field input,
 .gk-field select {
   width: 100%;
-  height: 40px;
+  height: 42px;
   padding: 0 14px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #fff;
   font-size: 14px;
   color: var(--gk-ink);
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.45);
   outline: none;
   box-sizing: border-box;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 1px 2px rgba(23, 21, 44, 0.04);
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+.gk-field input::placeholder {
+  color: var(--gk-muted);
 }
 .gk-field input:focus,
 .gk-field select:focus {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.88), 0 4px 14px rgba(62, 31, 153, 0.18);
 }
 .gk-field-password {
   position: relative;
@@ -327,18 +356,25 @@
 
 .gk-submit {
   width: 100%;
-  height: 40px;
+  height: 44px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #fff;
   color: var(--gk-primary-deep);
   font-size: 14px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: background 120ms ease;
+  box-shadow: 0 8px 20px rgba(62, 31, 153, 0.18);
+  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
 }
-.gk-submit:hover:not(:disabled) { background: var(--gk-mist); }
-.gk-submit:disabled { opacity: 0.82; cursor: wait; }
+.gk-submit:hover:not(:disabled) {
+  background: var(--gk-mist);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(62, 31, 153, 0.22);
+}
+.gk-submit:active:not(:disabled) { transform: translateY(0); }
+.gk-submit:disabled { opacity: 0.82; cursor: wait; box-shadow: none; }
 
 .gk-links {
   display: flex;
@@ -355,46 +391,6 @@
   text-shadow: 0 1px 8px rgba(62, 31, 153, 0.55);
 }
 .gk-links a:hover { color: #fff; text-decoration: underline; }
-
-.gk-demos-bar {
-  position: fixed;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  z-index: 45;
-  width: min(720px, calc(100vw - 24px));
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: center;
-  padding: 8px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid var(--gk-mist);
-  backdrop-filter: blur(10px);
-}
-.gk-demos-bar button {
-  border: 1px solid var(--gk-mist);
-  background: #fff;
-  color: var(--gk-ink);
-  border-radius: 8px;
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-  line-height: 1.25;
-}
-.gk-demos-bar button small {
-  display: block;
-  font-weight: 400;
-  color: var(--gk-outline);
-  font-size: 10px;
-}
-.gk-demos-bar button:hover {
-  border-color: var(--gk-primary);
-  color: var(--gk-primary-deep);
-}
 
 .gk-mode-tabs {
   display: flex;
@@ -422,7 +418,7 @@
 
 @media (max-width: 640px) {
   .gk-root {
-    padding: 8px 8px 112px;
+    padding: 8px 8px 40px;
     align-items: flex-start;
     justify-content: flex-start;
     /* Allow the whole auth stage to scroll when the register form or
@@ -463,13 +459,7 @@
   .gk-form-layer.is-panel {
     max-height: none;
   }
-  .gk-form-layer h1 { margin-bottom: 10px; font-size: 22px; }
-  .gk-demos-bar {
-    bottom: 8px;
-    padding: 6px;
-    gap: 4px;
-  }
-  .gk-demos-bar button { padding: 5px 8px; font-size: 10px; }
+  .gk-form-layer h1 { margin-bottom: 10px; font-size: 24px; }
   .gk-welcome { top: 4%; }
 }
 

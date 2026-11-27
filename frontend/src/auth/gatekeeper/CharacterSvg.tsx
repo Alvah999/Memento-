@@ -26,8 +26,8 @@ export function CharacterSvg() {
           <stop offset="100%" stopColor="#4826AB" />
         </linearGradient>
         <radialGradient id="foot-satin" cx="42%" cy="28%" r="70%">
-          <stop offset="0%" stopColor="#7E57EB" />
-          <stop offset="65%" stopColor="#5B35C9" />
+          <stop offset="0%" stopColor="#8A63F2" />
+          <stop offset="55%" stopColor="#5B35C9" />
           <stop offset="100%" stopColor="#3C1E94" />
         </radialGradient>
         <radialGradient id="sclera-grad" cx="45%" cy="35%" r="65%">
@@ -41,29 +41,35 @@ export function CharacterSvg() {
         <clipPath id="clip-eye-r">
           <ellipse cx="0" cy="0" rx="37" ry="28" />
         </clipPath>
-        <filter id="soft-shadow" x="-30%" y="-30%" width="160%" height="160%">
-          <feGaussianBlur stdDeviation="4" />
+        <filter id="soft-shadow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="7" />
+        </filter>
+        <filter id="ground-shadow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="10" />
         </filter>
       </defs>
 
-      <ellipse id="shadow-left" cx="326" cy="690" rx="38" ry="9" fill="#5B35C9" fillOpacity="0.22" filter="url(#soft-shadow)" />
-      <ellipse id="shadow-right" cx="434" cy="690" rx="38" ry="9" fill="#5B35C9" fillOpacity="0.22" filter="url(#soft-shadow)" />
+      <ellipse id="shadow-ground" cx="380" cy="698" rx="118" ry="16" fill="#5B35C9" fillOpacity="0.18" filter="url(#ground-shadow)" />
+      <ellipse id="shadow-left" cx="326" cy="692" rx="42" ry="10" fill="#5B35C9" fillOpacity="0.28" filter="url(#soft-shadow)" />
+      <ellipse id="shadow-right" cx="434" cy="692" rx="42" ry="10" fill="#5B35C9" fillOpacity="0.28" filter="url(#soft-shadow)" />
 
       <g id="legs-layer">
         <g id="leg-left">
           <path id="leg-left-shape" d="" fill="url(#limb-satin-l)" />
-          <path id="leg-left-hl" d="" fill="none" stroke="#FFFFFF" strokeOpacity="0.26" strokeWidth="3.5" strokeLinecap="round" />
+          <path id="leg-left-hl" d="" fill="none" stroke="#FFFFFF" strokeOpacity="0.30" strokeWidth="3.8" strokeLinecap="round" />
           <g id="foot-left" transform="translate(326, 684)">
-            <path d="M -22 4 C -24 -12 10 -15 26 2 C 29 9 -18 11 -22 4 Z" fill="url(#foot-satin)" />
-            <path d="M -15 1 C -14 -7 8 -9 19 1" fill="none" stroke="#FFFFFF" strokeOpacity="0.32" strokeWidth="2.2" strokeLinecap="round" />
+            <ellipse cx="2" cy="6" rx="24" ry="8" fill="#3E1F99" fillOpacity="0.22" />
+            <path d="M -24 5 C -26 -10 8 -16 28 3 C 30 10 -20 12 -24 5 Z" fill="url(#foot-satin)" />
+            <path d="M -16 1 C -14 -8 10 -10 20 1" fill="none" stroke="#FFFFFF" strokeOpacity="0.38" strokeWidth="2.4" strokeLinecap="round" />
           </g>
         </g>
         <g id="leg-right">
           <path id="leg-right-shape" d="" fill="url(#limb-satin-r)" />
-          <path id="leg-right-hl" d="" fill="none" stroke="#FFFFFF" strokeOpacity="0.26" strokeWidth="3.5" strokeLinecap="round" />
+          <path id="leg-right-hl" d="" fill="none" stroke="#FFFFFF" strokeOpacity="0.30" strokeWidth="3.8" strokeLinecap="round" />
           <g id="foot-right" transform="translate(434, 684)">
-            <path d="M -26 2 C -10 -15 24 -12 22 4 C 18 11 -29 9 -26 2 Z" fill="url(#foot-satin)" />
-            <path d="M -19 1 C -8 -9 14 -7 15 1" fill="none" stroke="#FFFFFF" strokeOpacity="0.32" strokeWidth="2.2" strokeLinecap="round" />
+            <ellipse cx="-2" cy="6" rx="24" ry="8" fill="#3E1F99" fillOpacity="0.22" />
+            <path d="M -28 3 C -10 -16 26 -10 24 5 C 20 12 -26 11 -28 3 Z" fill="url(#foot-satin)" />
+            <path d="M -20 1 C -8 -10 14 -8 16 1" fill="none" stroke="#FFFFFF" strokeOpacity="0.38" strokeWidth="2.4" strokeLinecap="round" />
           </g>
         </g>
       </g>
@@ -80,18 +86,21 @@ export function CharacterSvg() {
           stroke="url(#body-rim-sheen)"
           strokeWidth="2"
         />
-        <ellipse cx="348" cy="96" rx="108" ry="30" fill="#FFFFFF" fillOpacity="0.09" />
+        <ellipse cx="338" cy="92" rx="118" ry="34" fill="#FFFFFF" fillOpacity="0.14" />
+        <ellipse cx="420" cy="210" rx="70" ry="120" fill="#FFFFFF" fillOpacity="0.05" />
+        <ellipse cx="300" cy="340" rx="48" ry="90" fill="#3E1F99" fillOpacity="0.10" />
 
         <g id="door-handle-group" transform="translate(524, 326)">
           <rect x="-4" y="-18" width="14" height="38" rx="7" fill="#EAE4FC" />
-          <rect x="-2" y="-16" width="5" height="34" rx="2.5" fill="#FFFFFF" fillOpacity="0.7" />
+          <rect x="-2" y="-16" width="5" height="34" rx="2.5" fill="#FFFFFF" fillOpacity="0.78" />
           <g id="handle-lever" style={{ transformOrigin: "3px 0px", transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)" }}>
-            <circle cx="3" cy="0" r="6" fill="#FFFFFF" />
+            <circle cx="3" cy="0" r="6.5" fill="#FFFFFF" />
+            <circle cx="1" cy="-1.5" r="2.2" fill="#EAE4FC" fillOpacity="0.85" />
             <path d="M 3 0 L -18 0" stroke="#FFFFFF" strokeWidth="4.5" strokeLinecap="round" />
           </g>
         </g>
 
-        <text x="380" y="98" textAnchor="middle" fill="#FFFFFF" fillOpacity="0.88" fontSize="11" fontWeight="600" letterSpacing="3.2">
+        <text x="380" y="98" textAnchor="middle" fill="#FFFFFF" fillOpacity="0.92" fontSize="12" fontWeight="600" letterSpacing="3.6">
           MEMENTOS
         </text>
 
@@ -138,26 +147,28 @@ export function CharacterSvg() {
           <path id="arm-left-shape" d="" fill="url(#limb-satin-l)" />
           <path id="arm-left-hl" d="" fill="none" stroke="#FFFFFF" strokeOpacity="0.28" strokeWidth="3" strokeLinecap="round" />
           <g id="hand-left" transform="translate(152, 412)">
-            <ellipse cx="0" cy="0" rx="14" ry="13" fill="#7046E8" />
-            <ellipse cx="-2" cy="-2" rx="9" ry="7" fill="#8C6AF0" fillOpacity="0.55" />
-            <path d="M -10 -3 C -19 2 -20 11 -14 13" fill="none" stroke="#5B35C9" strokeWidth="5.2" strokeLinecap="round" />
-            <path d="M -7 8 C -9 21 -6 26 -3 26" fill="none" stroke="#683FE0" strokeWidth="5" strokeLinecap="round" />
-            <path d="M -1 9 C -1 23 1 28 4 27" fill="none" stroke="#683FE0" strokeWidth="5" strokeLinecap="round" />
-            <path d="M 5 8 C 6 21 8 25 10 24" fill="none" stroke="#683FE0" strokeWidth="4.6" strokeLinecap="round" />
-            <path d="M 10 5 C 13 15 15 19 16 17" fill="none" stroke="#5B35C9" strokeWidth="4.2" strokeLinecap="round" />
+            <ellipse cx="0" cy="0" rx="15" ry="14" fill="#7046E8" />
+            <ellipse cx="-2" cy="-3" rx="10" ry="8" fill="#8C6AF0" fillOpacity="0.62" />
+            <ellipse cx="3" cy="2" rx="5" ry="4" fill="#5B35C9" fillOpacity="0.28" />
+            <path d="M -11 -4 C -20 1 -21 12 -14 14" fill="none" stroke="#5B35C9" strokeWidth="5.4" strokeLinecap="round" />
+            <path d="M -7 8 C -9 22 -6 28 -2 27" fill="none" stroke="#683FE0" strokeWidth="5.2" strokeLinecap="round" />
+            <path d="M -1 10 C -1 24 1 29 4 28" fill="none" stroke="#683FE0" strokeWidth="5.2" strokeLinecap="round" />
+            <path d="M 5 9 C 6 22 8 26 11 25" fill="none" stroke="#683FE0" strokeWidth="4.8" strokeLinecap="round" />
+            <path d="M 10 5 C 14 16 16 20 17 18" fill="none" stroke="#5B35C9" strokeWidth="4.4" strokeLinecap="round" />
           </g>
         </g>
         <g id="arm-right">
           <path id="arm-right-shape" d="" fill="url(#limb-satin-r)" />
-          <path id="arm-right-hl" d="" fill="none" stroke="#FFFFFF" strokeOpacity="0.28" strokeWidth="3" strokeLinecap="round" />
+          <path id="arm-right-hl" d="" fill="none" stroke="#FFFFFF" strokeOpacity="0.30" strokeWidth="3.2" strokeLinecap="round" />
           <g id="hand-right" transform="translate(608, 412)">
-            <ellipse cx="0" cy="0" rx="14" ry="13" fill="#7046E8" />
-            <ellipse cx="2" cy="-2" rx="9" ry="7" fill="#8C6AF0" fillOpacity="0.55" />
-            <path d="M 10 -3 C 19 2 20 11 14 13" fill="none" stroke="#5B35C9" strokeWidth="5.2" strokeLinecap="round" />
-            <path d="M 7 8 C 9 21 6 26 3 26" fill="none" stroke="#683FE0" strokeWidth="5" strokeLinecap="round" />
-            <path d="M 1 9 C 1 23 -1 28 -4 27" fill="none" stroke="#683FE0" strokeWidth="5" strokeLinecap="round" />
-            <path d="M -5 8 C -6 21 -8 25 -10 24" fill="none" stroke="#683FE0" strokeWidth="4.6" strokeLinecap="round" />
-            <path d="M -10 5 C -13 15 -15 19 -16 17" fill="none" stroke="#5B35C9" strokeWidth="4.2" strokeLinecap="round" />
+            <ellipse cx="0" cy="0" rx="15" ry="14" fill="#7046E8" />
+            <ellipse cx="2" cy="-3" rx="10" ry="8" fill="#8C6AF0" fillOpacity="0.62" />
+            <ellipse cx="-3" cy="2" rx="5" ry="4" fill="#5B35C9" fillOpacity="0.28" />
+            <path d="M 11 -4 C 20 1 21 12 14 14" fill="none" stroke="#5B35C9" strokeWidth="5.4" strokeLinecap="round" />
+            <path d="M 7 8 C 9 22 6 28 2 27" fill="none" stroke="#683FE0" strokeWidth="5.2" strokeLinecap="round" />
+            <path d="M 1 10 C 1 24 -1 29 -4 28" fill="none" stroke="#683FE0" strokeWidth="5.2" strokeLinecap="round" />
+            <path d="M -5 9 C -6 22 -8 26 -11 25" fill="none" stroke="#683FE0" strokeWidth="4.8" strokeLinecap="round" />
+            <path d="M -10 5 C -14 16 -16 20 -17 18" fill="none" stroke="#5B35C9" strokeWidth="4.4" strokeLinecap="round" />
           </g>
         </g>
       </g>
