@@ -1,57 +1,65 @@
-# Cloudflare Pages Free — MEMENTO OS SPA
+# Cloudflare — MEMENTO OS SPA
 
-Production SPA target after Singapore supabase cutover acceptance.
+GitHub is already connected. Production target is the Cloudflare **`memento`** Workers Builds / Pages service (account `f037fcb978acdbaacdc9e9ee523e6de4`). Do not use Wrangler OAuth from agents for this cutover.
 
-## Project settings
+## Workers Builds settings (current GitHub integration)
+
+Dashboard → Workers & Pages → **memento** → Settings:
 
 | Setting | Value |
 |---------|--------|
+| Build command | `npm run cf:build` |
+| Deploy command | leave default / Wrangler deploy from `wrangler.toml` |
+| Root directory | `/` (repo root — contains `wrangler.toml`) |
+| Node version | `20` (`NODE_VERSION=20`) |
+
+`wrangler.toml` serves `frontend/dist` as static assets with SPA `not_found_handling`.
+
+### Alternative: Cloudflare Pages project
+
+If you recreate as Pages instead of Workers Builds:
+
+| Setting | Value |
+|---------|--------|
+| Framework preset | Vite |
 | Root directory | `frontend` |
 | Build command | `npm ci && npm run build` |
-| Output directory | `dist` |
+| Build output directory | `dist` |
 | Node | `20` |
 
-## Environment variables (Pages → Settings → Environment variables)
+## Production environment variables
 
-### After supabase cutover (target)
+Inject at **build** time (Vite embeds them):
 
 | Name | Value |
 |------|--------|
+| `NODE_VERSION` | `20` |
 | `VITE_DATA_BACKEND` | `supabase` |
 | `VITE_SUPABASE_URL` | `https://rtlmuclxvwdmoziwnzri.supabase.co` |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Singapore **publishable** key only |
-| `VITE_SUPABASE_ANON_KEY` | optional alias of publishable |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Singapore publishable key (Dashboard → API) |
+| `VITE_SUPABASE_ANON_KEY` | Same as publishable/anon |
 
-**Never** set service-role keys in Pages.
+**Never** set service-role keys. **Do not** set `VITE_API_BASE` for supabase mode.
 
-### Django mode (pre-cutover or rollback)
+## SPA routing
 
-Cloudflare Pages Free does **not** proxy `/api`. Same-origin `/api` will 404
-(see `frontend/public/_redirects`). Always set an absolute Django origin:
+- Workers assets: `not_found_handling = "single-page-application"` in `wrangler.toml`
+- Pages: `frontend/public/_redirects` (`/api/*` → JSON 404; `/*` → `index.html`)
+
+## Deploy
+
+1. Confirm build env vars above.
+2. Push to the connected branch **or** Deployments → **Retry** on latest commit.
+3. Open the `*.workers.dev` / custom domain URL → `/login`.
+
+## Django rollback
 
 | Name | Value |
 |------|--------|
 | `VITE_DATA_BACKEND` | `django` |
 | `VITE_FORCE_API_BASE` | `1` |
-| `VITE_API_BASE` | Absolute Django origin (e.g. `https://api.example.com`) |
+| `VITE_API_BASE` | Absolute Django API origin |
 
-Ensure Django `CORS_ALLOWED_ORIGINS` / CSRF trusted origins include the Pages hostname.
+## Seoul
 
-## SPA routing
-
-`frontend/public/_redirects`:
-
-```
-/api/*    /api-not-proxied.json   404
-/*        /index.html             200
-```
-
-`/api/*` is excluded from the SPA catch-all on purpose so Django login/CSRF
-never receive HTML. Supabase mode does not call same-origin `/api`.
-
-## Rollback
-
-1. Set `VITE_DATA_BACKEND=django`.
-2. Set `VITE_FORCE_API_BASE=1` and absolute `VITE_API_BASE`.
-3. Redeploy Pages.
-4. Django continues on Singapore Postgres pooler; leave Seoul untouched.
+Do not point any production Cloudflare env at `njblvebphfsahfhsupfo`.

@@ -1,124 +1,125 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { GatekeeperAuthLayout } from "../auth/gatekeeper/GatekeeperAuthLayout";
+import { extractFirstName, GatekeeperApi } from "../auth/gatekeeper/runGatekeeper";
 import { registerAccount, signIn } from "../lib/auth";
-import { mn } from "../lib/mn";
 import { useApp } from "../App";
-import { Field } from "../ui";
-
-const demos = [
-  ["admin@memento.mn", "Супер админ"],
-  ["ceo@memento.mn", "Гүйцэтгэх захирал"],
-  ["manager@memento.mn", "Менежер"],
-  ["nomin@memento.mn", "Ажилтан"],
-  ["client@memento.mn", "Харилцагч"],
-] as const;
 
 export function LoginPage() {
   const { refresh } = useApp();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("manager@memento.mn");
-  const [password, setPassword] = useState("MementoDemo12");
+  const apiRef = useRef<GatekeeperApi | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [gateOpen, setGateOpen] = useState(false);
-  const [picked, setPicked] = useState("manager@memento.mn");
+
+  const onReady = useCallback((api: GatekeeperApi) => {
+    apiRef.current = api;
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setError("");
     setBusy(true);
-    setGateOpen(true);
+    apiRef.current?.showLoading();
     try {
       const me = await signIn(email, password);
       await refresh();
+      await apiRef.current?.playWelcome(extractFirstName(email));
       navigate(me.permissions.client ? "/portal" : "/");
     } catch (err) {
-      setGateOpen(false);
+      apiRef.current?.showError();
       setError(err instanceof Error ? err.message : "Нэвтэрч чадсангүй.");
-    } finally {
       setBusy(false);
     }
   }
 
-  function pickDemo(mail: string) {
-    setPicked(mail);
-    setEmail(mail);
-    setPassword("MementoDemo12");
-    setError("");
-  }
-
   return (
-    <div className={`auth${gateOpen ? " gate-open" : ""}`}>
-      <section className="auth-hero" aria-hidden="true">
-        <div className="mark">
-          <i>M</i> MEMENTO
+    <GatekeeperAuthLayout title="Тавтай морил." onReady={onReady}>
+      <nav className="gk-mode-tabs" aria-label="Auth">
+        <Link to="/login" className="is-active">Нэвтрэх</Link>
+        <Link to="/register">Бүртгүүлэх</Link>
+      </nav>
+
+      <form id="login-form" className="gk-form" onSubmit={submit} noValidate>
+        <div className="gk-field">
+          <label htmlFor="gk-email">И-мэйл</label>
+          <input
+            id="gk-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@memento.mn"
+            autoComplete="email"
+            required
+          />
         </div>
-        <div className="brand-lockup">
-          <div className="product">
-            MEMENTO<span>OS</span>
+
+        <div className="gk-field">
+          <div className="gk-label-row">
+            <label htmlFor="gk-password">Нууц үг</label>
+            <a className="gk-forgot" href="#forgot" onClick={(e) => e.preventDefault()}>
+              Нууц үг мартсан?
+            </a>
           </div>
-        </div>
-        <div className="gate-bars" />
-      </section>
-      <section className="auth-panel">
-        <form className="panel" onSubmit={submit} aria-label={mn.action.login} aria-busy={busy}>
-          <h2>{mn.action.login}</h2>
-          {error && (
-            <div className="error" role="alert">
-              {error}
-            </div>
-          )}
-          <Field label={mn.field.email}>
+          <div className="gk-field-password">
             <input
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              type="email"
-              required
-              autoComplete="username"
-            />
-          </Field>
-          <Field label={mn.field.password}>
-            <input
+              id="gk-password"
+              type={showPassword ? "text" : "password"}
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              type="password"
-              required
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
               autoComplete="current-password"
+              required
             />
-          </Field>
-          <button className="btn copper" type="submit" disabled={busy}>
-            {busy ? mn.toast.loading : mn.action.login}
-          </button>
-          <div className="demo-grid" role="group" aria-label="Эрх">
-            {demos.map(([mail, label]) => (
-              <button
-                key={mail}
-                type="button"
-                className={picked === mail ? "is-picked" : undefined}
-                aria-pressed={picked === mail}
-                onClick={() => pickDemo(mail)}
-              >
-                {label}
-              </button>
-            ))}
+            <button
+              id="gk-toggle-password"
+              type="button"
+              className="gk-toggle-pw"
+              aria-label="Нууц үг харах"
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((v) => !v)}
+            >
+              <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+            </button>
           </div>
-          <Link to="/register">{mn.action.register}</Link>
-        </form>
-      </section>
-    </div>
+        </div>
+
+        {error ? <p id="auth-error" role="alert" className="gk-error">{error}</p> : null}
+
+        <div>
+          <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
+            Нэвтрэх
+          </button>
+        </div>
+      </form>
+    </GatekeeperAuthLayout>
   );
 }
 
 export function RegisterPage() {
+  const apiRef = useRef<GatekeeperApi | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const onReady = useCallback((api: GatekeeperApi) => {
+    apiRef.current = api;
+    api.setAuthVariant("register");
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     setError("");
+    setMessage("");
     setBusy(true);
+    apiRef.current?.showLoading();
     try {
       const result = await registerAccount({
         first_name: String(form.get("first_name") || ""),
@@ -128,8 +129,10 @@ export function RegisterPage() {
         password: String(form.get("password") || ""),
         password_confirm: String(form.get("password_confirm") || ""),
       });
+      apiRef.current?.resetIdle();
       setMessage(result.message);
     } catch (err) {
+      apiRef.current?.showError();
       setError(err instanceof Error ? err.message : "Бүртгэж чадсангүй.");
     } finally {
       setBusy(false);
@@ -137,55 +140,80 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="auth">
-      <section className="auth-hero" aria-hidden="true">
-        <div className="mark">
-          <i>M</i> MEMENTO
-        </div>
-        <div className="brand-lockup">
-          <div className="product">
-            MEMENTO<span>OS</span>
+    <GatekeeperAuthLayout title="Бүртгүүлэх." panel variant="register" onReady={onReady}>
+      <nav className="gk-mode-tabs" aria-label="Auth">
+        <Link to="/login">Нэвтрэх</Link>
+        <Link to="/register" className="is-active">Бүртгүүлэх</Link>
+      </nav>
+
+      <form id="register-form" className="gk-form is-register" onSubmit={submit} noValidate>
+        <div className="gk-field" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div>
+            <label htmlFor="gk-first-name">Нэр</label>
+            <input id="gk-first-name" name="first_name" required autoComplete="given-name" />
+          </div>
+          <div>
+            <label htmlFor="gk-last-name">Овог</label>
+            <input id="gk-last-name" name="last_name" required autoComplete="family-name" />
           </div>
         </div>
-        <div className="gate-bars" />
-      </section>
-      <section className="auth-panel">
-        <form className="panel" onSubmit={submit} aria-label={mn.action.register} aria-busy={busy}>
-          <h2>{mn.action.register}</h2>
-          {error && (
-            <div className="error" role="alert">
-              {error}
-            </div>
-          )}
-          {message && (
-            <div className="card" role="status">
-              {message}
-            </div>
-          )}
-          <Field label={mn.field.firstName}>
-            <input name="first_name" required autoComplete="given-name" />
-          </Field>
-          <Field label={mn.field.lastName}>
-            <input name="last_name" required autoComplete="family-name" />
-          </Field>
-          <Field label={mn.field.email}>
-            <input name="email" type="email" required autoComplete="email" />
-          </Field>
-          <Field label={mn.field.phone}>
-            <input name="phone" autoComplete="tel" />
-          </Field>
-          <Field label={mn.field.password}>
-            <input name="password" type="password" minLength={12} required autoComplete="new-password" />
-          </Field>
-          <Field label={mn.field.passwordAgain}>
-            <input name="password_confirm" type="password" minLength={12} required autoComplete="new-password" />
-          </Field>
-          <button className="btn" type="submit" disabled={busy}>
-            {busy ? mn.toast.loading : mn.action.send}
+        <div className="gk-field">
+          <label htmlFor="gk-email">И-мэйл</label>
+          <input id="gk-email" name="email" type="email" required autoComplete="email" placeholder="name@memento.mn" />
+        </div>
+        <div className="gk-field">
+          <label htmlFor="gk-phone">Утас</label>
+          <input id="gk-phone" name="phone" type="tel" autoComplete="tel" />
+        </div>
+        <div className="gk-field">
+          <label htmlFor="gk-password">Нууц үг</label>
+          <div className="gk-field-password">
+            <input
+              id="gk-password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              minLength={12}
+              required
+              autoComplete="new-password"
+              placeholder="••••••••••••"
+            />
+            <button
+              id="gk-toggle-password"
+              type="button"
+              className="gk-toggle-pw"
+              aria-label="Нууц үг харах"
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((v) => !v)}
+            >
+              <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+            </button>
+          </div>
+        </div>
+        <div className="gk-field">
+          <label htmlFor="gk-password-confirm">Давтах</label>
+          <input
+            id="gk-password-confirm"
+            name="password_confirm"
+            type={showPassword ? "text" : "password"}
+            minLength={12}
+            required
+            autoComplete="new-password"
+          />
+        </div>
+
+        {error ? <p role="alert" className="gk-error">{error}</p> : null}
+        {message ? <p className="gk-success">{message}</p> : null}
+
+        <div>
+          <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
+            Бүртгүүлэх
           </button>
-          <Link to="/login">{mn.action.back}</Link>
-        </form>
-      </section>
-    </div>
+        </div>
+
+        <div className="gk-links">
+          <Link to="/login">Нэвтрэх рүү буцах</Link>
+        </div>
+      </form>
+    </GatekeeperAuthLayout>
   );
 }
