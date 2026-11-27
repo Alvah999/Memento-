@@ -1,10 +1,10 @@
 # MEMENTO OS — Supabase-First Migration Plan
 
-**Status:** Phase 1 complete (analysis + matrix). Incremental dual-run with Django preserved.  
-**Target region:** Seoul (`ap-northeast-2`) — project `memento-os-seoul`.  
-**Legacy host:** `memento-os` (`ap-southeast-1`) remains Django Postgres until cutover.  
-**Frontend:** React + Vite UI preserved (no redesign).  
-**Deploy:** Vercel SPA + (during transition) Django API; Edge Functions / Vercel `icn1` for privileged ops.
+**Status:** Superseded for production geography — see [`SINGAPORE_COMPATIBILITY_PLAN.md`](./SINGAPORE_COMPATIBILITY_PLAN.md).  
+**Production SoR:** Singapore (`ap-southeast-1`) — `rtlmuclxvwdmoziwnzri`.  
+**Cancelled:** Singapore → Seoul production migration. Seoul left untouched.  
+**Frontend:** React + Vite UI preserved (Gatekeeper / V1).  
+**Deploy:** Cloudflare Pages Free (target) + Django API dual-run until native cutover.
 
 ---
 

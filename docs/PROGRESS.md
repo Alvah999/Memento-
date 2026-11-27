@@ -1,5 +1,28 @@
 # Progress Log
 
+## 2026-11-27 (Asia/Ulaanbaatar) — Singapore permanent production SoR
+
+### Decision
+Product owner: Singapore `rtlmuclxvwdmoziwnzri` is the **permanent primary production backend**. Cancel Singapore→Seoul migration. Leave Seoul untouched.
+
+### Read-only audit
+- Singapore = Django ORM schema (`domain_*`, `accounts_user`) with live rows (6 users Argon2, 5 brands, 3 projects, …).
+- `auth.users` = 0; no `rpc_*`; no Storage buckets; RLS on with **no** policies (Django lock-down).
+- Native frontend (`VITE_DATA_BACKEND=supabase`) **cannot** cut over yet — genuine blockers documented in `docs/SINGAPORE_PRODUCTION_AUDIT.md`.
+- Brand UUIDs match Seoul native copy (reference only).
+
+### Safe work landed (no live DDL)
+- Audit + compatibility plan + encrypted backup runbook + Cloudflare Pages guide.
+- Retarget `.env.example`, `frontend/.env.example`, `supabase/config.toml`, `.cursor/mcp.json` to Singapore.
+- SPA `_redirects` for Pages; deployment docs updated; Seoul removed from active deploy targets.
+
+### Blocked on Amka approval
+1. Encrypted Singapore backup verification.  
+2. Additive native schema apply + ETL + Auth user creation on Singapore.  
+3. Then `VITE_DATA_BACKEND=supabase` + Cloudflare Pages production deploy.
+
+---
+
 ## 2026-11-25 (Asia/Ulaanbaatar) — Preview CORS / same-origin API
 
 ### Issue

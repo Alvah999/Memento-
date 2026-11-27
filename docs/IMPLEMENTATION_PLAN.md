@@ -1,8 +1,10 @@
 # MEMENTO OS — Implementation Plan (Production)
 
-Branch: `feature/supabase-production`  
-Seoul project: `memento-os-seoul` (`njblvebphfsahfhsupfo`, `ap-northeast-2`)  
-SPA (live): `https://memento-os-omega.vercel.app` · API (transition): `https://memento-os-api.vercel.app`
+**Production SoR:** Singapore `rtlmuclxvwdmoziwnzri` (`ap-southeast-1`)  
+Seoul (`njblvebphfsahfhsupfo`) left untouched — Singapore→Seoul migration cancelled.  
+SPA (live): `https://memento-os-omega.vercel.app` · API (dual-run): `https://memento-os-api.vercel.app`  
+Target SPA host: Cloudflare Pages Free ([`CLOUDFLARE_PAGES.md`](./CLOUDFLARE_PAGES.md))  
+Track: [`SINGAPORE_COMPATIBILITY_PLAN.md`](./SINGAPORE_COMPATIBILITY_PLAN.md) · target complete **2026-12-05**
 
 ## Phase status
 
@@ -16,8 +18,8 @@ SPA (live): `https://memento-os-omega.vercel.app` · API (transition): `https://
 | 5 Projects views | Table / Kanban / Gantt | Pending (needs Figma) |
 | 6 Realtime + Storage | Chats, materials signed URLs | Pending |
 | 7 Tests + CI | RLS, unit, Playwright, Actions | Scaffolding |
-| 8 Preview deploy | Vercel Preview → staging Supabase | Pending approval |
-| 9 Production | Migrations + smoke after explicit approval | Blocked until approval |
+| 8 Preview deploy | Preview with Singapore publishable (read) / dual-run Django | Pending |
+| 9 Production | Singapore additive native + ETL + Auth + CF Pages | Blocked on backup + approval |
 
 ## Non-negotiables
 
@@ -31,4 +33,5 @@ SPA (live): `https://memento-os-omega.vercel.app` · API (transition): `https://
 
 1. **Figma MCP Starter rate limit** — cannot pull Master UI frames (`WbwkPrFZRqB6aSXv9hFPb3`). Need exported screenshots/assets or a plan upgrade before pixel-accurate Welcome/Auth/Kanban/Gantt work.
 2. **Workload v1.1** — implemented in Django/Calendar already; full calendar-primary nav removal requires confirming contextual placement (see REQUIREMENTS_TRACEABILITY).
-3. **Production migrate/deploy** — requires explicit human approval (this plan § Phase 9).
+3. **Singapore native cutover** — backup + explicit human approval before any live DDL (Phase 9 / compatibility plan).
+4. **Auth password bridge** — Django Argon2 hashes are not GoTrue-compatible; choose reset vs demo re-seed vs Edge verify.
