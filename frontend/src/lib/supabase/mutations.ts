@@ -65,28 +65,17 @@ export async function supabaseCreateBrand(input: {
   contactPhone?: string;
   primaryManagerId?: string;
 }): Promise<{ id: string; name: string }> {
-  const me = await supabaseMe();
-  const organizationId = me.organization?.id;
-  if (!organizationId) throw new ApiError(400, "Байгууллага олдсонгүй.");
-  const payload = {
-    organization_id: organizationId,
-    name: input.name.trim(),
-    description: input.description || "",
-    color: input.color || "#7148D8",
-    client_name: input.clientName || "",
-    contact_email: input.contactEmail || "",
-    contact_phone: input.contactPhone || "",
-    primary_manager_id: input.primaryManagerId || me.id,
-    created_by_id: me.id,
-    status: "active",
-  };
-  const { data, error } = await getSupabase()
-    .from("brands")
-    .insert(payload as never)
-    .select("id, name")
-    .single();
-  if (error) mapSupabaseError(error);
-  return data as { id: string; name: string };
+  // Use SECURITY DEFINER RPC — PostgREST INSERT…RETURNING fails under
+  // column-level SELECT grants on brands (contact PII locked).
+  return rpc("rpc_create_brand", {
+    p_name: input.name.trim(),
+    p_description: input.description || "",
+    p_color: input.color || "#7148D8",
+    p_client_name: input.clientName || "",
+    p_contact_email: input.contactEmail || "",
+    p_contact_phone: input.contactPhone || "",
+    p_primary_manager_id: input.primaryManagerId || null,
+  });
 }
 
 export async function supabaseCreateExternalLink(input: {
