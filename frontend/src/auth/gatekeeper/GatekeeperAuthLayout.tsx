@@ -49,6 +49,8 @@ export function GatekeeperAuthLayout({
         </h2>
       </div>
 
+      <header className="gk-brand-header"><strong>MEMENTOS</strong><p>Creative Workspace · Client Entrance</p></header>
+
       <main id="gatekeeper-stage" className="gk-stage">
         <div id="portal-frame" className="gk-portal" aria-hidden="true">
           <div className="gk-portal-halo" />
