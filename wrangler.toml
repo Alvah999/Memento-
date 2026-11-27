@@ -1,0 +1,17 @@
+# Cloudflare Workers Builds — static SPA (MEMENTO OS frontend)
+# Dashboard build command (Workers Builds → Settings):
+#   npm ci --prefix frontend && npm run build --prefix frontend
+# Root directory: repository root (this file).
+# Do not put service-role secrets here.
+
+name = "memento"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+[assets]
+directory = "./frontend/dist"
+not_found_handling = "single-page-application"
+html_handling = "auto-trailing-slash"
+
+# SPA env is injected at Vite build time via Cloudflare build env vars:
+# VITE_DATA_BACKEND, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_SUPABASE_ANON_KEY

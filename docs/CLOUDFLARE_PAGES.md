@@ -1,13 +1,23 @@
-# Cloudflare Pages Free — MEMENTO OS SPA
+# Cloudflare — MEMENTO OS SPA
 
-Production SPA host (GitHub integration). Do not use Wrangler OAuth for this cutover.
+GitHub is already connected. Production target is the Cloudflare **`memento`** Workers Builds / Pages service (account `f037fcb978acdbaacdc9e9ee523e6de4`). Do not use Wrangler OAuth from agents for this cutover.
 
-## Create / connect project (Dashboard)
+## Workers Builds settings (current GitHub integration)
 
-1. Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**
-2. Repository: `Alvah999/Memento-`
-3. Production branch: `main` (or the launch PR branch until merged)
-4. Build settings:
+Dashboard → Workers & Pages → **memento** → Settings:
+
+| Setting | Value |
+|---------|--------|
+| Build command | `npm run cf:build` |
+| Deploy command | leave default / Wrangler deploy from `wrangler.toml` |
+| Root directory | `/` (repo root — contains `wrangler.toml`) |
+| Node version | `20` (`NODE_VERSION=20`) |
+
+`wrangler.toml` serves `frontend/dist` as static assets with SPA `not_found_handling`.
+
+### Alternative: Cloudflare Pages project
+
+If you recreate as Pages instead of Workers Builds:
 
 | Setting | Value |
 |---------|--------|
@@ -15,36 +25,34 @@ Production SPA host (GitHub integration). Do not use Wrangler OAuth for this cut
 | Root directory | `frontend` |
 | Build command | `npm ci && npm run build` |
 | Build output directory | `dist` |
-| Node version | `20` (Environment variable `NODE_VERSION=20` if needed) |
+| Node | `20` |
 
 ## Production environment variables
 
-Pages → project → **Settings** → **Environment variables** → **Production**:
+Inject at **build** time (Vite embeds them):
 
 | Name | Value |
 |------|--------|
 | `NODE_VERSION` | `20` |
 | `VITE_DATA_BACKEND` | `supabase` |
 | `VITE_SUPABASE_URL` | `https://rtlmuclxvwdmoziwnzri.supabase.co` |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Singapore publishable key from Supabase Dashboard → Project Settings → API |
-| `VITE_SUPABASE_ANON_KEY` | Same as publishable/anon (legacy alias) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Singapore publishable key (Dashboard → API) |
+| `VITE_SUPABASE_ANON_KEY` | Same as publishable/anon |
 
 **Never** set service-role keys. **Do not** set `VITE_API_BASE` for supabase mode.
 
 ## SPA routing
 
-`frontend/public/_redirects` ships with the build:
-
-```
-/api/*    /api-not-proxied.json   404
-/*        /index.html             200
-```
+- Workers assets: `not_found_handling = "single-page-application"` in `wrangler.toml`
+- Pages: `frontend/public/_redirects` (`/api/*` → JSON 404; `/*` → `index.html`)
 
 ## Deploy
 
-After env vars are saved: **Deployments** → **Retry deployment** on the latest production commit, or push to the connected branch.
+1. Confirm build env vars above.
+2. Push to the connected branch **or** Deployments → **Retry** on latest commit.
+3. Open the `*.workers.dev` / custom domain URL → `/login`.
 
-## Django rollback (pre-supabase SPA)
+## Django rollback
 
 | Name | Value |
 |------|--------|
@@ -54,4 +62,4 @@ After env vars are saved: **Deployments** → **Retry deployment** on the latest
 
 ## Seoul
 
-Do not point any production Pages env at `njblvebphfsahfhsupfo`.
+Do not point any production Cloudflare env at `njblvebphfsahfhsupfo`.

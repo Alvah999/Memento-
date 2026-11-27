@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "setup": "bash scripts/setup.sh",
-    "postinstall": "npm install --prefix frontend"
+    "postinstall": "npm install --prefix frontend",
+    "cf:build": "npm ci --prefix frontend && npm run build --prefix frontend"
   }
 }
