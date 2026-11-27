@@ -1,0 +1,5 @@
+# Cloudflare Pages Free has no /api proxy. Never SPA-fallback /api/* to
+# index.html — that returns HTML for login/CSRF and breaks Django mode.
+# Django-on-Pages requires VITE_FORCE_API_BASE=1 + absolute VITE_API_BASE.
+/api/*    /api-not-proxied.json   404
+/*        /index.html             200

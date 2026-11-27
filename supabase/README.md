@@ -1,29 +1,32 @@
-# Supabase (Seoul) — MEMENTO OS
+# Supabase — MEMENTO OS (Singapore production)
 
 | | |
 |---|---|
-| Project | `memento-os-seoul` |
-| Ref | `njblvebphfsahfhsupfo` |
-| Region | `ap-northeast-2` |
-| API | `https://njblvebphfsahfhsupfo.supabase.co` |
+| Project | `memento-os` (**production SoR**) |
+| Ref | `rtlmuclxvwdmoziwnzri` |
+| Region | `ap-southeast-1` |
+| API | `https://rtlmuclxvwdmoziwnzri.supabase.co` |
 
-Legacy Django database remains on Singapore `memento-os` until cutover.
+Seoul `njblvebphfsahfhsupfo` is **not** an active target. Leave it untouched.
 
-## Migrations (apply order)
+Singapore currently hosts the **Django ORM** schema. Native migrations below are applied **additively** only after backup + approval — see `docs/SINGAPORE_COMPATIBILITY_PLAN.md`.
 
-`01`–`19` under `supabase/migrations/`. Phase 4 adds `20261125_19_lifecycle_materials_parity.sql`.
+## Migrations (apply order, Singapore, after approval)
 
-**Do not apply 18/19 to Seoul** without explicit approval. Prefer local Docker:
+`01`–`19` under `supabase/migrations/`. Prefer local Docker first:
 
 ```bash
 npx supabase start
-npx supabase db reset
+npx supabase db reset   # local only — never reset production Singapore
 ```
 
-Parity notes: `docs/SUPABASE_PARITY.md`. Env template: `frontend/.env.supabase.local.example`.
+```bash
+supabase link --project-ref rtlmuclxvwdmoziwnzri
+# supabase db push   # ONLY after SINGAPORE_BACKUP_RUNBOOK + owner ACK
+```
 
 ## Client
 
-Frontend: `frontend/src/lib/supabase/` with `VITE_SUPABASE_URL` + publishable/anon key.  
-Default app mode remains Django (`VITE_DATA_BACKEND=django`).  
+Frontend: `frontend/src/lib/supabase/` with Singapore `VITE_SUPABASE_URL` + publishable key.  
+Default app mode remains Django (`VITE_DATA_BACKEND=django`) until cutover acceptance.  
 Never put the service role key in Vite.

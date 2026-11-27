@@ -1,5 +1,7 @@
 # Release readiness — MEMENTO OS (2026-11-25, Asia/Ulaanbaatar)
 
+> **Update 2026-11-27:** Production SoR is **Singapore** `rtlmuclxvwdmoziwnzri`. Seoul production cutover is **cancelled**. Prefer [`SINGAPORE_PRODUCTION_AUDIT.md`](./SINGAPORE_PRODUCTION_AUDIT.md) + [`SINGAPORE_COMPATIBILITY_PLAN.md`](./SINGAPORE_COMPATIBILITY_PLAN.md) for current gates. Historical Seoul notes below are retained for reference only.
+
 ## Stack merge order (do not invert)
 
 | Order | PR | Branch | Base | Status |

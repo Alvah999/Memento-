@@ -1,14 +1,18 @@
 # MEMENTO OS
 
-Creative agency workspace for MEMENTO VIVERE. React + Vite SPA with a **dual-run** backend: Django REST (current production) and Supabase-first (Seoul) under active migration.
+Creative agency workspace for MEMENTO VIVERE. React + Vite SPA with a **dual-run** backend: Django REST (current production) and native Supabase on **Singapore** (permanent production SoR).
 
-## Architecture migration (in progress)
+## Production architecture
 
-Production track: branch `feature/supabase-production` — see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md), [`docs/PROGRESS.md`](docs/PROGRESS.md), [`docs/DEPLOYMENT_GUIDE.md`](docs/DEPLOYMENT_GUIDE.md).
+**Primary backend:** Singapore Supabase `rtlmuclxvwdmoziwnzri` (`ap-southeast-1`).  
+Seoul→Singapore migration is **cancelled**; Seoul is left untouched.
 
-- Plan & matrix: [`docs/SUPABASE_MIGRATION_PLAN.md`](docs/SUPABASE_MIGRATION_PLAN.md), [`docs/SUPABASE_MIGRATION_MATRIX.md`](docs/SUPABASE_MIGRATION_MATRIX.md)
-- Seoul project: `memento-os-seoul` (`njblvebphfsahfhsupfo`, `ap-northeast-2`) — SQL in [`supabase/migrations/`](supabase/migrations/)
-- SPA default: `VITE_DATA_BACKEND=django` (do not remove Django until cutover checks pass)
+- Audit: [`docs/SINGAPORE_PRODUCTION_AUDIT.md`](docs/SINGAPORE_PRODUCTION_AUDIT.md)
+- Compatibility plan: [`docs/SINGAPORE_COMPATIBILITY_PLAN.md`](docs/SINGAPORE_COMPATIBILITY_PLAN.md)
+- Backup: [`docs/SINGAPORE_BACKUP_RUNBOOK.md`](docs/SINGAPORE_BACKUP_RUNBOOK.md)
+- Cloudflare Pages: [`docs/CLOUDFLARE_PAGES.md`](docs/CLOUDFLARE_PAGES.md)
+- Native SQL (apply to Singapore only after backup + approval): [`supabase/migrations/`](supabase/migrations/)
+- SPA default: `VITE_DATA_BACKEND=django` until Singapore Auth + RLS + RPC acceptance
 - Brand switcher loads brands by **UUID** from the API
 - Security checklist: [`docs/SECURITY_CHECKLIST.md`](docs/SECURITY_CHECKLIST.md)
 

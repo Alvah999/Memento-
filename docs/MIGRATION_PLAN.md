@@ -1,43 +1,34 @@
 # Database & Backend Migration Plan
 
-## Source → target
+> **2026-11-27:** Singapore is the permanent production SoR. The prior **Singapore → Seoul** production move is **cancelled**. Seoul remains untouched. See [`SINGAPORE_COMPATIBILITY_PLAN.md`](./SINGAPORE_COMPATIBILITY_PLAN.md).
 
-| Layer | Current | Target |
-|-------|---------|--------|
-| API | Django DRF session (`memento-os-api`) | Supabase PostgREST + RPC + Edge Functions |
-| DB (prod transition) | Singapore Supabase used as Django Postgres | Seoul `memento-os-seoul` first-class |
+## Source → target (updated)
+
+| Layer | Current | Target (Singapore) |
+|-------|---------|---------------------|
+| API | Django DRF session (`memento-os-api`) | Supabase PostgREST + RPC + Edge Functions on `rtlmuclxvwdmoziwnzri` |
+| DB | Singapore Django ORM tables (`domain_*`) | Native schema **alongside** Django (additive), then SPA cutover |
 | Auth | Django sessions + CSRF | Supabase Auth (email, MFA/TOTP, recovery) |
-| Files | Django media | Private Storage buckets + signed URLs |
+| Files | Django media paths | Private Storage buckets + signed URLs |
 | Realtime | Polling / request-response | Supabase Realtime on `messages`, `notifications` |
 
-## Already landed (Seoul)
+## Native SQL inventory (repo)
 
-Versioned migrations `supabase/migrations/20261125_01` … `_12`:
-
-- Core ERD-aligned schema (`NUMERIC(18,2)` finance)
-- SECURITY DEFINER helpers + RLS depth (Django access parity)
-- Storage buckets + attachment ACL
-- RPC stubs (`rpc_me`, `rpc_post_ledger`, `rpc_brand_contacts`)
-- Mutation locks (no free-form project/brand update, task delete, overpay)
+Versioned migrations `supabase/migrations/20261125_01` … `20261126_19` were developed against Seoul naming. They create **new** table names (`brands`, `profiles`, …) and can be applied to Singapore **additively** after backup + approval — they must not drop `domain_*`.
 
 ## Cutover steps
 
-1. Keep `VITE_DATA_BACKEND=django` in production.
-2. Seed Seoul with synthetic data only (`supabase/seed.sql`).
-3. Flip modules one-by-one behind flags / service adapters.
-4. Parity checklist per module (row counts, permissions, finance totals).
-5. Freeze Django writes; redirect SPA to Supabase.
-6. Decommission Django only after signed approval.
+1. Encrypted Singapore backup ([`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md)).  
+2. Keep `VITE_DATA_BACKEND=django` in production.  
+3. Apply additive native migrations on Singapore (approval).  
+4. ETL `domain_*` → native tables preserving UUIDs.  
+5. Populate `auth.users` (password reset or demo re-seed — Argon2 not portable).  
+6. Acceptance matrix (auth, RLS, RPC, Storage).  
+7. Flip SPA to `supabase`; deploy Cloudflare Pages.  
+8. Decommission Django only after signed approval.
 
 ## Rollback
 
-- SPA: set `VITE_DATA_BACKEND=django` and redeploy.
-- DB: do not drop Singapore Django DB until Seoul verified.
-- SQL: each migration documents DOWN intent; prefer forward-fix migrations in prod.
-
-## Data validation (before prod switch)
-
-- Organization / brand / project / task counts match
-- Ledger totals (contract, received, receivable, expense, profit) match to the cent
-- Membership roles and client shares intact
-- Attachment object paths resolvable under Storage ACL
+- SPA: set `VITE_DATA_BACKEND=django` and redeploy.  
+- DB: leave native tables; do not drop Django tables.  
+- Do **not** fail over to Seoul.

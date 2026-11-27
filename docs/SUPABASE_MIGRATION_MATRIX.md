@@ -103,13 +103,13 @@ Claims: `auth.uid()` → `memberships` where `status = 'active'`. Privileged MFA
 | Chat | Polling | Realtime |
 | MFA | Missing | Required for privileged |
 | Brand switcher | Hardcoded strings | Dynamic UUID list |
-| Region | Singapore (legacy) | Seoul |
+| Region | Singapore (prod SoR) | Native schema on Singapore (Seoul reference only) |
 
 ## Dual-run flags
 
 | Variable | Purpose |
 |----------|---------|
-| `VITE_DATA_BACKEND` | `django` (default) \| `supabase` |
-| `VITE_SUPABASE_URL` | Seoul project URL |
-| `VITE_SUPABASE_ANON_KEY` | Publishable anon key only |
+| `VITE_DATA_BACKEND` | `django` (default) \| `supabase` (after Singapore native acceptance) |
+| `VITE_SUPABASE_URL` | `https://rtlmuclxvwdmoziwnzri.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` / publishable | Singapore publishable only |
 | `SUPABASE_SERVICE_ROLE_KEY` | Edge / server only — never Vite |

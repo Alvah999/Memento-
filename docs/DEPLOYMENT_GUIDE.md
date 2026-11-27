@@ -2,53 +2,48 @@
 
 ## Environments
 
-| Env | Supabase | Vercel | Notes |
-|-----|----------|--------|-------|
-| Local | CLI / Seoul dev keys | `npm run dev` | SQLite or pooler optional for Django bridge |
-| Staging / Preview | Seoul staging branch or separate project | Vercel Preview | Preview must **not** use production DB |
-| Production | `njblvebphfsahfhsupfo` (Seoul) | `memento-os-omega` | Explicit approval required for migrations |
+| Env | Supabase | Host | Notes |
+|-----|----------|------|-------|
+| Local | Singapore publishable keys / CLI | `npm run dev` | SQLite or Singapore pooler for Django |
+| Staging / Preview | Separate project or empty seed — **not** prod Singapore writes from PR bots | Vercel Preview / CF Pages preview | Never point Preview at prod without read-only keys + approval |
+| Production | `rtlmuclxvwdmoziwnzri` (Singapore) | Cloudflare Pages Free (target) / `memento-os-omega` until cutover | Explicit approval for migrations |
 
-## Frontend (Vercel)
+Seoul (`njblvebphfsahfhsupfo`) is **not** an active deploy target.
 
-- Framework: Vite
-- Root: `frontend`
-- Install: `npm ci`
-- Build: `npm run build`
-- Output: `dist`
-- Rewrites: `frontend/vercel.json` (SPA + optional `/api` bridge)
+## Frontend
 
-### Required env (Preview / Production)
+### Cloudflare Pages (target) — see `CLOUDFLARE_PAGES.md`
+
+- Root: `frontend` · Build: `npm ci && npm run build` · Output: `dist`
+- Redirects: `frontend/public/_redirects`
+
+### Vercel (current SPA)
+
+- Rewrites: `frontend/vercel.json` (SPA + `/api` bridge)
+
+### Required env
 
 ```
-VITE_DATA_BACKEND=django          # flip to supabase per module readiness
-VITE_SUPABASE_URL=
+VITE_DATA_BACKEND=django          # flip to supabase only after Phase 5 acceptance
+VITE_SUPABASE_URL=https://rtlmuclxvwdmoziwnzri.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=    # alias: VITE_SUPABASE_ANON_KEY
 VITE_API_BASE=https://memento-os-api.vercel.app   # while Django bridge lives
 ```
 
 Never set service role, DB password, or SMTP secrets with `VITE_` prefix.
 
-### API bridge (transition)
-
-`memento-os-api` must set `DJANGO_CROSS_SITE_COOKIES=1` and CSRF origins for **omega** only.  
-`https://memento-os.vercel.app` is blocklisted (unrelated wallet app).
-
-## Supabase
+## Supabase CLI
 
 ```bash
-supabase link --project-ref njblvebphfsahfhsupfo
-supabase db push   # staging first
-supabase functions deploy
+supabase link --project-ref rtlmuclxvwdmoziwnzri
+# db push only after backup + approval — see SINGAPORE_COMPATIBILITY_PLAN.md
 ```
-
-## GitHub Actions
-
-Workflow: `.github/workflows/ci.yml` — frontend typecheck/build; optional Django tests when secrets present.
 
 ## Production release gate
 
-1. Preview URL verified + RLS tests green  
-2. Human approval recorded  
-3. Apply pending Seoul migrations  
-4. Production SPA deploy  
-5. Smoke: login, brand switch, project list, finance read (manager), portal isolation (client)
+1. Encrypted Singapore backup verified  
+2. Additive native schema + ETL + Auth (approved)  
+3. Acceptance: auth, RLS, RPC, Storage  
+4. Pages deploy with `VITE_DATA_BACKEND=supabase`  
+5. Smoke: login, brand switch, project list, finance read, portal isolation  
+6. Remove Seoul URLs from active env  
