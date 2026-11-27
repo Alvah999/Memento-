@@ -216,7 +216,8 @@ create table public.approvals (
   decided_at timestamptz
 );
 
-create unique index one_pending_approval_per_task
+-- Prefixed to avoid collision with Django domain_approval index of the same name.
+create unique index native_one_pending_approval_per_task
   on public.approvals (task_id)
   where status = 'pending';
 
@@ -311,7 +312,8 @@ create table public.ledger_entries (
   created_at timestamptz not null default timezone('utc', now())
 );
 
-create unique index ledger_idempotency_once
+-- Prefixed to avoid collision with Django domain_ledgerentry index of the same name.
+create unique index native_ledger_idempotency_once
   on public.ledger_entries (project_id, idempotency_key)
   where idempotency_key is not null and idempotency_key <> '';
 
