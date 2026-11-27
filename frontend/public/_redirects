@@ -1,5 +1,4 @@
-# Cloudflare Pages Free has no /api proxy. Never SPA-fallback /api/* to
-# index.html — that returns HTML for login/CSRF and breaks Django mode.
-# Django-on-Pages requires VITE_FORCE_API_BASE=1 + absolute VITE_API_BASE.
-/api/*    /api-not-proxied.json   404
-/*        /index.html             200
+# Cloudflare Workers Static Assets: do not put SPA or 404 rules here.
+# - SPA fallback is configured in wrangler.toml (not_found_handling).
+# - /api/* 404 is handled by workers/memento-spa.js (404 is invalid in _redirects).
+# Cloudflare Pages (if used) also relies on Workers Builds for this repo.
