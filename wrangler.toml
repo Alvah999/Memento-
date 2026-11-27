@@ -13,5 +13,8 @@ directory = "./frontend/dist"
 not_found_handling = "single-page-application"
 html_handling = "auto-trailing-slash"
 
+# Required for Workers Builds `npx wrangler preview` on non-main branches.
+[previews]
+
 # SPA env is injected at Vite build time via Cloudflare build env vars:
 # VITE_DATA_BACKEND, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_SUPABASE_ANON_KEY
