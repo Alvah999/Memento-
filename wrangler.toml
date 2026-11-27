@@ -1,15 +1,17 @@
 # Cloudflare Workers Builds — static SPA (MEMENTO OS frontend)
 # Dashboard build command (Workers Builds → Settings):
-#   npm ci --prefix frontend && npm run build --prefix frontend
+#   npm run cf:build
 # Root directory: repository root (this file).
 # Do not put service-role secrets here.
 
 name = "memento"
+main = "workers/memento-spa.js"
 compatibility_date = "2025-11-01"
 workers_dev = true
 
 [assets]
 directory = "./frontend/dist"
+binding = "ASSETS"
 not_found_handling = "single-page-application"
 html_handling = "auto-trailing-slash"
 

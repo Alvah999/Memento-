@@ -44,7 +44,8 @@ Inject at **build** time (Vite embeds them):
 ## SPA routing
 
 - Workers assets: `not_found_handling = "single-page-application"` in `wrangler.toml`
-- Pages: `frontend/public/_redirects` (`/api/*` → JSON 404; `/*` → `index.html`)
+- `/api/*` JSON 404: `workers/memento-spa.js` (Workers `_redirects` cannot use status `404`)
+- Do not put SPA catch-all or `404` rules in `frontend/public/_redirects` — that fails Workers deploy
 
 ## Deploy
 
