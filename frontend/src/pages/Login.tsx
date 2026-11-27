@@ -13,6 +13,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const onReady = useCallback((api: GatekeeperApi) => {
     apiRef.current = api;
@@ -20,7 +21,9 @@ export function LoginPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setError("");
+    setBusy(true);
     apiRef.current?.showLoading();
     try {
       const me = await signIn(email, password);
@@ -30,6 +33,7 @@ export function LoginPage() {
     } catch (err) {
       apiRef.current?.showError();
       setError(err instanceof Error ? err.message : "Нэвтэрч чадсангүй.");
+      setBusy(false);
     }
   }
 
@@ -87,7 +91,7 @@ export function LoginPage() {
         {error ? <p id="auth-error" role="alert" className="gk-error">{error}</p> : null}
 
         <div>
-          <button id="gk-submit" type="submit" className="gk-submit">
+          <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
             Нэвтрэх
           </button>
         </div>
@@ -101,6 +105,7 @@ export function RegisterPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const onReady = useCallback((api: GatekeeperApi) => {
     apiRef.current = api;
@@ -109,9 +114,11 @@ export function RegisterPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     setError("");
     setMessage("");
+    setBusy(true);
     apiRef.current?.showLoading();
     try {
       const result = await registerAccount({
@@ -127,6 +134,8 @@ export function RegisterPage() {
     } catch (err) {
       apiRef.current?.showError();
       setError(err instanceof Error ? err.message : "Бүртгэж чадсангүй.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -196,7 +205,7 @@ export function RegisterPage() {
         {message ? <p className="gk-success">{message}</p> : null}
 
         <div>
-          <button id="gk-submit" type="submit" className="gk-submit">
+          <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
             Бүртгүүлэх
           </button>
         </div>
