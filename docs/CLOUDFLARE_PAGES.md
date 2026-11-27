@@ -13,27 +13,45 @@ Production SPA target after Singapore supabase cutover acceptance.
 
 ## Environment variables (Pages → Settings → Environment variables)
 
+### After supabase cutover (target)
+
 | Name | Value |
 |------|--------|
-| `VITE_DATA_BACKEND` | `supabase` *(only after Phase 5 acceptance)* |
+| `VITE_DATA_BACKEND` | `supabase` |
 | `VITE_SUPABASE_URL` | `https://rtlmuclxvwdmoziwnzri.supabase.co` |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Singapore **publishable** key only |
 | `VITE_SUPABASE_ANON_KEY` | optional alias of publishable |
 
 **Never** set service-role keys in Pages.
 
-Until cutover, keep `VITE_DATA_BACKEND=django` and point API via same-origin `/api` proxy or Django production URL as today.
+### Django mode (pre-cutover or rollback)
+
+Cloudflare Pages Free does **not** proxy `/api`. Same-origin `/api` will 404
+(see `frontend/public/_redirects`). Always set an absolute Django origin:
+
+| Name | Value |
+|------|--------|
+| `VITE_DATA_BACKEND` | `django` |
+| `VITE_FORCE_API_BASE` | `1` |
+| `VITE_API_BASE` | Absolute Django origin (e.g. `https://api.example.com`) |
+
+Ensure Django `CORS_ALLOWED_ORIGINS` / CSRF trusted origins include the Pages hostname.
 
 ## SPA routing
 
-Add `frontend/public/_redirects`:
+`frontend/public/_redirects`:
 
 ```
-/*    /index.html   200
+/api/*    /api-not-proxied.json   404
+/*        /index.html             200
 ```
 
-(Already scaffolded in-repo when present.)
+`/api/*` is excluded from the SPA catch-all on purpose so Django login/CSRF
+never receive HTML. Supabase mode does not call same-origin `/api`.
 
 ## Rollback
 
-Set `VITE_DATA_BACKEND=django` and redeploy Pages; Django continues on Singapore Postgres pooler.
+1. Set `VITE_DATA_BACKEND=django`.
+2. Set `VITE_FORCE_API_BASE=1` and absolute `VITE_API_BASE`.
+3. Redeploy Pages.
+4. Django continues on Singapore Postgres pooler; leave Seoul untouched.

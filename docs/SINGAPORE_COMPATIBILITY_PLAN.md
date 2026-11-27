@@ -87,7 +87,7 @@ Brand UUIDs already match the Seoul native copy — use Singapore as source, not
 
 ## Rollback
 
-1. SPA: set `VITE_DATA_BACKEND=django`, redeploy.  
+1. SPA on Cloudflare Pages: set `VITE_DATA_BACKEND=django`, **`VITE_FORCE_API_BASE=1`**, and absolute **`VITE_API_BASE`** (Pages has no `/api` proxy; see `docs/CLOUDFLARE_PAGES.md`), then redeploy.  
 2. DB: leave native tables in place (harmless); do **not** drop them without a new backup + approval.  
 3. Auth: Django sessions unaffected if Django still points at Singapore pooler.
 
