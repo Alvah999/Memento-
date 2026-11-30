@@ -416,11 +416,10 @@
   background: var(--ld-accent-soft);
   color: var(--ld-accent);
 }
-.living-door .gk-toggle-pw [data-eye-icon],
-.living-door .ld-toggle-pw [data-eye-icon] {
-  font-family: "Material Symbols Rounded", sans-serif;
-  font-size: 18px;
-  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+.living-door .gk-toggle-pw svg,
+.living-door .ld-toggle-pw svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .living-door .gk-submit,

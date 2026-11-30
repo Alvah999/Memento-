@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 import "./living-door.css";
 
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
@@ -31,6 +32,7 @@ export function LivingDoorLayout({
         <span aria-hidden="true">M</span>
         MEMENTOS
       </Link>
+      <LanguageSwitcher className="living-lang-switcher" />
 
       <div className="living-stage">
         <div className={classes} role="presentation">

@@ -1,8 +1,8 @@
 /* MEMENTOS — design tokens aligned to customizable-dashboard reference */
 :root {
-  --font-display: "Bricolage Grotesque", "DM Sans", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "DM Sans", system-ui, sans-serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
   --font-ui: var(--font-sans);
 
   --bg-canvas: #F7F6FB;
@@ -19,7 +19,7 @@
   --accent-hover: #6A48DB;
   --accent-fg: #FFFFFF;
   --card-shadow: 0 1px 2px rgba(21, 20, 28, 0.04);
-  --card-shadow-hover: 0 8px 24px rgba(21, 20, 28, 0.06);
+  --card-shadow-hover: 0 6px 18px rgba(21, 20, 28, 0.06);
 
   --purple: var(--accent);
   --purple-deep: var(--accent-hover);
@@ -45,8 +45,9 @@
   --conflict: #CF3A63;
   --conflict-soft: #FCECF1;
   --shadow: var(--card-shadow);
-  --radius: 16px;
+  --radius: 18px;
   --radius-sm: 12px;
+  --radius-card: 18px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

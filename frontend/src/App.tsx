@@ -10,8 +10,10 @@ import { ApiError, Me } from "./api";
 import { fetchMe, prepareAuthTransport, signOut, subscribeAuth } from "./lib/auth";
 import { globalSearch } from "./lib/data";
 import { mn, roleLabel } from "./lib/mn";
+import { useT } from "./lib/i18n";
 import { BrandProvider, BrandSwitcher, BrandCreateButton } from "./brand";
 import { AppearanceSwitcher } from "./appearance";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { LoginPage, RegisterPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
 import { BrandsPage, BrandDetailPage } from "./pages/Brands";
@@ -30,14 +32,15 @@ import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean };
-/** Primary workspace destinations. Dashboard opens via the MEMENTOS logo. Supporting routes stay reachable. */
-const PRIMARY_NAV: NavItem[] = [
-  { path: "/projects", label: mn.nav.projectsShort, icon: Briefcase },
-  { path: "/files", label: mn.nav.filesShort, icon: FolderOpen },
-  { path: "/chats", label: mn.nav.chat, icon: MessageSquare },
-  { path: "/calendar", label: mn.nav.calendarShort, icon: CalendarDays },
-  { path: "/people", label: mn.nav.people, icon: Users },
-  { path: "/settings", label: mn.nav.settings, icon: Settings },
+
+/** Primary workspace destinations. Labels resolved via useT() inside Shell. */
+const PRIMARY_NAV_DEFS: { path: string; labelKey: string; icon: LucideIcon; end?: boolean }[] = [
+  { path: "/projects", labelKey: "nav.projectsShort", icon: Briefcase },
+  { path: "/files", labelKey: "nav.filesShort", icon: FolderOpen },
+  { path: "/chats", labelKey: "nav.chat", icon: MessageSquare },
+  { path: "/calendar", labelKey: "nav.calendarShort", icon: CalendarDays },
+  { path: "/people", labelKey: "nav.team", icon: Users },
+  { path: "/settings", labelKey: "nav.settings", icon: Settings },
 ];
 
 type Toast = { text: string; bad?: boolean } | null;
@@ -106,6 +109,7 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
 
 function Shell() {
   const { me, refresh } = useApp();
+  const t = useT();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -126,7 +130,12 @@ function Shell() {
 
   if (!me) return null;
 
-  const primary = PRIMARY_NAV;
+  const primary: NavItem[] = PRIMARY_NAV_DEFS.map((item) => ({
+    path: item.path,
+    label: t(item.labelKey),
+    icon: item.icon,
+    end: item.end,
+  }));
 
   async function onSearch(value: string) {
     setQ(value);
@@ -227,6 +236,7 @@ function Shell() {
             )}
           </div>
           <div className="top-actions">
+            <LanguageSwitcher />
             <AppearanceSwitcher />
             {me.permissions.approve && (
               <NavLink to="/approvals" className="top-icon" title={mn.nav.approvals} aria-label={mn.nav.approvals}>

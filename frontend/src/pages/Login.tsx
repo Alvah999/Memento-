@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { LivingDoorLayout } from "../components/LivingDoorLayout";
 import { registerAccount, signIn } from "../lib/auth";
 import { useApp } from "../App";
@@ -164,7 +165,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
                 aria-pressed={showPassword}
                 onClick={() => setShowPassword((value) => !value)}
               >
-                <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+                {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
               </button>
             </div>
           </div>
@@ -232,7 +233,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
                   aria-pressed={showPassword}
                   onClick={() => setShowPassword((value) => !value)}
                 >
-                  <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+                  {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
                 </button>
               </div>
             </div>

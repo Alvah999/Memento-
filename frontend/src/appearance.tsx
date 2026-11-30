@@ -10,12 +10,20 @@ import {
 export type MementosTheme = ThemePreviewId | "system";
 
 const THEMES: { id: MementosTheme; label: string }[] = [
-  { id: "memento_light", label: "Memento Light" },
-  { id: "midnight", label: "Midnight" },
-  { id: "pure_white", label: "Pure White" },
-  { id: "lavender", label: "Lavender" },
+  { id: "white", label: "White" },
+  { id: "pink", label: "Pink" },
+  { id: "dark", label: "Dark" },
+  { id: "purple", label: "Purple" },
   { id: "system", label: "Системийн" },
 ];
+
+/** Map legacy theme ids persisted before the White/Pink/Dark/Purple rename. */
+const LEGACY_THEME_MAP: Record<string, ThemePreviewId> = {
+  pure_white: "white",
+  midnight: "dark",
+  lavender: "purple",
+  memento_light: "purple",
+};
 
 const STORAGE_KEY = "mementos.appearance.theme";
 const ACCENT_KEY = "mementos.appearance.accentId";
@@ -37,10 +45,13 @@ const Ctx = createContext<AppearanceValue | null>(null);
 function savedTheme(): MementosTheme {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    const found = THEMES.find((entry) => entry.id === stored);
-    return found?.id || "memento_light";
+    if (!stored) return "purple";
+    if (stored === "system") return "system";
+    const migrated = LEGACY_THEME_MAP[stored] ?? stored;
+    const found = THEMES.find((entry) => entry.id === migrated);
+    return (found?.id as MementosTheme) || "purple";
   } catch {
-    return "memento_light";
+    return "purple";
   }
 }
 
@@ -64,9 +75,9 @@ function savedAccentId(): AccentColorId {
 function resolveTheme(theme: MementosTheme): ThemePreviewId {
   if (theme !== "system") return theme;
   if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-    return "midnight";
+    return "dark";
   }
-  return "memento_light";
+  return "purple";
 }
 
 function applyAccent(resolvedTheme: ThemePreviewId, accentId: AccentColorId) {

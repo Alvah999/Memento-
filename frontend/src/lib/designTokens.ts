@@ -2,7 +2,7 @@
 
 export type AccentColorId = "lavender" | "iris" | "sage" | "amber" | "rose" | "slate";
 
-export type ThemePreviewId = "memento_light" | "midnight" | "pure_white" | "lavender";
+export type ThemePreviewId = "white" | "pink" | "dark" | "purple";
 
 export type AccentPalette = {
   id: AccentColorId;
@@ -72,29 +72,29 @@ export const ACCENT_PALETTES: Record<AccentColorId, AccentPalette> = {
 };
 
 export const THEME_PREVIEWS: Record<ThemePreviewId, { label: string; previewBg: string; previewSurface: string; previewBorder: string; isDark: boolean }> = {
-  memento_light: {
-    label: "Memento Light",
-    previewBg: "#F7F6FB",
+  white: {
+    label: "White",
+    previewBg: "#F4F4F6",
     previewSurface: "#FFFFFF",
-    previewBorder: "#E5E2EF",
+    previewBorder: "#E6E6EC",
     isDark: false,
   },
-  midnight: {
-    label: "Midnight",
+  pink: {
+    label: "Pink",
+    previewBg: "#F8EDEE",
+    previewSurface: "#FFF8F9",
+    previewBorder: "#EFD8DC",
+    isDark: false,
+  },
+  dark: {
+    label: "Dark",
     previewBg: "#0B0C12",
     previewSurface: "#131520",
     previewBorder: "#23273A",
     isDark: true,
   },
-  pure_white: {
-    label: "Pure White",
-    previewBg: "#FFFFFF",
-    previewSurface: "#FAFAFC",
-    previewBorder: "#E9E9EF",
-    isDark: false,
-  },
-  lavender: {
-    label: "Lavender",
+  purple: {
+    label: "Purple",
     previewBg: "#EFEAF9",
     previewSurface: "#FCFAFF",
     previewBorder: "#DCD2F0",
