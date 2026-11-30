@@ -1,44 +1,38 @@
-import { FormEvent, useCallback, useRef, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { GatekeeperAuthLayout } from "../auth/gatekeeper/GatekeeperAuthLayout";
-import { extractFirstName, GatekeeperApi } from "../auth/gatekeeper/runGatekeeper";
+import { LivingDoorLayout } from "../components/LivingDoorLayout";
 import { registerAccount, signIn } from "../lib/auth";
 import { useApp } from "../App";
 
 export function LoginPage() {
   const { refresh } = useApp();
   const navigate = useNavigate();
-  const apiRef = useRef<GatekeeperApi | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  const onReady = useCallback((api: GatekeeperApi) => {
-    apiRef.current = api;
-  }, []);
+  const [unlocked, setUnlocked] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError("");
     setBusy(true);
-    apiRef.current?.showLoading();
     try {
       const me = await signIn(email, password);
       await refresh();
-      await apiRef.current?.playWelcome(extractFirstName(email));
+      setUnlocked(true);
+      await new Promise((resolve) => window.setTimeout(resolve, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 420));
       navigate(me.permissions.client ? "/portal" : "/");
     } catch (err) {
-      apiRef.current?.showError();
       setError(err instanceof Error ? err.message : "Нэвтэрч чадсангүй.");
       setBusy(false);
     }
   }
 
   return (
-    <GatekeeperAuthLayout title="Тавтай морил." onReady={onReady}>
+    <LivingDoorLayout title="Тавтай морил." unlocked={unlocked}>
       <nav className="gk-mode-tabs" aria-label="Auth">
         <Link to="/login" className="is-active">Нэвтрэх</Link>
         <Link to="/register">Бүртгүүлэх</Link>
@@ -61,9 +55,7 @@ export function LoginPage() {
         <div className="gk-field">
           <div className="gk-label-row">
             <label htmlFor="gk-password">Нууц үг</label>
-            <a className="gk-forgot" href="#forgot" onClick={(e) => e.preventDefault()}>
-              Нууц үг мартсан?
-            </a>
+
           </div>
           <div className="gk-field-password">
             <input
@@ -92,25 +84,20 @@ export function LoginPage() {
 
         <div>
           <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
-            Нэвтрэх
+            {busy ? "Нэвтэрч байна..." : "Хаалга нээх"}
           </button>
         </div>
       </form>
-    </GatekeeperAuthLayout>
+    </LivingDoorLayout>
   );
 }
 
 export function RegisterPage() {
-  const apiRef = useRef<GatekeeperApi | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  const onReady = useCallback((api: GatekeeperApi) => {
-    apiRef.current = api;
-    api.setAuthVariant("register");
-  }, []);
+  const [unlocked, setUnlocked] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -119,7 +106,6 @@ export function RegisterPage() {
     setError("");
     setMessage("");
     setBusy(true);
-    apiRef.current?.showLoading();
     try {
       const result = await registerAccount({
         first_name: String(form.get("first_name") || ""),
@@ -129,10 +115,9 @@ export function RegisterPage() {
         password: String(form.get("password") || ""),
         password_confirm: String(form.get("password_confirm") || ""),
       });
-      apiRef.current?.resetIdle();
       setMessage(result.message);
+      setUnlocked(true);
     } catch (err) {
-      apiRef.current?.showError();
       setError(err instanceof Error ? err.message : "Бүртгэж чадсангүй.");
     } finally {
       setBusy(false);
@@ -140,7 +125,7 @@ export function RegisterPage() {
   }
 
   return (
-    <GatekeeperAuthLayout title="Бүртгүүлэх." panel variant="register" onReady={onReady}>
+    <LivingDoorLayout title="Бүртгүүлэх." variant="register" unlocked={unlocked}>
       <nav className="gk-mode-tabs" aria-label="Auth">
         <Link to="/login">Нэвтрэх</Link>
         <Link to="/register" className="is-active">Бүртгүүлэх</Link>
@@ -214,6 +199,6 @@ export function RegisterPage() {
           <Link to="/login">Нэвтрэх рүү буцах</Link>
         </div>
       </form>
-    </GatekeeperAuthLayout>
+    </LivingDoorLayout>
   );
 }

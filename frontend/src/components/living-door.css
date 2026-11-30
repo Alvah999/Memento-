@@ -1,0 +1,28 @@
+/* Living Door visuals adapted from upgrades-mementos; no demo accounts or /api/auth calls. */
+.living-root{min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse at 18% 54%,#e4d6f9 0%,#f5f0fd 40%,#fbfaff 78%);padding:60px 5vw 35px;display:flex;align-items:center;justify-content:center;position:relative;color:#2a2141}
+.living-brand{position:absolute;top:20px;left:5vw;display:flex;align-items:center;gap:12px;text-decoration:none;font-weight:800;letter-spacing:.1em;color:#37294d}
+.living-brand span{height:35px;width:35px;display:grid;place-items:center;background:#e9ddfa;color:#8055bf;border-radius:10px;font:800 26px Georgia,serif;letter-spacing:0}
+.living-stage{display:grid;grid-template-columns:minmax(180px,1fr) minmax(310px,440px);gap:6vw;align-items:center;width:min(1040px,100%)}
+.living-illustration{min-height:370px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:27px}
+.living-door{position:relative;width:210px;height:300px;border-radius:105px 105px 14px 14px;background:#c8aee8;border:8px solid #d4c0ee;box-shadow:0 20px 70px #7657ae35;perspective:660px;overflow:hidden}
+.living-glow{position:absolute;inset:0;background:radial-gradient(circle,#fff,#b590e0);border-radius:inherit}
+.living-leaf{position:absolute;inset:0;border-radius:100px 100px 8px 8px;background:linear-gradient(110deg,#a781de,#6742b0);transform-origin:left center;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.living-door:hover .living-leaf,.living-door.unlocked .living-leaf{transform:rotateY(-58deg)}
+.living-leaf i{position:absolute;right:16px;top:54%;height:12px;width:12px;border-radius:50%;background:#f2dda6}
+.living-illustration p{font-size:10px;letter-spacing:.2em;color:#8d7ba7}
+.living-card{width:100%;background:#ffffffec;border:1px solid #e6dff0;border-radius:24px;box-shadow:0 20px 60px #53377a19;padding:35px}
+.living-eyebrow{letter-spacing:.17em;font-size:10px;font-weight:750;color:#926ec4;margin-bottom:15px}
+.living-card h1{font:600 36px Georgia,serif;color:#2d2440}
+.living-intro{color:#8c8297;font-size:13px;margin:8px 0 20px}
+.living-card .gk-mode-tabs{margin-bottom:18px;background:#f3eff9}
+.living-card .gk-mode-tabs a{color:#76688b}
+.living-card .gk-mode-tabs a.is-active{background:#fff;color:#7046e8;box-shadow:0 1px 5px #62517912}
+.living-card .gk-form{width:100%;display:grid;gap:12px}
+.living-card .gk-field label,.living-card .gk-label-row label{color:#5c4f74}
+.living-card .gk-field input{background:#faf8ff;color:#211b31;border:1px solid #e0d9ed}
+.living-card .gk-submit{background:#7046e8;color:#fff;box-shadow:none;border-radius:10px}
+.living-card .gk-submit:hover:not(:disabled){background:#5b35c9}
+.living-card .gk-links a{color:#7046e8;text-shadow:none}
+.living-card .gk-error{color:#a42642;text-shadow:none}
+@media(max-width:760px){.living-stage{grid-template-columns:1fr;max-width:440px;gap:8px}.living-illustration{min-height:100px;gap:0}.living-door{width:62px;height:95px;border-width:4px;border-radius:32px 32px 7px 7px}.living-leaf{border-radius:28px 28px 4px 4px}.living-leaf i{height:6px;width:6px;right:4px}.living-illustration p{display:none}.living-card{padding:24px}}
+@media(prefers-reduced-motion:reduce){.living-leaf{transition:none}}
