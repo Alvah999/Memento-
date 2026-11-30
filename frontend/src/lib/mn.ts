@@ -1,141 +1,36 @@
 /**
- * MEMENTOS Mongolian UI dictionary.
- * Display labels only — API/DB identifiers stay English.
- * Source: docs/UI_MN_TERMINOLOGY.md
+ * MEMENTOS Mongolian helpers + legacy display maps.
+ * UI chrome strings live in lib/i18n (modular MN/EN). This module keeps
+ * status/role label maps and date helpers used across pages.
  */
+import { mn as i18nMn } from "./i18n/mn";
 
+/** @deprecated Prefer useT() / i18n — retained for page migration. */
 export const mn = {
-  nav: {
-    workspace: "Ажил",
-    management: "Удирдлага",
-    dashboard: "Хяналтын самбар",
-    brand: "Брэнд",
-    projects: "Төслүүд",
-    projectsShort: "Төсөл",
-    tasks: "Даалгавар",
-    materials: "Материал",
-    filesShort: "Файл",
-    chat: "Чат",
-    calendar: "Хуанли",
-    calendarShort: "Календар",
-    workload: "Ачаалал",
-    reports: "Тайлан",
-    settings: "Тохиргоо",
-    notifications: "Мэдэгдэл",
-    finance: "Санхүү",
-    crm: "CRM",
-    people: "Баг",
-    approvals: "Зөвшөөрөл",
-    portal: "Портал",
-    menu: "Цэс",
-    logout: "Гарах",
-    search: "Хайх",
-  },
-  action: {
-    submitReview: "Хянуулах",
-    approve: "Батлах",
-    requestRevision: "Засварт буцаах",
-    start: "Эхлүүлэх",
-    complete: "Дуусгах",
-    archive: "Архивлах",
-    save: "Хадгалах",
-    cancel: "Болих",
-    delete: "Устгах",
-    share: "Хуваалцах",
-    chooseFile: "Файл сонгох",
-    login: "Нэвтрэх",
-    register: "Бүртгүүлэх",
-    addProject: "+ Төсөл",
-    addTask: "+ Даалгавар",
-    addBrand: "+ Брэнд",
-    addLink: "+ Холбоос",
-    download: "Татах",
-    send: "Илгээх",
-    create: "Үүсгэх",
-    readAll: "Бүгдийг уншсан",
-    back: "Буцах",
-  },
-  toast: {
-    saved: "Хадгаллаа",
-    sent: "Илгээлээ",
-    uploaded: "Орлоо",
-    deleted: "Устгалаа",
-    shared: "Хуваалцлаа",
-    error: "Алдаа гарлаа",
-    loading: "Ачаалж байна…",
-  },
-  empty: {
-    notifications: "Мэдэгдэл алга",
-    projects: "Төсөл алга",
-    tasks: "Даалгавар алга",
-    materials: "Материал алга",
-    chats: "Чат алга",
-    approvals: "Зөвшөөрөл алга",
-    reports: "Мөр алга",
-    people: "Хүн алга",
-    feedback: "Санал алга",
-    search: "Илэрц алга",
-  },
-  field: {
-    email: "Имэйл",
-    password: "Нууц үг",
-    passwordAgain: "Давтах",
-    firstName: "Нэр",
-    lastName: "Овог",
-    phone: "Утас",
-    name: "Нэр",
-    title: "Гарчиг",
-    description: "Тайлбар",
-    brand: "Брэнд",
-    project: "Төсөл",
-    assignee: "Хариуцагч",
-    manager: "Менежер",
-    start: "Эхлэх",
-    due: "Дуусах",
-    priority: "Зэрэг",
-    amount: "Дүн",
-    date: "Огноо",
-    reason: "Шалтгаан",
-    comment: "Сэтгэгдэл",
-    message: "Мессеж",
-    url: "Холбоос",
-  },
-  label: {
-    progress: "Явц",
-    receivable: "Авлага",
-    profit: "Ашиг",
-    expense: "Зардал",
-    contract: "Гэрээ",
-    received: "Төлсөн",
-    members: "Гишүүн",
-    all: "Бүгд",
-    mine: "Миний",
-    table: "Хүснэгт",
-    board: "Самбар",
-    gantt: "Гантт",
-    unknown: "Тодорхойгүй",
-    overdue: "Хоцорсон",
-    archived: "Архивласан",
-    personal: "Миний ажил",
-    combined: "Нэгдсэн",
-    employees: "Ажилтан",
-  },
+  nav: i18nMn.nav,
+  action: i18nMn.action,
+  toast: i18nMn.toast,
+  empty: i18nMn.empty,
+  field: i18nMn.field,
+  label: i18nMn.label,
+  auth: i18nMn.auth,
 } as const;
 
 /** Display labels for task.status — keys are API values. */
 export const taskStatus: Record<string, string> = {
-  todo: "Хийх",
-  in_progress: "Хийгдэж буй",
-  in_review: "Хянагдаж буй",
-  revision: "Засварт",
-  done: "Дууссан",
+  todo: i18nMn.tasks.status.todo,
+  in_progress: i18nMn.tasks.status.in_progress,
+  in_review: i18nMn.tasks.status.in_review,
+  revision: i18nMn.tasks.status.revision,
+  done: i18nMn.tasks.status.done,
 };
 
-/** Display labels for project.status */
+/** Display labels for project.status — DB enums unchanged. */
 export const projectStatus: Record<string, string> = {
-  planned: "Төлөвлөсөн",
-  in_progress: "Хийгдэж буй",
-  done: "Дууссан",
+  planned: i18nMn.projects.status.planned,
+  in_progress: i18nMn.projects.status.in_progress,
+  done: i18nMn.projects.status.done,
+  published: i18nMn.projects.status.published,
 };
 
 export const brandStatus: Record<string, string> = {
@@ -149,8 +44,8 @@ export const brandStatus: Record<string, string> = {
 export const priorityLabel: Record<string, string> = {
   low: "Бага",
   medium: "Дунд",
-  high: "Өндөр",
-  urgent: "Яаралтай",
+  high: i18nMn.projects.priority.attention,
+  urgent: i18nMn.projects.priority.urgent,
 };
 
 export const roleLabel: Record<string, string> = {

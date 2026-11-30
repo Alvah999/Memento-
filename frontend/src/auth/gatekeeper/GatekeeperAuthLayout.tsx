@@ -43,7 +43,7 @@ export function GatekeeperAuthLayout({
       </button>
 
       <div id="welcome-banner" aria-live="polite" className="gk-welcome is-fading" hidden>
-        <div className="gk-welcome-brand">MEMENTOS</div>
+        <div className="gk-welcome-brand">MEMENTO VIVERE</div>
         <h2 id="welcome-greeting" className="font-editorial">
           Тавтай морил!
         </h2>

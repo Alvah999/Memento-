@@ -196,7 +196,7 @@ export function CalendarPage() {
               onClick={() => { setSelectedDay(cell.key); setView("day"); setCursor(cell.date); }}
             >
               <strong>{weekdaysShort[cell.date.getDay()]} · {cell.date.getDate()}</strong>
-              <ul>{cell.items.slice(0, 4).map((item) => <li key={item.kind + item.id}>{item.title}</li>)}</ul>
+              <ul>{cell.items.slice(0, 4).map((item) => <li key={item.kind + item.id} title={item.title}>{item.title}</li>)}</ul>
               {cell.items.length === 0 && <span className="muted">Хоосон</span>}
             </button>
           ))}
@@ -215,7 +215,7 @@ export function CalendarPage() {
           >
             <b>{cell.date.getDate()}</b>
             {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
-            <ul>{cell.items.map((item) => <li key={item.kind + item.id} className={`kind-${item.kind}`}>{item.title}</li>)}</ul>
+            <ul>{cell.items.map((item) => <li key={item.kind + item.id} className={`kind-${item.kind}`} title={item.title}>{item.title}</li>)}</ul>
           </button>
         ))}
       </div>

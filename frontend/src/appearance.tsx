@@ -6,16 +6,25 @@ import {
   type AccentColorId,
   type ThemePreviewId,
 } from "./lib/designTokens";
+import { useT } from "./lib/i18n";
 
 export type MementosTheme = ThemePreviewId | "system";
 
 const THEMES: { id: MementosTheme; label: string }[] = [
-  { id: "memento_light", label: "Memento Light" },
-  { id: "midnight", label: "Midnight" },
-  { id: "pure_white", label: "Pure White" },
-  { id: "lavender", label: "Lavender" },
+  { id: "white", label: "White" },
+  { id: "pink", label: "Pink" },
+  { id: "dark", label: "Dark" },
+  { id: "purple", label: "Purple" },
   { id: "system", label: "Системийн" },
 ];
+
+/** Map legacy theme ids persisted before the White/Pink/Dark/Purple rename. */
+const LEGACY_THEME_MAP: Record<string, ThemePreviewId> = {
+  pure_white: "white",
+  midnight: "dark",
+  lavender: "purple",
+  memento_light: "purple",
+};
 
 const STORAGE_KEY = "mementos.appearance.theme";
 const ACCENT_KEY = "mementos.appearance.accentId";
@@ -37,10 +46,13 @@ const Ctx = createContext<AppearanceValue | null>(null);
 function savedTheme(): MementosTheme {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    const found = THEMES.find((entry) => entry.id === stored);
-    return found?.id || "memento_light";
+    if (!stored) return "purple";
+    if (stored === "system") return "system";
+    const migrated = LEGACY_THEME_MAP[stored] ?? stored;
+    const found = THEMES.find((entry) => entry.id === migrated);
+    return (found?.id as MementosTheme) || "purple";
   } catch {
-    return "memento_light";
+    return "purple";
   }
 }
 
@@ -64,9 +76,9 @@ function savedAccentId(): AccentColorId {
 function resolveTheme(theme: MementosTheme): ThemePreviewId {
   if (theme !== "system") return theme;
   if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-    return "midnight";
+    return "dark";
   }
-  return "memento_light";
+  return "purple";
 }
 
 function applyAccent(resolvedTheme: ThemePreviewId, accentId: AccentColorId) {
@@ -144,17 +156,25 @@ export function useAppearance() {
 
 export function AppearanceSwitcher() {
   const { theme, setTheme } = useAppearance();
+  const t = useT();
+  const themeLabels: Record<Exclude<MementosTheme, never>, string> = {
+    white: t("theme.white"),
+    pink: t("theme.pink"),
+    dark: t("theme.dark"),
+    purple: t("theme.purple"),
+    system: t("theme.system"),
+  };
   return (
-    <label className="mementos-theme-switcher" title="Дэлгэцийн загвар">
+    <label className="mementos-theme-switcher" title={t("settings.appearance")}>
       <Palette size={17} aria-hidden="true" />
       <select
-        aria-label="Дэлгэцийн загвар"
+        aria-label={t("settings.appearance")}
         value={theme}
         onChange={(event) => setTheme(event.target.value as MementosTheme)}
       >
         {THEMES.map((entry) => (
           <option key={entry.id} value={entry.id}>
-            {entry.label}
+            {themeLabels[entry.id] || entry.label}
           </option>
         ))}
       </select>

@@ -170,7 +170,7 @@ export function ProjectsPage() {
               ["gallery", LayoutGrid, "Галерей"],
               ["list", List, "Жагсаалт"],
               ["kanban", Columns3, "Канбан"],
-              ["timeline", CalendarDays, "Цаг хугацаа"],
+              ["timeline", CalendarDays, "Гантт"],
             ] as const).map(([id, Icon, label]) => (
               <button
                 key={id}
@@ -182,6 +182,7 @@ export function ProjectsPage() {
                 onClick={() => changeView(id)}
               >
                 <Icon size={16} aria-hidden="true" />
+                <span className="view-label">{label}</span>
               </button>
             ))}
           </div>
@@ -239,15 +240,15 @@ export function ProjectsPage() {
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "list" && (
-        <div className="card table-wrap">
-          <table>
+        <div className="card table-wrap table-scroll">
+          <table className="table" style={{ minWidth: 720 }}>
             <thead>
               <tr>
                 <th>{mn.nav.projects}</th>
                 <th>{mn.nav.brand}</th>
                 <th>Төлөв</th>
-                <th>Хугацаа</th>
-                <th>{mn.label.progress}</th>
+                <th className="col-date">Хугацаа</th>
+                <th className="col-pct">{mn.label.progress}</th>
                 <th>{mn.field.manager}</th>
               </tr>
             </thead>
@@ -255,14 +256,16 @@ export function ProjectsPage() {
               {visible.map((row) => (
                 <tr key={row.id}>
                   <td>
-                    <Link to={`/projects/${row.id}`}>{row.name}</Link>
+                    <Link to={`/projects/${row.id}`} title={row.name} className="truncate-1" style={{ display: "inline-block", maxWidth: "28ch" }}>
+                      {row.name}
+                    </Link>
                     {row.archived ? ` · ${mn.label.archived}` : ""}
                   </td>
-                  <td>{row.brand.name}</td>
-                  <td><Status value={row.status} map={projectStatus} /></td>
-                  <td>{row.start_date} – {row.due_date}</td>
-                  <td>{row.progress}%</td>
-                  <td>{row.manager.name}</td>
+                  <td className="truncate-1" title={row.brand.name}>{row.brand.name}</td>
+                  <td className="priority-one-line"><Status value={row.status} map={projectStatus} /></td>
+                  <td className="col-date date-one-line">{row.start_date} – {row.due_date}</td>
+                  <td className="col-pct pct-one-line">{row.progress}%</td>
+                  <td className="truncate-1" title={row.manager.name}>{row.manager.name}</td>
                 </tr>
               ))}
             </tbody>
@@ -273,19 +276,19 @@ export function ProjectsPage() {
       {!loading && !loadError && visible.length > 0 && view === "gallery" && (
         <div className="mementos-project-gallery">
           {visible.map((row) => (
-            <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card">
+            <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card" title={row.name}>
               <div className="mementos-project-card-head">
-                <span className="muted">{row.brand.name}</span>
+                <span className="muted" title={row.brand.name}>{row.brand.name}</span>
                 <Status value={row.status} map={projectStatus} />
               </div>
-              <strong>{row.name}</strong>
-              <p className="muted">{row.start_date} – {row.due_date}</p>
+              <strong title={row.name}>{row.name}</strong>
+              <p className="muted date-one-line">{row.start_date} – {row.due_date}</p>
               <div className="mementos-progress-track" aria-hidden="true">
                 <span style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
               </div>
               <div className="mementos-project-card-meta">
-                <span>{row.manager.name}</span>
-                <span>{row.progress}%</span>
+                <span title={row.manager.name}>{row.manager.name}</span>
+                <span className="pct-one-line">{row.progress}%</span>
               </div>
             </Link>
           ))}
@@ -304,10 +307,10 @@ export function ProjectsPage() {
                 </header>
                 <div className="mementos-project-column-body">
                   {column.map((row) => (
-                    <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card compact">
-                      <strong>{row.name}</strong>
-                      <p className="muted">{row.brand.name}</p>
-                      <p className="muted">{row.due_date} · {row.progress}%</p>
+                    <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card compact" title={row.name}>
+                      <strong title={row.name}>{row.name}</strong>
+                      <p className="muted" title={row.brand.name}>{row.brand.name}</p>
+                      <p className="muted date-one-line">{row.due_date} · {row.progress}%</p>
                     </Link>
                   ))}
                   {column.length === 0 && <p className="muted empty">Хоосон</p>}
@@ -323,8 +326,8 @@ export function ProjectsPage() {
           {visible.map((row) => (
             <div key={row.id} className="mementos-timeline-row">
               <div className="mementos-timeline-label">
-                <Link to={`/projects/${row.id}`}>{row.name}</Link>
-                <span className="muted">{row.start_date} → {row.due_date}</span>
+                <Link to={`/projects/${row.id}`} title={row.name}>{row.name}</Link>
+                <span className="muted date-one-line">{row.start_date} → {row.due_date}</span>
               </div>
               <div className="mementos-timeline-track" aria-hidden="true">
                 <span className="mementos-timeline-bar" style={barStyle(row, range.min, range.max)}>

@@ -1,17 +1,32 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import {
-  Briefcase, FolderOpen, MessageSquare, Users,
-  Settings, Bell, ClipboardCheck,
-  CalendarDays, PanelLeftClose, PanelLeftOpen, LogOut,
+  Briefcase,
+  Building2,
+  ClipboardCheck,
+  LayoutDashboard,
+  LogOut,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Bell,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me } from "./api";
-import { fetchMe, prepareAuthTransport, signOut, subscribeAuth } from "./lib/auth";
+import {
+  fetchMe,
+  isPasswordRecoveryPending,
+  prepareAuthTransport,
+  signOut,
+  subscribeAuth,
+} from "./lib/auth";
 import { globalSearch } from "./lib/data";
 import { mn, roleLabel } from "./lib/mn";
+import { useT } from "./lib/i18n";
 import { BrandProvider, BrandSwitcher, BrandCreateButton } from "./brand";
 import { AppearanceSwitcher } from "./appearance";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { MementosLogo } from "./components/brand/MementosLogo";
 import { LoginPage, RegisterPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
 import { BrandsPage, BrandDetailPage } from "./pages/Brands";
@@ -30,14 +45,38 @@ import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean };
-/** Primary workspace destinations. Dashboard opens via the MEMENTOS logo. Supporting routes stay reachable. */
-const PRIMARY_NAV: NavItem[] = [
-  { path: "/projects", label: mn.nav.projectsShort, icon: Briefcase },
-  { path: "/files", label: mn.nav.filesShort, icon: FolderOpen },
-  { path: "/chats", label: mn.nav.chat, icon: MessageSquare },
-  { path: "/calendar", label: mn.nav.calendarShort, icon: CalendarDays },
-  { path: "/people", label: mn.nav.people, icon: Users },
-  { path: "/settings", label: mn.nav.settings, icon: Settings },
+
+type NavDef = {
+  path: string;
+  labelKey: string;
+  icon: LucideIcon;
+  end?: boolean;
+  /** When set, item is shown only if the predicate returns true. */
+  visible?: (me: Me) => boolean;
+};
+
+function isInternal(me: Me) {
+  return !me.permissions.client;
+}
+
+function canManage(me: Me) {
+  return me.permissions.manage || me.role === "super_admin" || me.role === "ceo";
+}
+
+/**
+ * Four primary sections (approved IA). Other modules stay routable from within pages.
+ * Finance stays off the sidebar. Visibility follows existing permissions/roles.
+ */
+const PRIMARY_NAV_DEFS: NavDef[] = [
+  { path: "/", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
+  { path: "/projects", labelKey: "nav.projects", icon: Briefcase },
+  { path: "/chats", labelKey: "nav.chats", icon: MessageSquare },
+  {
+    path: "/brands",
+    labelKey: "nav.management",
+    icon: Building2,
+    visible: (me) => canManage(me) || isInternal(me),
+  },
 ];
 
 type Toast = { text: string; bad?: boolean } | null;
@@ -64,14 +103,16 @@ export function App() {
   }
 
   useEffect(() => {
+    // Subscribe before transport warm-up so PASSWORD_RECOVERY is not missed.
+    const unsub = subscribeAuth(() => {
+      void refresh();
+    });
     prepareAuthTransport()
       .catch(() => undefined)
       .finally(() => {
         refresh().finally(() => setReady(true));
       });
-    return subscribeAuth(() => {
-      void refresh();
-    });
+    return unsub;
   }, []);
 
   const toast = (text: string, bad?: boolean) => {
@@ -99,6 +140,8 @@ export function App() {
 
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
   const { me } = useApp();
+  // Recovery JWT must finish password change on /login before entering the shell.
+  if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
   if (!me) return <Navigate to="/login" replace />;
   if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
   return <>{children}</>;
@@ -106,6 +149,7 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
 
 function Shell() {
   const { me, refresh } = useApp();
+  const t = useT();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -126,7 +170,14 @@ function Shell() {
 
   if (!me) return null;
 
-  const primary = PRIMARY_NAV;
+  const primary: NavItem[] = PRIMARY_NAV_DEFS.filter((item) => !item.visible || item.visible(me)).map(
+    (item) => ({
+      path: item.path,
+      label: t(item.labelKey),
+      icon: item.icon,
+      end: item.end,
+    }),
+  );
 
   async function onSearch(value: string) {
     setQ(value);
@@ -163,14 +214,26 @@ function Shell() {
 
   return (
     <div className={`shell${collapsed ? " is-collapsed" : ""}`}>
-      <aside className={`side ${open ? "open" : ""}`} aria-label="Цэс">
+      <aside className={`side ${open ? "open" : ""}`} aria-label={t("nav.menu")}>
         <div className="side-brand">
           <div className="mementos-brand-head">
-            <NavLink to="/" className="mementos-home-mark" aria-label="MEMENTOS — Нүүр" title="Нүүр">
-              <span className="mementos-m">M</span>
-              <span className="mementos-word">MEMENTOS</span>
+            <NavLink
+              to="/"
+              className="mementos-home-mark"
+              aria-label={`${t("auth.brandMark")} — ${t("nav.home")}`}
+              title={t("nav.home")}
+            >
+              <span className="mementos-m" aria-hidden="true">
+                <MementosLogo variant="stack" className="mementos-m-logo" />
+              </span>
             </NavLink>
-            <button className="mementos-collapse" type="button" title={collapsed ? "Цэс дэлгэх" : "Цэс хураах"} aria-label={collapsed ? "Цэс дэлгэх" : "Цэс хураах"} onClick={toggleCollapsed}>
+            <button
+              className="mementos-collapse"
+              type="button"
+              title={collapsed ? t("nav.expand") : t("nav.collapse")}
+              aria-label={collapsed ? t("nav.expand") : t("nav.collapse")}
+              onClick={toggleCollapsed}
+            >
               {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
             </button>
           </div>
@@ -179,29 +242,29 @@ function Shell() {
             {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
           </div>
         </div>
-        <nav aria-label="Үндсэн цэс">
+        <nav aria-label={t("nav.menu")}>
           {primary.map(renderLink)}
         </nav>
-        <div className="mementos-account">
+        <div className="mementos-account" title={t("nav.account")}>
           <div className="mementos-avatar" aria-hidden="true">{me.name.trim().slice(0, 1).toUpperCase()}</div>
           <div className="mementos-account-details"><strong>{me.name}</strong><span>{roleLabel[me.role]}</span></div>
           <button
-            className="mementos-logout" type="button" aria-label={mn.nav.logout}
-            title={mn.nav.logout}
+            className="mementos-logout" type="button" aria-label={t("nav.logout")}
+            title={t("nav.logout")}
             onClick={async () => { await signOut(); await refresh(); navigate("/login"); }}
           ><LogOut size={17} /></button>
         </div>
       </aside>
       <section className="main">
         <header className="top">
-          <button className="btn ghost menu-btn" aria-label={mn.nav.menu} onClick={() => setOpen((value) => !value)}>
-            {mn.nav.menu}
+          <button className="btn ghost menu-btn" aria-label={t("nav.menu")} onClick={() => setOpen((value) => !value)}>
+            {t("nav.menu")}
           </button>
           <div style={{ position: "relative", flex: 1 }}>
             <input
               className="search"
-              placeholder={mn.nav.search}
-              aria-label={mn.nav.search}
+              placeholder={t("nav.search")}
+              aria-label={t("nav.search")}
               value={q}
               onChange={(event) => onSearch(event.target.value)}
             />
@@ -227,13 +290,14 @@ function Shell() {
             )}
           </div>
           <div className="top-actions">
+            <LanguageSwitcher />
             <AppearanceSwitcher />
             {me.permissions.approve && (
-              <NavLink to="/approvals" className="top-icon" title={mn.nav.approvals} aria-label={mn.nav.approvals}>
+              <NavLink to="/approvals" className="top-icon" title={t("nav.admin")} aria-label={t("nav.admin")}>
                 <ClipboardCheck size={18} strokeWidth={1.9} />
               </NavLink>
             )}
-            <NavLink to="/notifications" className="top-icon" title={mn.nav.notifications} aria-label={mn.nav.notifications}>
+            <NavLink to="/notifications" className="top-icon" title={t("nav.notifications")} aria-label={t("nav.notifications")}>
               <Bell size={18} strokeWidth={1.9} />
             </NavLink>
             <div className="who">

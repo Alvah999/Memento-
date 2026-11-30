@@ -247,7 +247,7 @@ export function DashboardPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><p className="lede">MEMENTOS WORKSPACE</p><h1>{mn.nav.dashboard}{!isAll ? ` · ${brand}` : ""}</h1></div>
+        <div><p className="lede">{mn.nav.workspace}</p><h1>{mn.nav.dashboard}{!isAll ? ` · ${brand}` : ""}</h1></div>
         <button className="btn ghost" type="button" onClick={() => setCustomizing(!customizing)}>
           {customizing ? "Дуусгах" : "⚙ Самбар тохируулах"}
         </button>

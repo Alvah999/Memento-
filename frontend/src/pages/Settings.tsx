@@ -13,11 +13,14 @@ import {
   type MfaStatus,
 } from "../lib/supabase/mfa";
 import { mn } from "../lib/mn";
+import { useT } from "../lib/i18n";
+import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
 export function SettingsPage() {
   const { me, toast, refresh } = useApp();
+  const t = useT();
   const { theme, setTheme, accentId, setAccentId } = useAppearance();
   const [org, setOrg] = useState<Record<string, string> | null>(null);
   const [orgReady, setOrgReady] = useState(false);
@@ -160,7 +163,7 @@ export function SettingsPage() {
               <input
                 type="checkbox"
                 checked={theme === "system"}
-                onChange={(event) => setTheme(event.target.checked ? "system" : "memento_light")}
+                onChange={(event) => setTheme(event.target.checked ? "system" : "purple")}
               />
               Системийн харагдац
             </label>
@@ -185,6 +188,10 @@ export function SettingsPage() {
                 );
               })}
             </div>
+          </div>
+          <div>
+            <p className="muted" style={{ marginBottom: 10 }}>{t("theme.language")}</p>
+            <LanguageSwitcher />
           </div>
           <p className="muted">Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана.</p>
         </article>
