@@ -241,7 +241,7 @@ function Shell() {
     ]);
   }
 
-  function renderLink(item: NavItem, opts?: { compact?: boolean }) {
+  function renderLink(item: NavItem) {
     const Icon = item.icon;
     return (
       <NavLink
@@ -249,7 +249,8 @@ function Shell() {
         to={item.path}
         end={item.end}
         className={({ isActive }) => (isActive ? "active" : "")}
-        title={iconOnly || opts?.compact ? item.label : undefined}
+        title={item.label}
+        aria-label={item.label}
         onClick={() => setDrawerOpen(false)}
       >
         <span className="nav-label">
@@ -315,6 +316,7 @@ function Shell() {
               type="button"
               className={`nav-group-toggle${mgmtActive ? " active" : ""}`}
               aria-expanded={mgmtOpen || mgmtActive}
+              aria-label={t("nav.management")}
               onClick={toggleManagement}
               title={t("nav.management")}
             >
@@ -363,6 +365,10 @@ function Shell() {
           >
             {t("nav.menu")}
           </button>
+          <div className="top-brand-tools" aria-label={t("nav.brand")}>
+            <BrandSwitcher />
+            {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
+          </div>
           <div className="top-search">
             <input
               className="search"
