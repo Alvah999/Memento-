@@ -1,29 +1,17 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard,
-  FolderKanban,
-  Files,
-  MessageSquare,
-  Users,
-  Contact,
-  FileBarChart2,
-  Settings,
-  Globe2,
-  ChevronDown,
-  Bell,
-  ClipboardCheck,
-  CalendarDays,
-  ListTodo,
-  Tags,
-  Gauge,
+  LayoutDashboard, FolderKanban, MessageSquare, Users,
+  FileBarChart2, Settings, Bell, ClipboardCheck,
+  CalendarDays, ListTodo, PanelLeftClose, PanelLeftOpen, LogOut,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me } from "./api";
 import { fetchMe, prepareAuthTransport, signOut, subscribeAuth } from "./lib/auth";
 import { globalSearch } from "./lib/data";
 import { mn, roleLabel } from "./lib/mn";
-import { BrandProvider, BrandSwitcher } from "./brand";
+import { BrandProvider, BrandSwitcher, BrandCreateButton } from "./brand";
+import { AppearanceSwitcher } from "./appearance";
 import { LoginPage, RegisterPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
 import { BrandsPage, BrandDetailPage } from "./pages/Brands";
@@ -41,27 +29,18 @@ import { NotificationsPage } from "./pages/Notifications";
 import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
 
-type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean; show?: (me: Me) => boolean };
-
-/** Primary sidebar. Finance stays reachable at /finance but is not listed. */
+type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean };
+/** Eight clear workspace destinations. Supporting routes remain available from their modules. */
 const PRIMARY_NAV: NavItem[] = [
   { path: "/", label: mn.nav.dashboard, icon: LayoutDashboard, end: true },
-  { path: "/brands", label: mn.nav.brand, icon: Tags },
   { path: "/projects", label: mn.nav.projects, icon: FolderKanban },
   { path: "/tasks", label: mn.nav.tasks, icon: ListTodo },
-  { path: "/files", label: mn.nav.materials, icon: Files },
-  { path: "/chats", label: mn.nav.chat, icon: MessageSquare },
   { path: "/calendar", label: mn.nav.calendar, icon: CalendarDays },
-];
-
-const MANAGEMENT_NAV: NavItem[] = [
-  { path: "/crm", label: mn.nav.crm, show: (me) => me.permissions.manage, icon: Contact },
-  { path: "/people", label: mn.nav.workload, icon: Gauge },
+  { path: "/chats", label: mn.nav.chat, icon: MessageSquare },
+  { path: "/people", label: "Баг", icon: Users },
   { path: "/reports", label: mn.nav.reports, icon: FileBarChart2 },
   { path: "/settings", label: mn.nav.settings, icon: Settings },
 ];
-
-const MANAGEMENT_PATHS = MANAGEMENT_NAV.map((item) => item.path);
 
 type Toast = { text: string; bad?: boolean } | null;
 type AppState = {
@@ -130,21 +109,26 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
 function Shell() {
   const { me, refresh } = useApp();
   const navigate = useNavigate();
-  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
-  const managementActive = MANAGEMENT_PATHS.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`));
-  const [managementOpen, setManagementOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try { return window.localStorage.getItem("mementos.sidebar.collapsed") === "1"; }
+    catch { return false; }
+  });
 
-  useEffect(() => {
-    if (managementActive) setManagementOpen(true);
-  }, [managementActive]);
+  function toggleCollapsed() {
+    setCollapsed((current) => {
+      const next = !current;
+      try { window.localStorage.setItem("mementos.sidebar.collapsed", next ? "1" : "0"); }
+      catch { /* Storage may be disabled. */ }
+      return next;
+    });
+  }
 
   if (!me) return null;
 
   const primary = PRIMARY_NAV;
-  const management = MANAGEMENT_NAV.filter((item) => (item.show ? item.show(me) : true));
 
   async function onSearch(value: string) {
     setQ(value);
@@ -168,67 +152,47 @@ function Shell() {
         to={item.path}
         end={item.end}
         className={({ isActive }) => (isActive ? "active" : "")}
+        title={collapsed ? item.label : undefined}
         onClick={() => setOpen(false)}
       >
         <span className="nav-label">
           <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
-          {item.label}
+          <span className="nav-text">{item.label}</span>
         </span>
       </NavLink>
     );
   }
 
   return (
-    <div className="shell">
+    <div className={`shell${collapsed ? " is-collapsed" : ""}`}>
       <aside className={`side ${open ? "open" : ""}`} aria-label="Цэс">
         <div className="side-brand">
-          <div className="mark">
-            <i>M</i> MEMENTO
-          </div>
-          <BrandSwitcher />
-        </div>
-        <nav>
-          <div className="nav-section">{mn.nav.workspace}</div>
-          {primary.map(renderLink)}
-          <div className={`nav-group ${managementOpen ? "open" : ""}`}>
-            <button
-              type="button"
-              className={`nav-group-toggle ${managementActive ? "active" : ""}`}
-              aria-expanded={managementOpen}
-              onClick={() => setManagementOpen((value) => !value)}
-            >
-              <span className="nav-label">
-                <Users size={16} strokeWidth={1.9} aria-hidden="true" />
-                {mn.nav.management}
-              </span>
-              <ChevronDown className="nav-chevron" size={14} strokeWidth={2} aria-hidden="true" />
+          <div className="mementos-brand-head">
+            <NavLink to="/" className="mementos-home-mark" aria-label="MEMENTOS — Нүүр" title="Нүүр">
+              <span className="mementos-m">M</span>
+              <span className="mementos-word">MEMENTOS</span>
+            </NavLink>
+            <button className="mementos-collapse" type="button" title={collapsed ? "Цэс дэлгэх" : "Цэс хураах"} aria-label={collapsed ? "Цэс дэлгэх" : "Цэс хураах"} onClick={toggleCollapsed}>
+              {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
             </button>
-            <div className="nav-group-panel" aria-hidden={!managementOpen}>
-              {management.map(renderLink)}
-            </div>
           </div>
-          <NavLink
-            to="/portal"
-            className={({ isActive }) => `portal-link${isActive ? " active" : ""}`}
-            onClick={() => setOpen(false)}
-          >
-            <span className="nav-label">
-              <Globe2 size={16} strokeWidth={1.9} aria-hidden="true" />
-              {mn.nav.portal}
-            </span>
-          </NavLink>
-          <div className="nav-divider" aria-hidden="true" />
+          <div className="mementos-brand-tools">
+            <BrandSwitcher />
+            {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
+          </div>
+        </div>
+        <nav aria-label="Үндсэн цэс">
+          {primary.map(renderLink)}
         </nav>
-        <button
-          className="btn ghost logout-btn"
-          onClick={async () => {
-            await signOut();
-            await refresh();
-            navigate("/login");
-          }}
-        >
-          {mn.nav.logout}
-        </button>
+        <div className="mementos-account">
+          <div className="mementos-avatar" aria-hidden="true">{me.name.trim().slice(0, 1).toUpperCase()}</div>
+          <div className="mementos-account-details"><strong>{me.name}</strong><span>{roleLabel[me.role]}</span></div>
+          <button
+            className="mementos-logout" type="button" aria-label={mn.nav.logout}
+            title={mn.nav.logout}
+            onClick={async () => { await signOut(); await refresh(); navigate("/login"); }}
+          ><LogOut size={17} /></button>
+        </div>
       </aside>
       <section className="main">
         <header className="top">
@@ -265,6 +229,7 @@ function Shell() {
             )}
           </div>
           <div className="top-actions">
+            <AppearanceSwitcher />
             {me.permissions.approve && (
               <NavLink to="/approvals" className="top-icon" title={mn.nav.approvals} aria-label={mn.nav.approvals}>
                 <ClipboardCheck size={18} strokeWidth={1.9} />

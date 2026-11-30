@@ -83,12 +83,13 @@ export function ProjectsPage() {
     <div className="page">
       <div className="page-head">
         <h1>{mn.nav.projects}</h1>
+        <div className="mementos-page-actions"><Link to="/brands" className="btn ghost">Брэндүүд</Link>
         {me?.permissions.manage && <button className="btn copper" onClick={async () => {
           const listed = await listBrands();
           setBrands(listed.filter((row) => matches(row.name)));
           setPeople(await listDirectoryPeople());
           setOpen(true);
-        }}>{mn.action.addProject}</button>}
+        }}>{mn.action.addProject}</button>}</div>
       </div>
       {conflicts.length > 0 && (
         <div className="conflict-banner" role="status">
@@ -102,8 +103,8 @@ export function ProjectsPage() {
           <thead><tr><th>{mn.nav.projects}</th><th>{mn.nav.brand}</th><th>Төлөв</th><th>Хугацаа</th><th>{mn.label.progress}</th><th>{mn.field.manager}</th></tr></thead>
           <tbody>
             {visible.map((row) => (
-              <tr key={row.id} className="click" onClick={() => (window.location.href = `/projects/${row.id}`)}>
-                <td>{row.name}{row.archived ? ` · ${mn.label.archived}` : ""}</td>
+              <tr key={row.id}>
+                <td><Link to={`/projects/${row.id}`}>{row.name}</Link>{row.archived ? ` · ${mn.label.archived}` : ""}</td>
                 <td>{row.brand.name}</td>
                 <td><Status value={row.status} map={projectStatus} /></td>
                 <td>{row.start_date} – {row.due_date}</td>
@@ -216,6 +217,7 @@ export function ProjectDetailPage() {
                 {me?.permissions.manage && project.status === "in_progress" && <button className="btn pine" onClick={() => act("complete")}>{mn.action.complete}</button>}
                 {me?.role === "super_admin" || me?.role === "ceo" ? <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button> : null}
                 <Link to="/chats">{mn.nav.chat}</Link>
+                <Link to={`/files?project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
               </div>
             </article>
           </section>
