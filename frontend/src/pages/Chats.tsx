@@ -63,9 +63,6 @@ export function ChatsPage() {
       if (document.hidden) return;
       pull().catch(() => undefined);
     });
-    // Django has no realtime channel, so a visible tab polls slowly.
-    // Supabase realtime is the live path; the timer is only a fallback.
-    // Hidden tabs make no chat requests.
     const pollMs = dataBackend() === "supabase" ? 60000 : 15000;
     let timer = 0;
     function arm() {
@@ -110,43 +107,54 @@ export function ChatsPage() {
     }
   }
 
+  const active = visible.find((chat) => chat.id === current) || null;
+
   return (
     <div className="page">
       <div className="page-head">
         <h1>Чат</h1>
       </div>
-      <div className="split">
-        <div className="card chat-list">
+      <div className="mementos-chat-shell">
+        <div className="mementos-chat-list" role="listbox" aria-label="Ярианууд">
           {visible.map((chat) => (
             <button
               key={chat.id}
-              className={`btn ${current === chat.id ? "" : "ghost"}`}
+              type="button"
+              role="option"
+              aria-selected={current === chat.id}
+              className={`mementos-chat-list-item${current === chat.id ? " active" : ""}`}
               onClick={() => setCurrent(chat.id)}
             >
-              {chat.project.name}
-              <small style={{ display: "block" }}>{chat.unread ? `${chat.unread}` : chat.last_message}</small>
+              <strong>{chat.project.name}</strong>
+              <span className="muted" style={{ fontSize: 11 }}>
+                {chat.unread ? `${chat.unread} шинэ` : chat.last_message || "Мессеж алга"}
+              </span>
             </button>
           ))}
-          {visible.length === 0 && <p className="empty">Чат алга</p>}
+          {visible.length === 0 && <p className="empty" style={{ padding: 16 }}>Чат алга</p>}
         </div>
-        <div className="card">
-          <div className="thread">
+        <div className="mementos-chat-pane">
+          <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-hairline)" }}>
+            <strong>{active?.project.name || "Яриа сонгоно уу"}</strong>
+          </div>
+          <div className="mementos-chat-messages">
             {messages.map((message) => (
-              <div key={message.id} className={`bubble ${message.mine ? "mine" : ""}`}>
-                <b>{message.sender.name}</b>
+              <div key={message.id} className={`mementos-bubble ${message.mine ? "mine" : "theirs"}`}>
+                {!message.mine && <div style={{ fontSize: 11, opacity: 0.8, marginBottom: 4 }}>{message.sender.name}</div>}
                 <div>{message.body}</div>
               </div>
             ))}
+            {messages.length === 0 && <p className="empty">Мессеж алга</p>}
           </div>
-          <form className="composer" onSubmit={send}>
+          <form className="mementos-chat-composer" onSubmit={send}>
             <input
               value={body}
               onChange={(event) => setBody(event.target.value)}
-              disabled={readOnly}
-              placeholder={readOnly ? "Зөвхөн унших" : "Мессеж"}
+              disabled={readOnly || !current}
+              placeholder={readOnly ? "Зөвхөн унших" : "Мессеж бичих…"}
               aria-label="Мессеж"
             />
-            <button className="btn" disabled={readOnly}>
+            <button className="btn" disabled={readOnly || !current}>
               Илгээх
             </button>
           </form>

@@ -15,36 +15,59 @@ export function PeoplePage() {
   return (
     <div className="page">
       <div className="page-head"><h1>{mn.nav.people}</h1></div>
-      <div className="grid-2">
-        <div className="card table-wrap">
-          <table>
-            <thead><tr><th>{mn.field.name}</th><th>Албан тушаал</th><th>Эрх</th><th>{mn.nav.tasks}</th><th>{mn.nav.workload}</th></tr></thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{row.name}<div className="muted">{row.email}</div></td>
-                  <td>{row.position}<div className="muted">{row.department}</div></td>
-                  <td>{roleLabel[row.role] || row.role}</td>
-                  <td>{row.open_tasks}</td>
-                  <td>
-                    {row.workload_percent === null ? mn.label.unknown : `${row.workload_percent}%`}
-                    {row.workload_percent !== null && row.workload_percent > 100 ? " · хэтэрсэн" : ""}
-                    <div className="barline"><span style={{ width: `${Math.min(row.workload_percent || 0, 100)}%`, background: (row.workload_percent || 0) > 100 ? "#9f1239" : undefined }} /></div>
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && <tr><td colSpan={5} className="empty">{mn.empty.people}</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <div className="card">
-          <h2>Баг</h2>
-          {teams.map((team) => (
-            <p key={team.id}><b>{team.name}</b> · {team.members.map((member) => member.name).join(", ")}</p>
-          ))}
-        </div>
+      <div className="mementos-people-grid">
+        {rows.map((row) => (
+          <article key={row.id} className="mementos-person-card">
+            <div className="mementos-person-avatar" aria-hidden="true">
+              {row.name.trim().slice(0, 1).toUpperCase()}
+            </div>
+            <div>
+              <strong>{row.name}</strong>
+              <div className="muted" style={{ fontSize: 12 }}>{row.email}</div>
+            </div>
+            <div>
+              <span className="mementos-role-badge">{roleLabel[row.role] || row.role}</span>
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {row.position || "—"}
+              {row.department ? ` · ${row.department}` : ""}
+            </div>
+            <div style={{ display: "grid", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                <span className="muted">{mn.nav.tasks}</span>
+                <span className="font-mono-tabular">{row.open_tasks}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                <span className="muted">{mn.nav.workload}</span>
+                <span className="font-mono-tabular">
+                  {row.workload_percent === null ? mn.label.unknown : `${row.workload_percent}%`}
+                  {row.workload_percent !== null && row.workload_percent > 100 ? " · хэтэрсэн" : ""}
+                </span>
+              </div>
+              <div className="mementos-progress-track" aria-hidden="true">
+                <span
+                  style={{
+                    width: `${Math.min(row.workload_percent || 0, 100)}%`,
+                    background: (row.workload_percent || 0) > 100 ? "var(--danger)" : undefined,
+                  }}
+                />
+              </div>
+            </div>
+          </article>
+        ))}
+        {rows.length === 0 && <div className="card empty">{mn.empty.people}</div>}
       </div>
-      <section className="panel-surface">
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>Баг</h2>
+        {teams.map((team) => (
+          <p key={team.id} style={{ marginTop: 10 }}>
+            <b>{team.name}</b>
+            <span className="muted"> · {team.members.map((member) => member.name).join(", ") || "Гишүүн байхгүй"}</span>
+          </p>
+        ))}
+        {teams.length === 0 && <p className="muted">Баг бүртгэгдээгүй.</p>}
+      </div>
+      <section className="panel-surface" style={{ marginTop: 16 }}>
         <h2>{mn.nav.workload}</h2>
         <WorkloadMatrix />
       </section>

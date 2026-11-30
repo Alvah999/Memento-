@@ -1,55 +1,78 @@
-/* MEMENTO OS — aligned to Figma Developer Ready Prototype (1UHTfOHdu1hcmipf9VCpet) */
+/* MEMENTOS — design tokens aligned to customizable-dashboard reference */
 :root {
-  --purple: #7046E8;
-  --purple-deep: #5B35C9;
-  --purple-light: #F3EFFF;
-  --purple-mist: #F8F6FF;
-  --purple-soft: #EAE4FC;
+  --font-display: "Bricolage Grotesque", "DM Sans", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-ui: var(--font-sans);
+
+  --bg-canvas: #F7F6FB;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #F1EFF7;
+  --bg-surface-hover: #EBE7F5;
+  --border-hairline: #E5E2EF;
+  --border-strong: #D0CBE2;
+  --text-primary: #15141C;
+  --text-secondary: #5C596D;
+  --text-muted: #848196;
+  --accent: #7C5CE6;
+  --accent-soft: #EFEAFD;
+  --accent-hover: #6A48DB;
+  --accent-fg: #FFFFFF;
+  --card-shadow: 0 1px 2px rgba(21, 20, 28, 0.04);
+  --card-shadow-hover: 0 8px 24px rgba(21, 20, 28, 0.06);
+
+  --purple: var(--accent);
+  --purple-deep: var(--accent-hover);
+  --purple-light: var(--accent-soft);
+  --purple-mist: var(--bg-canvas);
+  --purple-soft: var(--bg-surface-subtle);
   --white: #FFFFFF;
-  --surface: #FFFFFF;
-  --ink: #17152C;
-  --ink-soft: #77718F;
-  --line: #EFECF7;
-  --line-strong: #EDEAF6;
-  --table-head: #F5F2FA;
-  --day-cell: #FAF9FD;
+  --surface: var(--bg-surface);
+  --ink: var(--text-primary);
+  --ink-soft: var(--text-secondary);
+  --line: var(--border-hairline);
+  --line-strong: var(--border-strong);
+  --table-head: var(--bg-surface-subtle);
+  --day-cell: var(--bg-surface-subtle);
   --chip-project: #EDE7FF;
   --chip-task: #DFF3F0;
   --chip-meeting: #FFF0DC;
   --chip-approval: #FCE7EF;
-  --danger: #C0392B;
-  --pine: #1F7A5C;
-  --review: #3B5BDB;
-  --gold: #A67C1A;
-  --conflict: #A73560;
-  --conflict-soft: #FBDCE7;
-  --shadow: none;
-  --radius: 12px;
-  --radius-sm: 10px;
+  --danger: #DC2626;
+  --pine: #16A34A;
+  --review: #545AE8;
+  --gold: #C46E13;
+  --conflict: #CF3A63;
+  --conflict-soft: #FCECF1;
+  --shadow: var(--card-shadow);
+  --radius: 16px;
+  --radius-sm: 12px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 32px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --font-ui: "Plus Jakarta Sans", "Segoe UI", sans-serif;
-  --font-display: "Plus Jakarta Sans", "Segoe UI", sans-serif;
   color: var(--ink);
   font-family: var(--font-ui);
-  background: var(--white);
-  font-size: 13px;
+  background: var(--bg-canvas);
+  font-size: 14px;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; background: var(--white); }
+body { margin: 0; min-height: 100vh; background: var(--bg-canvas); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; }
 button { cursor: pointer; }
-h1, h2, h3, .display {
+h1, h2, h3, .display, .font-display {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 650;
+  letter-spacing: -0.03em;
   margin: 0;
+}
+.font-mono-tabular, .tabular-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 p { margin: 0; }
 

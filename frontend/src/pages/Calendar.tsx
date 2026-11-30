@@ -192,7 +192,7 @@ export function CalendarPage() {
             <button
               key={cell.key}
               type="button"
-              className="mementos-week-day"
+              className={`mementos-week-day${selectedDay === cell.key ? " is-selected" : ""}`}
               onClick={() => { setSelectedDay(cell.key); setView("day"); setCursor(cell.date); }}
             >
               <strong>{weekdaysShort[cell.date.getDay()]} · {cell.date.getDate()}</strong>
