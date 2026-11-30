@@ -25,43 +25,63 @@ function clearLegacyDjangoCookies(): void {
 }
 
 /**
- * Recovery gate: in-memory (sync, fail-closed for this tab) + localStorage
- * (survives reload). sessionStorage left other tabs ungated while the JWT lived.
- * Memory is set before any async work so onAuthStateChange → fetchMe cannot race.
+ * Recovery gate: in-memory (sync) + localStorage flag + session fingerprint.
+ * Armed only by GoTrue PASSWORD_RECOVERY — never by raw URL fragments.
+ * RLS still sees a normal JWT; this keeps the SPA shell/BrandProvider closed
+ * until updateUser({ password }) succeeds.
  */
 const PASSWORD_RECOVERY_KEY = "mementos.auth.password_recovery";
+const PASSWORD_RECOVERY_FP_KEY = "mementos.auth.password_recovery_fp";
+
+type RecoverySessionLike = {
+  access_token: string;
+  user: { id: string };
+};
+
+function recoveryFingerprint(session: RecoverySessionLike): string {
+  return `${session.user.id}:${session.access_token.slice(0, 24)}`;
+}
 
 let recoveryGateMemory = false;
+let recoverySessionFingerprint: string | null = null;
 try {
   recoveryGateMemory = localStorage.getItem(PASSWORD_RECOVERY_KEY) === "1";
+  recoverySessionFingerprint = localStorage.getItem(PASSWORD_RECOVERY_FP_KEY);
 } catch {
   /* private mode / blocked storage — cold load has no persisted gate */
 }
 
-export function markPasswordRecovery(): void {
+export function markPasswordRecovery(session?: RecoverySessionLike | null): void {
   // Synchronous first: withhold shell/API identity in this turn before onChange.
   recoveryGateMemory = true;
+  if (session?.access_token && session.user?.id) {
+    recoverySessionFingerprint = recoveryFingerprint(session);
+  }
   try {
     localStorage.setItem(PASSWORD_RECOVERY_KEY, "1");
+    if (recoverySessionFingerprint) {
+      localStorage.setItem(PASSWORD_RECOVERY_FP_KEY, recoverySessionFingerprint);
+    }
   } catch {
-    // Cannot persist — drop the recovery JWT; keep memory gate until sign-out finishes.
-    void supabaseSignOut()
-      .catch(() => undefined)
-      .finally(() => {
+    // Cannot persist — drop the recovery JWT; keep memory gate while a session remains.
+    void (async () => {
+      await supabaseSignOut().catch(() => undefined);
+      const client = tryGetSupabase();
+      const { data } = client ? await client.auth.getSession() : { data: { session: null } };
+      if (!data.session) {
         recoveryGateMemory = false;
-        try {
-          localStorage.removeItem(PASSWORD_RECOVERY_KEY);
-        } catch {
-          /* ignore */
-        }
-      });
+        recoverySessionFingerprint = null;
+      }
+    })();
   }
 }
 
 export function clearPasswordRecovery(): void {
   recoveryGateMemory = false;
+  recoverySessionFingerprint = null;
   try {
     localStorage.removeItem(PASSWORD_RECOVERY_KEY);
+    localStorage.removeItem(PASSWORD_RECOVERY_FP_KEY);
   } catch {
     /* private mode */
   }
@@ -77,11 +97,26 @@ export function isPasswordRecoveryPending(): boolean {
   }
 }
 
+function sessionMatchesRecovery(session: RecoverySessionLike): boolean {
+  const fp = recoverySessionFingerprint;
+  if (fp && recoveryFingerprint(session) === fp) return true;
+  try {
+    const stored = localStorage.getItem(PASSWORD_RECOVERY_FP_KEY);
+    if (stored && recoveryFingerprint(session) === stored) {
+      recoveryGateMemory = true;
+      recoverySessionFingerprint = stored;
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 /** Current user session — Django cookie session or Supabase JWT + rpc_me. */
 export async function fetchMe(): Promise<Me | null> {
   if (dataBackend() === "supabase") {
     // Recovery deep-links create a real JWT; withhold workspace identity until reset finishes.
-    // Gate is armed only by PASSWORD_RECOVERY (never by raw URL fragments).
     if (isPasswordRecoveryPending()) return null;
     const client = tryGetSupabase();
     if (!client) return null;
@@ -89,6 +124,7 @@ export async function fetchMe(): Promise<Me | null> {
     if (!data.session) return null;
     // Re-check after await — PASSWORD_RECOVERY may have armed the gate mid-flight.
     if (isPasswordRecoveryPending()) return null;
+    if (sessionMatchesRecovery(data.session)) return null;
     try {
       return await supabaseMe();
     } catch (error) {
@@ -131,6 +167,9 @@ export async function requestPasswordReset(email: string): Promise<{ message: st
 
 export async function updatePasswordAfterRecovery(password: string): Promise<void> {
   if (dataBackend() === "supabase") {
+    if (!isPasswordRecoveryPending()) {
+      throw new ApiError(403, "Нууц үг сэргээх сесс байхгүй.");
+    }
     await supabaseUpdatePassword(password);
     return;
   }
@@ -180,10 +219,10 @@ export function subscribeAuth(onChange: () => void): () => void {
   if (dataBackend() !== "supabase") return () => undefined;
   const client = tryGetSupabase();
   if (!client) return () => undefined;
-  const { data } = client.auth.onAuthStateChange((event) => {
+  const { data } = client.auth.onAuthStateChange((event, session) => {
     if (event === "PASSWORD_RECOVERY") {
       // Only a real GoTrue recovery event may arm the gate (not crafted URL fragments).
-      markPasswordRecovery();
+      markPasswordRecovery(session);
     }
     if (event === "INITIAL_SESSION") {
       // Two rAFs: allow PASSWORD_RECOVERY (often scheduled next) to arm before fetchMe.
