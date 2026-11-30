@@ -31,10 +31,12 @@ export const empty = {
 export const theme = {
   white: "Цагаан",
   pink: "Ягаан",
-  dark: "Харанхуй",
+  dark: "Бараан",
   purple: "Нил ягаан",
-  system: "Системийн",
+  system: "Систем",
+  light: "Цайвар",
   language: "Хэл",
+  colorMode: "Системийн өнгөний горим",
 } as const;
 
 export const label = {

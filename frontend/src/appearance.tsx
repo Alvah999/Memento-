@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Palette } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import {
   ACCENT_PALETTES,
   THEME_PREVIEWS,
@@ -8,34 +8,34 @@ import {
 } from "./lib/designTokens";
 import { useT } from "./lib/i18n";
 
-export type MementosTheme = ThemePreviewId | "system";
+/** User-facing color mode (segmented control). Brand light uses purple tokens. */
+export type ColorMode = "light" | "dark" | "system";
 
-const THEMES: { id: MementosTheme; label: string }[] = [
-  { id: "white", label: "White" },
-  { id: "pink", label: "Pink" },
-  { id: "dark", label: "Dark" },
-  { id: "purple", label: "Purple" },
-  { id: "system", label: "Системийн" },
-];
+/** @deprecated Prefer ColorMode — kept for existing Settings / storage migration. */
+export type MementosTheme = ColorMode | ThemePreviewId;
 
-/** Map legacy theme ids persisted before the White/Pink/Dark/Purple rename. */
-const LEGACY_THEME_MAP: Record<string, ThemePreviewId> = {
-  pure_white: "white",
-  midnight: "dark",
-  lavender: "purple",
-  memento_light: "purple",
-};
-
-const STORAGE_KEY = "mementos.appearance.theme";
+const MODE_STORAGE_KEY = "mementos.appearance.theme";
 const ACCENT_KEY = "mementos.appearance.accentId";
 const LEGACY_ACCENT_KEY = "mementos.appearance.accent";
 
+/** Map legacy preview ids and old mode names onto ColorMode. */
+function normalizeMode(stored: string | null): ColorMode {
+  if (!stored) return "light";
+  if (stored === "system") return "system";
+  if (stored === "dark" || stored === "midnight") return "dark";
+  if (stored === "light" || stored === "white" || stored === "pink" || stored === "purple" || stored === "lavender" || stored === "memento_light" || stored === "pure_white") {
+    return "light";
+  }
+  return "light";
+}
+
 type AppearanceValue = {
-  theme: MementosTheme;
+  theme: ColorMode;
   setTheme: (theme: MementosTheme) => void;
+  mode: ColorMode;
+  setMode: (mode: ColorMode) => void;
   accentId: AccentColorId;
   setAccentId: (accent: AccentColorId) => void;
-  /** Hex for color inputs / legacy consumers. */
   accent: string;
   setAccent: (accent: string) => void;
   resolvedTheme: ThemePreviewId;
@@ -43,16 +43,11 @@ type AppearanceValue = {
 
 const Ctx = createContext<AppearanceValue | null>(null);
 
-function savedTheme(): MementosTheme {
+function savedMode(): ColorMode {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return "purple";
-    if (stored === "system") return "system";
-    const migrated = LEGACY_THEME_MAP[stored] ?? stored;
-    const found = THEMES.find((entry) => entry.id === migrated);
-    return (found?.id as MementosTheme) || "purple";
+    return normalizeMode(localStorage.getItem(MODE_STORAGE_KEY));
   } catch {
-    return "purple";
+    return "light";
   }
 }
 
@@ -73,8 +68,10 @@ function savedAccentId(): AccentColorId {
   return "lavender";
 }
 
-function resolveTheme(theme: MementosTheme): ThemePreviewId {
-  if (theme !== "system") return theme;
+/** Light mode keeps the approved purple brand surface; dark uses dark tokens. */
+export function resolveTheme(mode: ColorMode): ThemePreviewId {
+  if (mode === "dark") return "dark";
+  if (mode === "light") return "purple";
   if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
     return "dark";
   }
@@ -93,34 +90,51 @@ function applyAccent(resolvedTheme: ThemePreviewId, accentId: AccentColorId) {
   root.style.setProperty("--purple-light", soft);
 }
 
+function applyResolved(resolvedTheme: ThemePreviewId) {
+  const root = document.documentElement;
+  root.dataset.mementosTheme = resolvedTheme;
+  root.dataset.theme = resolvedTheme;
+  root.classList.toggle("dark", THEME_PREVIEWS[resolvedTheme].isDark);
+}
+
 export function AppearanceProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<MementosTheme>(savedTheme);
+  const [mode, setModeState] = useState<ColorMode>(savedMode);
   const [accentId, setAccentIdState] = useState<AccentColorId>(savedAccentId);
-  const [resolvedTheme, setResolvedTheme] = useState<ThemePreviewId>(() => resolveTheme(savedTheme()));
+  const [resolvedTheme, setResolvedTheme] = useState<ThemePreviewId>(() => resolveTheme(savedMode()));
 
   useEffect(() => {
-    const apply = () => setResolvedTheme(resolveTheme(theme));
+    const apply = () => setResolvedTheme(resolveTheme(mode));
     apply();
-    if (theme !== "system") return;
+    if (mode !== "system") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [theme]);
+  }, [mode]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.mementosTheme = resolvedTheme;
-    root.dataset.theme = resolvedTheme;
-    root.classList.toggle("dark", THEME_PREVIEWS[resolvedTheme].isDark);
+    applyResolved(resolvedTheme);
     applyAccent(resolvedTheme, accentId);
     try {
-      localStorage.setItem(STORAGE_KEY, theme);
+      localStorage.setItem(MODE_STORAGE_KEY, mode);
       localStorage.setItem(ACCENT_KEY, accentId);
       localStorage.removeItem(LEGACY_ACCENT_KEY);
     } catch {
       /* Private session. */
     }
-  }, [theme, accentId, resolvedTheme]);
+  }, [mode, accentId, resolvedTheme]);
+
+  function setMode(next: ColorMode) {
+    setModeState(next);
+  }
+
+  function setTheme(next: MementosTheme) {
+    if (next === "light" || next === "dark" || next === "system") {
+      setMode(next);
+      return;
+    }
+    // Remaining legacy preview ids (white/pink/purple) map to light mode.
+    setMode("light");
+  }
 
   function setAccentId(next: AccentColorId) {
     setAccentIdState(ACCENT_PALETTES[next] ? next : "lavender");
@@ -135,15 +149,17 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      theme,
+      theme: mode,
       setTheme,
+      mode,
+      setMode,
       accentId,
       setAccentId,
       accent: ACCENT_PALETTES[accentId].accent,
       setAccent,
       resolvedTheme,
     }),
-    [theme, accentId, resolvedTheme],
+    [mode, accentId, resolvedTheme],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -154,32 +170,44 @@ export function useAppearance() {
   return value;
 }
 
-export function AppearanceSwitcher() {
-  const { theme, setTheme } = useAppearance();
+const MODE_OPTIONS: { id: ColorMode; icon: typeof Sun; labelKey: "theme.light" | "theme.dark" | "theme.system" }[] = [
+  { id: "light", icon: Sun, labelKey: "theme.light" },
+  { id: "dark", icon: Moon, labelKey: "theme.dark" },
+  { id: "system", icon: Monitor, labelKey: "theme.system" },
+];
+
+/** Compact Light / Dark / System segmented control for the top bar and Settings. */
+export function AppearanceSwitcher({ size = "compact" }: { size?: "compact" | "comfortable" }) {
+  const { mode, setMode } = useAppearance();
   const t = useT();
-  const themeLabels: Record<Exclude<MementosTheme, never>, string> = {
-    white: t("theme.white"),
-    pink: t("theme.pink"),
-    dark: t("theme.dark"),
-    purple: t("theme.purple"),
-    system: t("theme.system"),
-  };
   return (
-    <label className="mementos-theme-switcher" title={t("settings.appearance")}>
-      <Palette size={17} aria-hidden="true" />
-      <select
-        aria-label={t("settings.appearance")}
-        value={theme}
-        onChange={(event) => setTheme(event.target.value as MementosTheme)}
-      >
-        {THEMES.map((entry) => (
-          <option key={entry.id} value={entry.id}>
-            {themeLabels[entry.id] || entry.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div
+      className={`theme-mode-switch${size === "comfortable" ? " is-comfortable" : ""}`}
+      role="radiogroup"
+      aria-label={t("theme.colorMode")}
+    >
+      {MODE_OPTIONS.map(({ id, icon: Icon, labelKey }) => {
+        const selected = mode === id;
+        const label = t(labelKey);
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-label={label}
+            title={label}
+            className={selected ? "is-selected" : undefined}
+            onClick={() => setMode(id)}
+          >
+            <Icon size={size === "comfortable" ? 18 : 16} strokeWidth={1.9} aria-hidden="true" />
+            {size === "comfortable" ? <span>{label}</span> : null}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-export { THEMES, ACCENT_PALETTES, THEME_PREVIEWS };
+export { ACCENT_PALETTES, THEME_PREVIEWS };
+export const THEMES = MODE_OPTIONS.map((entry) => ({ id: entry.id, label: entry.id }));

@@ -32,8 +32,17 @@ html, body {
   font-weight: 400;
   line-height: var(--lh-body);
   word-break: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: normal;
   hyphens: manual;
+}
+
+main,
+.main,
+.main-content,
+.content-panel,
+.card-content,
+.page {
+  min-width: 0;
 }
 
 h1, h2, h3, .display, .font-display {
@@ -167,8 +176,32 @@ a[href^="https"] {
   font-weight: 500;
   line-height: var(--lh-tight);
 }
+.side .nav-text,
+.navigation-label,
+.button-label,
+.status-label,
+.view-label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .side .nav-text {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+
+.project-title,
+.mementos-project-card > strong {
+  font-size: var(--text-card, 15px);
+  line-height: 1.5;
+  word-break: normal;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+.secondary-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

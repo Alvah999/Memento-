@@ -133,12 +133,18 @@ body{background:var(--mementos-canvas);color:var(--ink)}
 .shell.is-collapsed .mementos-brand-tools,
 .shell.is-collapsed .mementos-account-details,
 .shell.is-collapsed .mementos-logout,
-.shell.is-collapsed .nav-text{display:none}
+.shell.is-collapsed .nav-text,
+.shell.is-collapsed .nav-section-label,
+.shell.is-collapsed .nav-chevron{display:none}
 .shell.is-collapsed .side{padding:0}
 .shell.is-collapsed .mementos-brand-head{flex-direction:column;gap:10px;padding:14px 10px;min-height:auto}
 .shell.is-collapsed .mementos-account{justify-content:center}
-.shell.is-collapsed .side nav>a{justify-content:center;padding:0}
+.shell.is-collapsed .side nav>a,
+.shell.is-collapsed .side .nav-group-toggle,
+.shell.is-collapsed .side .nav-group-panel a{justify-content:center;padding:0}
 .shell.is-collapsed .side .nav-label{justify-content:center}
+.shell.is-collapsed .side .nav-group{padding-left:8px;padding-right:8px}
+.shell.is-collapsed .side .nav-group-panel{padding-left:0}
 
 .top{
   background:var(--mementos-surface);border-bottom:1px solid var(--line);
@@ -389,27 +395,13 @@ body{background:var(--mementos-canvas);color:var(--ink)}
   background:var(--accent-soft);color:var(--accent);
 }
 
-@media(max-width:980px){
-  .shell,.shell.is-collapsed{grid-template-columns:minmax(0,1fr)}
-  .side{
-    position:fixed;inset:0 auto 0 0;z-index:40;width:min(288px,88vw);
-    transform:translateX(-110%);transition:transform .28s var(--ease);
-  }
-  .side.open{transform:none;box-shadow:var(--card-shadow-hover)}
-  .shell.is-collapsed .side{width:min(288px,88vw)}
-  .shell.is-collapsed .mementos-word,.shell.is-collapsed .mementos-brand-tools,.shell.is-collapsed .mementos-account-details,.shell.is-collapsed .mementos-logout,.shell.is-collapsed .nav-text{display:initial}
-  .shell.is-collapsed .mementos-brand-head{flex-direction:row}
-  .shell.is-collapsed .side nav>a{justify-content:flex-start}
-  .mementos-theme-switcher select{max-width:90px}
-  .mementos-project-kanban,.mementos-chat-shell{grid-template-columns:1fr}
-  .mementos-timeline-row{grid-template-columns:1fr}
+@media(max-width:1023px){
+  .mementos-chat-shell{grid-template-columns:1fr}
 }
-@media(max-width:640px){
+@media(max-width:767px){
   .top{padding:12px 14px}
-  .mementos-theme-switcher{padding:0 7px}
-  .mementos-theme-switcher select{width:75px}
   .page{padding:16px}
-  .top-actions .who{display:none}
+  .mementos-timeline-row{grid-template-columns:1fr;min-width:0}
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import { ACCENT_PALETTES, THEME_PREVIEWS, useAppearance } from "../appearance";
-import type { AccentColorId, ThemePreviewId } from "../lib/designTokens";
+import { ACCENT_PALETTES, AppearanceSwitcher, useAppearance } from "../appearance";
+import type { AccentColorId } from "../lib/designTokens";
 import { changePassword } from "../lib/auth";
 import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
@@ -21,7 +21,7 @@ import { Field } from "../ui";
 export function SettingsPage() {
   const { me, toast, refresh } = useApp();
   const t = useT();
-  const { theme, setTheme, accentId, setAccentId } = useAppearance();
+  const { accentId, setAccentId } = useAppearance();
   const [org, setOrg] = useState<Record<string, string> | null>(null);
   const [orgReady, setOrgReady] = useState(false);
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
@@ -135,38 +135,10 @@ export function SettingsPage() {
       </div>
       <div className="grid-2">
         <article className="card" style={{ display: "grid", gap: 16 }}>
-          <h2>Харагдах байдал</h2>
+          <h2>{t("settings.appearance")}</h2>
           <div>
-            <p className="muted" style={{ marginBottom: 10 }}>Загвар</p>
-            <div className="mementos-theme-grid" role="listbox" aria-label="Дэлгэцийн загвар">
-              {(Object.keys(THEME_PREVIEWS) as ThemePreviewId[]).map((id) => {
-                const meta = THEME_PREVIEWS[id];
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="option"
-                    aria-selected={theme === id}
-                    className={`mementos-theme-card${theme === id ? " active" : ""}`}
-                    onClick={() => setTheme(id)}
-                  >
-                    <div
-                      className="mementos-theme-swatch"
-                      style={{ background: `linear-gradient(90deg, ${meta.previewBg} 55%, ${meta.previewSurface} 55%)`, borderColor: meta.previewBorder }}
-                    />
-                    <span>{meta.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <label className="mementos-check" style={{ marginTop: 12 }}>
-              <input
-                type="checkbox"
-                checked={theme === "system"}
-                onChange={(event) => setTheme(event.target.checked ? "system" : "purple")}
-              />
-              Системийн харагдац
-            </label>
+            <p className="muted" style={{ marginBottom: 10 }}>{t("theme.colorMode")}</p>
+            <AppearanceSwitcher size="comfortable" />
           </div>
           <div>
             <p className="muted" style={{ marginBottom: 10 }}>Өргөлтийн өнгө</p>
@@ -193,7 +165,7 @@ export function SettingsPage() {
             <p className="muted" style={{ marginBottom: 10 }}>{t("theme.language")}</p>
             <LanguageSwitcher />
           </div>
-          <p className="muted">Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана.</p>
+          <p className="muted">{t("settings.colorModeHint")}</p>
         </article>
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>Байгууллага</h2>
