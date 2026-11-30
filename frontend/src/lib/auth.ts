@@ -24,20 +24,24 @@ function clearLegacyDjangoCookies(): void {
   }
 }
 
-/** Session-scoped gate: recovery JWT must not unlock the workspace until password change completes. */
+/**
+ * Persist recovery gate in localStorage (same lifetime as Supabase JWT).
+ * sessionStorage left tabs / reloads ungated while the recovery JWT remained.
+ */
 const PASSWORD_RECOVERY_KEY = "mementos.auth.password_recovery";
 
 export function markPasswordRecovery(): void {
   try {
-    sessionStorage.setItem(PASSWORD_RECOVERY_KEY, "1");
+    localStorage.setItem(PASSWORD_RECOVERY_KEY, "1");
   } catch {
-    /* private mode */
+    // Cannot lock the gate — drop the recovery session rather than admit the shell.
+    void supabaseSignOut().catch(() => undefined);
   }
 }
 
 export function clearPasswordRecovery(): void {
   try {
-    sessionStorage.removeItem(PASSWORD_RECOVERY_KEY);
+    localStorage.removeItem(PASSWORD_RECOVERY_KEY);
   } catch {
     /* private mode */
   }
@@ -45,7 +49,7 @@ export function clearPasswordRecovery(): void {
 
 export function isPasswordRecoveryPending(): boolean {
   try {
-    return sessionStorage.getItem(PASSWORD_RECOVERY_KEY) === "1";
+    return localStorage.getItem(PASSWORD_RECOVERY_KEY) === "1";
   } catch {
     return false;
   }
