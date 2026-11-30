@@ -106,17 +106,12 @@ html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-lang-s
   letter-spacing: -0.02em;
   font-size: 15px;
 }
-.living-brand span {
+.living-brand-logo {
   width: 36px;
   height: 36px;
-  display: grid;
-  place-items: center;
+  display: block;
+  flex: 0 0 36px;
   border-radius: 12px;
-  background: var(--ld-accent-soft);
-  color: var(--ld-accent);
-  font-family: "Bricolage Grotesque Variable", "Bricolage Grotesque", Georgia, serif;
-  font-size: 22px;
-  font-weight: 700;
 }
 
 .living-stage {
@@ -273,22 +268,20 @@ html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-lang-s
   place-items: center;
   color: var(--ld-accent);
 }
-.living-door-svg {
-  width: 42px;
-  height: 48px;
+.living-door-crest-logo {
+  width: 44px;
+  height: 44px;
+  display: block;
+  border-radius: 14px;
+  transition: transform var(--motion-door, 160ms) var(--ld-ease);
 }
-.living-door-svg-leaf {
-  transform-box: fill-box;
-  transform-origin: 4px 16px;
-  transition: transform 0.45s var(--ld-ease);
+.living-door.is-focused .living-door-crest-logo,
+.living-door.is-typing .living-door-crest-logo {
+  transform: translateY(-2px) scale(1.04);
 }
-.living-door.is-focused .living-door-svg-leaf,
-.living-door.is-typing .living-door-svg-leaf {
-  transform: scaleX(0.82);
-}
-.living-door.unlocked .living-door-svg-leaf,
-.living-door.is-success .living-door-svg-leaf {
-  transform: scaleX(0.62);
+.living-door.unlocked .living-door-crest-logo,
+.living-door.is-success .living-door-crest-logo {
+  transform: scale(0.92);
 }
 
 .living-door-kicker {

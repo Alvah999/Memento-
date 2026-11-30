@@ -32,6 +32,7 @@ import { useT } from "./lib/i18n";
 import { BrandProvider, BrandSwitcher, BrandCreateButton } from "./brand";
 import { AppearanceSwitcher } from "./appearance";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { MementosLogo } from "./components/brand/MementosLogo";
 import { LoginPage, RegisterPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
 import { BrandsPage, BrandDetailPage } from "./pages/Brands";
@@ -234,7 +235,9 @@ function Shell() {
               aria-label={`${t("auth.brandMark")} — ${t("nav.home")}`}
               title={t("nav.home")}
             >
-              <span className="mementos-m">M</span>
+              <span className="mementos-m" aria-hidden="true">
+                <MementosLogo variant="stack" className="mementos-m-logo" />
+              </span>
               <span className="mementos-word">MEMENTOS OS</span>
             </NavLink>
             <button
