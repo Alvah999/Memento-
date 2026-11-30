@@ -169,15 +169,19 @@ export function isSupabaseAuth(): boolean {
 }
 
 /**
- * Detect a password-recovery deep link before / early while the Auth client
- * processes the URL. Hash or query may include type=recovery.
+ * Detect a real Supabase recovery deep link (type=recovery + tokens).
+ * Bare `?type=recovery` must not lock a normal session or open password change.
  */
 export function detectPasswordRecoveryFromUrl(): boolean {
   if (typeof window === "undefined") return false;
   const hash = window.location.hash.replace(/^#/, "");
   const search = window.location.search.replace(/^\?/, "");
-  const params = new URLSearchParams(hash.includes("=") ? hash : search);
-  if (params.get("type") === "recovery") {
+  const fromHash = new URLSearchParams(hash.includes("=") ? hash : "");
+  const fromSearch = new URLSearchParams(search);
+  const params = hash.includes("type=") ? fromHash : fromSearch;
+  const isRecovery = params.get("type") === "recovery";
+  const hasToken = Boolean(params.get("access_token") || params.get("refresh_token"));
+  if (isRecovery && hasToken) {
     markPasswordRecovery();
     return true;
   }
