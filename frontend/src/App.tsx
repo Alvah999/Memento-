@@ -1,9 +1,9 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard, FolderKanban, MessageSquare, Users,
-  FileBarChart2, Settings, Bell, ClipboardCheck,
-  CalendarDays, ListTodo, PanelLeftClose, PanelLeftOpen, LogOut,
+  Briefcase, FolderOpen, MessageSquare, Users,
+  Settings, Bell, ClipboardCheck,
+  CalendarDays, PanelLeftClose, PanelLeftOpen, LogOut,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me } from "./api";
@@ -30,15 +30,13 @@ import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean };
-/** Eight clear workspace destinations. Supporting routes remain available from their modules. */
+/** Primary workspace destinations. Dashboard opens via the MEMENTOS logo. Supporting routes stay reachable. */
 const PRIMARY_NAV: NavItem[] = [
-  { path: "/", label: mn.nav.dashboard, icon: LayoutDashboard, end: true },
-  { path: "/projects", label: mn.nav.projects, icon: FolderKanban },
-  { path: "/tasks", label: mn.nav.tasks, icon: ListTodo },
-  { path: "/calendar", label: mn.nav.calendar, icon: CalendarDays },
+  { path: "/projects", label: mn.nav.projectsShort, icon: Briefcase },
+  { path: "/files", label: mn.nav.filesShort, icon: FolderOpen },
   { path: "/chats", label: mn.nav.chat, icon: MessageSquare },
+  { path: "/calendar", label: mn.nav.calendarShort, icon: CalendarDays },
   { path: "/people", label: mn.nav.people, icon: Users },
-  { path: "/reports", label: mn.nav.reports, icon: FileBarChart2 },
   { path: "/settings", label: mn.nav.settings, icon: Settings },
 ];
 

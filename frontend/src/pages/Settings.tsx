@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import { THEMES, useAppearance } from "../appearance";
+import { ACCENT_PALETTES, THEME_PREVIEWS, useAppearance } from "../appearance";
+import type { AccentColorId, ThemePreviewId } from "../lib/designTokens";
 import { changePassword } from "../lib/auth";
 import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
@@ -17,7 +18,7 @@ import { Field } from "../ui";
 
 export function SettingsPage() {
   const { me, toast, refresh } = useApp();
-  const { theme, setTheme, accent, setAccent } = useAppearance();
+  const { theme, setTheme, accentId, setAccentId } = useAppearance();
   const [org, setOrg] = useState<Record<string, string> | null>(null);
   const [orgReady, setOrgReady] = useState(false);
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
@@ -130,22 +131,62 @@ export function SettingsPage() {
         <h1>Тохиргоо</h1>
       </div>
       <div className="grid-2">
-        <article className="card" style={{ display: "grid", gap: 10 }}>
+        <article className="card" style={{ display: "grid", gap: 16 }}>
           <h2>Харагдах байдал</h2>
-          <Field label="Загвар">
-            <select value={theme} onChange={(event) => setTheme(event.target.value as typeof theme)} aria-label="Дэлгэцийн загвар">
-              {THEMES.map((entry) => (
-                <option key={entry.id} value={entry.id}>{entry.label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Өргөлтийн өнгө">
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <input type="color" value={accent} onChange={(event) => setAccent(event.target.value)} aria-label="Өргөлтийн өнгө" />
-              <button className="btn ghost" type="button" onClick={() => setAccent("")}>Загварын өнгө</button>
+          <div>
+            <p className="muted" style={{ marginBottom: 10 }}>Загвар</p>
+            <div className="mementos-theme-grid" role="listbox" aria-label="Дэлгэцийн загвар">
+              {(Object.keys(THEME_PREVIEWS) as ThemePreviewId[]).map((id) => {
+                const meta = THEME_PREVIEWS[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="option"
+                    aria-selected={theme === id}
+                    className={`mementos-theme-card${theme === id ? " active" : ""}`}
+                    onClick={() => setTheme(id)}
+                  >
+                    <div
+                      className="mementos-theme-swatch"
+                      style={{ background: `linear-gradient(90deg, ${meta.previewBg} 55%, ${meta.previewSurface} 55%)`, borderColor: meta.previewBorder }}
+                    />
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          </Field>
-          <p className="muted">Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана. Хоосон болсон өргөлт нь тухайн загварын өнгийг ашиглана.</p>
+            <label className="mementos-check" style={{ marginTop: 12 }}>
+              <input
+                type="checkbox"
+                checked={theme === "system"}
+                onChange={(event) => setTheme(event.target.checked ? "system" : "memento_light")}
+              />
+              Системийн харагдац
+            </label>
+          </div>
+          <div>
+            <p className="muted" style={{ marginBottom: 10 }}>Өргөлтийн өнгө</p>
+            <div className="mementos-accent-row" role="listbox" aria-label="Өргөлтийн өнгө">
+              {(Object.keys(ACCENT_PALETTES) as AccentColorId[]).map((id) => {
+                const palette = ACCENT_PALETTES[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="option"
+                    title={palette.label}
+                    aria-label={palette.label}
+                    aria-selected={accentId === id}
+                    className={`mementos-accent-dot${accentId === id ? " active" : ""}`}
+                    style={{ background: palette.swatch }}
+                    onClick={() => setAccentId(id)}
+                  />
+                );
+              })}
+            </div>
+          </div>
+          <p className="muted">Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана.</p>
         </article>
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>Байгууллага</h2>
