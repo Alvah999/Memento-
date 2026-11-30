@@ -61,8 +61,9 @@
 .living-door {
   position: relative;
   width: 100%;
-  max-height: min(720px, 90vh);
-  min-height: min(560px, 86vh);
+  /* Shared height so Login ↔ Sign Up does not jump the composition */
+  height: min(640px, calc(100dvh - 120px));
+  min-height: 520px;
   border-radius: 999px 999px 28px 28px;
   background: linear-gradient(180deg, #d7c4f4 0%, #b995e4 42%, #9a72d4 100%);
   border: 10px solid #e4d6f7;
@@ -74,14 +75,22 @@
   transition:
     transform 0.35s var(--ld-ease),
     box-shadow 0.35s var(--ld-ease),
-    border-color 0.25s ease;
+    border-color 0.25s ease,
+    filter 0.3s ease;
 }
 .living-door.is-focused,
 .living-door.is-typing {
-  transform: translateY(-4px);
+  transform: translateY(-4px) scale(1.012);
   box-shadow:
-    0 34px 90px rgba(84, 52, 140, 0.28),
-    0 0 0 4px rgba(124, 92, 230, 0.12);
+    0 34px 90px rgba(84, 52, 140, 0.3),
+    0 0 0 5px rgba(124, 92, 230, 0.14);
+  filter: saturate(1.06);
+}
+.living-door.is-typing .living-door-glow {
+  background:
+    radial-gradient(circle at 50% 22%, rgba(255, 255, 255, 0.72), transparent 46%),
+    radial-gradient(circle at 50% 70%, rgba(124, 92, 230, 0.18), transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 40%);
 }
 .living-door.is-busy {
   border-color: #cbb6f0;
@@ -153,19 +162,29 @@
 .living-door-panel {
   position: relative;
   z-index: 2;
-  margin: 7% 10% 6%;
-  max-height: calc(100% - 13%);
+  margin: 6% 10% 5%;
+  height: calc(100% - 11%);
+  max-height: calc(100% - 11%);
   overflow: auto;
+  overflow-x: hidden;
   border-radius: 999px 999px 22px 22px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(229, 226, 239, 0.95);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 30px rgba(56, 34, 96, 0.08);
-  padding: 22px 20px 18px;
+  padding: 18px 18px 16px;
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 10px;
   transition: background 0.25s ease, transform 0.35s var(--ld-ease);
   scrollbar-width: thin;
+  scrollbar-color: rgba(124, 92, 230, 0.35) transparent;
+}
+.living-door-panel::-webkit-scrollbar {
+  width: 6px;
+}
+.living-door-panel::-webkit-scrollbar-thumb {
+  background: rgba(124, 92, 230, 0.35);
+  border-radius: 999px;
 }
 .living-door.is-typing .living-door-panel {
   background: #fff;
@@ -233,12 +252,55 @@
   line-height: 1.4;
 }
 .living-door.is-register .ld-intro { display: none; }
+.living-door.is-register .living-door-crest { display: none; }
+.living-door.is-register .living-door-kicker {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+}
+.living-door.is-register .ld-title {
+  font-size: clamp(20px, 4vw, 24px);
+}
+.living-door.is-register .living-door-panel {
+  gap: 8px;
+  padding: 14px 16px 12px;
+}
+.living-door.is-register .ld-tabs a,
+.living-door.is-register .ld-tabs button {
+  min-height: 32px;
+  font-size: 12px;
+}
 .living-door .gk-form,
 .living-door .ld-form { gap: 10px; }
+.living-door.is-register .ld-form,
+.living-door.is-register .gk-form { gap: 7px; }
+.living-door.is-register .gk-field,
+.living-door.is-register .ld-field { gap: 3px; }
+.living-door.is-register .gk-field label,
+.living-door.is-register .ld-field label,
+.living-door.is-register .gk-label-row label {
+  font-size: 11px;
+}
 .living-door.is-register .gk-field input,
-.living-door.is-register .ld-field input { min-height: 38px; }
+.living-door.is-register .ld-field input {
+  min-height: 34px;
+  border-radius: 10px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.living-door.is-register .gk-toggle-pw,
+.living-door.is-register .ld-toggle-pw {
+  width: 30px;
+  height: 30px;
+}
 .living-door.is-register .gk-submit,
-.living-door.is-register .ld-submit { min-height: 40px; }
+.living-door.is-register .ld-submit {
+  min-height: 38px;
+  margin-top: 2px;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+.living-door.is-register .ld-name-row { gap: 6px; }
 
 .living-door .gk-mode-tabs,
 .living-door .ld-tabs {
@@ -413,19 +475,34 @@
 }
 
 @media (max-width: 560px) {
-  .living-root { padding: 64px 14px 28px; }
+  .living-root { padding: 56px 14px 24px; }
   .living-door {
-    min-height: min(620px, 88vh);
+    height: min(620px, calc(100dvh - 100px));
+    min-height: 480px;
     border-width: 8px;
     border-radius: 120px 120px 22px 22px;
   }
   .living-door-panel {
-    margin: 8% 8% 7%;
-    padding: 22px 16px 18px;
+    margin: 7% 7% 6%;
+    height: calc(100% - 13%);
+    max-height: calc(100% - 13%);
+    padding: 16px 14px 14px;
     border-radius: 100px 100px 18px 18px;
   }
   .living-door-leaf { display: none; }
   .living-tagline { letter-spacing: 0.14em; }
+}
+
+@media (max-height: 720px) {
+  .living-root { padding: 56px 16px 20px; }
+  .living-door {
+    height: min(600px, calc(100dvh - 96px));
+    min-height: 460px;
+  }
+  .living-door.is-login .living-door-crest .living-door-svg {
+    width: 36px;
+    height: 40px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

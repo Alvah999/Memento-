@@ -212,39 +212,41 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
             <label htmlFor="gk-phone">Утас</label>
             <input id="gk-phone" name="phone" type="tel" autoComplete="tel" />
           </div>
-          <div className="ld-field">
-            <label htmlFor="gk-reg-password">Нууц үг</label>
-            <div className="ld-field-password">
+          <div className="ld-name-row">
+            <div className="ld-field">
+              <label htmlFor="gk-reg-password">Нууц үг</label>
+              <div className="ld-field-password">
+                <input
+                  id="gk-reg-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  minLength={12}
+                  required
+                  autoComplete="new-password"
+                  placeholder="••••••••••••"
+                />
+                <button
+                  type="button"
+                  className="ld-toggle-pw"
+                  aria-label="Нууц үг харах"
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+                </button>
+              </div>
+            </div>
+            <div className="ld-field">
+              <label htmlFor="gk-password-confirm">Давтах</label>
               <input
-                id="gk-reg-password"
-                name="password"
+                id="gk-password-confirm"
+                name="password_confirm"
                 type={showPassword ? "text" : "password"}
                 minLength={12}
                 required
                 autoComplete="new-password"
-                placeholder="••••••••••••"
               />
-              <button
-                type="button"
-                className="ld-toggle-pw"
-                aria-label="Нууц үг харах"
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((value) => !value)}
-              >
-                <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
-              </button>
             </div>
-          </div>
-          <div className="ld-field">
-            <label htmlFor="gk-password-confirm">Давтах</label>
-            <input
-              id="gk-password-confirm"
-              name="password_confirm"
-              type={showPassword ? "text" : "password"}
-              minLength={12}
-              required
-              autoComplete="new-password"
-            />
           </div>
 
           {error ? <p role="alert" className="ld-error">{error}</p> : null}
