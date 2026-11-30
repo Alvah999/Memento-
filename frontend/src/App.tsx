@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ApiError, Me } from "./api";
 import {
+  armPasswordRecoveryFromUrl,
   fetchMe,
   isPasswordRecoveryPending,
   prepareAuthTransport,
@@ -115,6 +116,8 @@ export function App() {
   }
 
   useEffect(() => {
+    // Arm recovery gate from reset deep link before any fetchMe / BrandProvider load.
+    armPasswordRecoveryFromUrl();
     // Subscribe before transport warm-up so PASSWORD_RECOVERY is not missed.
     const unsub = subscribeAuth(() => {
       void refresh();

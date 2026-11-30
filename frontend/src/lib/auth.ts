@@ -77,15 +77,38 @@ export function isPasswordRecoveryPending(): boolean {
   }
 }
 
+/**
+ * Arm the recovery gate from a real reset deep link before INITIAL_SESSION/fetchMe.
+ * Requires both `type=recovery` and an `access_token` so a bare fragment cannot lock
+ * an already-authenticated tab.
+ */
+export function armPasswordRecoveryFromUrl(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const hash = window.location.hash.replace(/^#/, "");
+    const query = window.location.search.replace(/^\?/, "");
+    const params = new URLSearchParams(hash || query);
+    if (params.get("type") !== "recovery") return false;
+    if (!params.get("access_token")) return false;
+    markPasswordRecovery();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Current user session — Django cookie session or Supabase JWT + rpc_me. */
 export async function fetchMe(): Promise<Me | null> {
   if (dataBackend() === "supabase") {
     // Recovery deep-links create a real JWT; withhold workspace identity until reset finishes.
+    armPasswordRecoveryFromUrl();
     if (isPasswordRecoveryPending()) return null;
     const client = tryGetSupabase();
     if (!client) return null;
     const { data } = await client.auth.getSession();
     if (!data.session) return null;
+    // Re-check after await — PASSWORD_RECOVERY may have armed the gate mid-flight.
+    if (isPasswordRecoveryPending()) return null;
     try {
       return await supabaseMe();
     } catch (error) {
@@ -175,12 +198,19 @@ export async function changePassword(payload: Record<string, FormDataEntryValue>
 /** Subscribe to Supabase auth changes; no-op in Django mode. Returns unsubscribe. */
 export function subscribeAuth(onChange: () => void): () => void {
   if (dataBackend() !== "supabase") return () => undefined;
+  // Gate before the first INITIAL_SESSION → fetchMe race.
+  armPasswordRecoveryFromUrl();
   const client = tryGetSupabase();
   if (!client) return () => undefined;
   const { data } = client.auth.onAuthStateChange((event) => {
     if (event === "PASSWORD_RECOVERY") {
       // Sets memory gate synchronously before fetchMe via onChange.
       markPasswordRecovery();
+    }
+    if (event === "INITIAL_SESSION") {
+      // Let PASSWORD_RECOVERY (same turn) arm the gate before refresh.
+      queueMicrotask(() => onChange());
+      return;
     }
     onChange();
   });
