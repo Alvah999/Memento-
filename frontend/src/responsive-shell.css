@@ -40,6 +40,12 @@
   min-width: 0;
 }
 
+.top-search .search {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .shell-backdrop {
   display: none;
 }
@@ -188,12 +194,19 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  min-width: 0;
-  max-width: 200px;
+  min-width: 140px;
+  max-width: 180px;
 }
 .top-brand-tools .brand-switcher {
   min-width: 0;
   flex: 1;
+  width: auto;
+}
+.top-brand-tools .brand-menu {
+  left: 0;
+  right: auto;
+  width: max(220px, 100%);
+  min-width: 220px;
 }
 
 /* Laptop 1024–1439: compact sidebar */
@@ -211,6 +224,24 @@
 @media (max-width: 1023px) and (min-width: 768px) {
   .top-brand-tools {
     display: flex;
+  }
+
+  .top-actions .who {
+    display: none;
+  }
+
+  .top {
+    gap: 10px;
+  }
+
+  .top-search {
+    flex: 1 1 120px;
+    max-width: min(240px, 28vw);
+  }
+
+  .top-actions {
+    flex-shrink: 0;
+    gap: 6px;
   }
 }
 

@@ -781,9 +781,12 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: 12px;
-  z-index: 30;
+  z-index: 55;
   display: grid;
   gap: 2px;
+  max-height: min(360px, calc(100dvh - 96px));
+  overflow-y: auto;
+  min-width: 200px;
 }
 .brand-menu button {
   width: 100%;
@@ -798,10 +801,15 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   text-align: left;
   color: var(--ink);
   font-weight: 560;
+  white-space: nowrap;
 }
-.brand-menu button:hover { background: var(--purple-light); }
-.brand-menu button.selected { background: var(--purple-light); color: var(--purple); }
-.brand-menu button.selected svg { color: var(--purple); }
+.brand-menu button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand-menu button:hover { background: var(--accent-soft); }
+.brand-menu button.selected { background: var(--accent-soft); color: var(--accent); }
+.brand-menu button.selected svg { color: var(--accent); }
 
 .segmented {
   display: inline-flex;
