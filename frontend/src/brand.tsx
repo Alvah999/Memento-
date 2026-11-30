@@ -1,4 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "./api";
 import { createBrand } from "./lib/data";
 import { dataBackend, supabaseListBrands } from "./lib/supabase";
@@ -228,7 +229,7 @@ export function BrandCreateButton() {
   return (
     <>
       <button type="button" className="mementos-brand-add" title="Брэнд нэмэх" aria-label="Брэнд нэмэх" onClick={() => setOpen(true)}>+</button>
-      {open && (
+      {open && createPortal(
         <div className="modal-back" onMouseDown={() => !busy && setOpen(false)}>
           <form className="modal mementos-create-brand" aria-label="Шинэ брэнд" onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
             <div className="page-head"><h2>Брэнд нэмэх</h2><button className="btn ghost" type="button" onClick={() => setOpen(false)}>Хаах</button></div>
@@ -246,7 +247,8 @@ export function BrandCreateButton() {
             {success && <p role="status" className="mementos-form-success">{success}</p>}
             <button className="btn" type="submit" disabled={busy}>{busy ? "Үүсгэж байна..." : "Брэнд үүсгэх"}</button>
           </form>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

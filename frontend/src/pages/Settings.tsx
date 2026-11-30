@@ -140,9 +140,12 @@ export function SettingsPage() {
             </select>
           </Field>
           <Field label="Өргөлтийн өнгө">
-            <input type="color" value={accent} onChange={(event) => setAccent(event.target.value)} aria-label="Өргөлтийн өнгө" />
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input type="color" value={accent} onChange={(event) => setAccent(event.target.value)} aria-label="Өргөлтийн өнгө" />
+              <button className="btn ghost" type="button" onClick={() => setAccent("")}>Загварын өнгө</button>
+            </div>
           </Field>
-          <p className="muted">Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана.</p>
+          <p className="muted">Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана. Хоосон болсон өргөлт нь тухайн загварын өнгийг ашиглана.</p>
         </article>
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>Байгууллага</h2>

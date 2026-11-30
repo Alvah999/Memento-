@@ -92,19 +92,37 @@ export function CalendarPage() {
     } catch (error) { catchError(error, toast); }
   }
 
-  const focusKey = selectedDay || `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}-${String(cursor.getDate()).padStart(2, "0")}`;
+  function dateKey(date: Date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  }
+  function focusDate() {
+    return selectedDay ? new Date(selectedDay + "T12:00:00") : cursor;
+  }
+  function navigateBy(days: number) {
+    const base = focusDate();
+    const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+    setCursor(next);
+    setSelectedDay(dateKey(next));
+  }
+  function navigateMonth(delta: number) {
+    const next = new Date(cursor.getFullYear(), cursor.getMonth() + delta, 1);
+    setCursor(next);
+    setSelectedDay(null);
+  }
+
+  const focusKey = dateKey(focusDate());
   const dayItems = useMemo(
     () => scopedItems.filter((item) => item.start.slice(0, 10) <= focusKey && item.end.slice(0, 10) >= focusKey),
     [scopedItems, focusKey],
   );
   const weekCells = useMemo(() => {
-    const base = selectedDay ? new Date(selectedDay + "T12:00:00") : cursor;
+    const base = focusDate();
     const start = new Date(base);
     start.setDate(base.getDate() - base.getDay());
     return Array.from({ length: 7 }, (_, index) => {
       const date = new Date(start);
       date.setDate(start.getDate() + index);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      const key = dateKey(date);
       return {
         date,
         key,
@@ -132,15 +150,15 @@ export function CalendarPage() {
           {view !== "workload" && (
             <>
               <button className="btn ghost" aria-label="Өмнөх" onClick={() => {
-                if (view === "day") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1));
-                else if (view === "week") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 7));
-                else setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1));
+                if (view === "day") navigateBy(-1);
+                else if (view === "week") navigateBy(-7);
+                else navigateMonth(-1);
               }}>←</button>
               <button className="btn ghost" onClick={() => { setCursor(new Date()); setSelectedDay(null); }}>Өнөөдөр</button>
               <button className="btn ghost" aria-label="Дараах" onClick={() => {
-                if (view === "day") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1));
-                else if (view === "week") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7));
-                else setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1));
+                if (view === "day") navigateBy(1);
+                else if (view === "week") navigateBy(7);
+                else navigateMonth(1);
               }}>→</button>
               <button className="btn" onClick={() => {
                 setPickerProjects(projects.filter((row) => matches(row.brand.name)));

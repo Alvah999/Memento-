@@ -78,8 +78,21 @@ export function DashboardPage() {
   }
   function moveWidget(id: WidgetId, target: WidgetId) {
     if (id === target) return;
+    const from = widgets.indexOf(id);
+    const to = widgets.indexOf(target);
+    if (from < 0 || to < 0) return;
     const next = widgets.filter((item) => item !== id);
-    next.splice(next.indexOf(target), 0, id);
+    // Dropping onto a later widget should land at that slot (after removal, insert after the preceding item).
+    const insertAt = from < to ? next.indexOf(target) + 1 : next.indexOf(target);
+    next.splice(Math.max(0, insertAt), 0, id);
+    saveWidgets(next, hiddenWidgets, wideWidgets);
+  }
+  function moveWidgetByStep(id: WidgetId, step: -1 | 1) {
+    const from = widgets.indexOf(id);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= widgets.length) return;
+    const next = [...widgets];
+    [next[from], next[to]] = [next[to], next[from]];
     saveWidgets(next, hiddenWidgets, wideWidgets);
   }
 
@@ -260,8 +273,8 @@ export function DashboardPage() {
               <h2>{cards[id].label}</h2>
               {customizing ? <div className="mementos-widget-buttons">
                 <button type="button" title="Хэмжээ өөрчлөх" onClick={() => saveWidgets(widgets, hiddenWidgets, wideWidgets.includes(id) ? wideWidgets.filter((w) => w !== id) : [...wideWidgets, id])}>↔</button>
-                <button type="button" title="Өмнөх" disabled={widgets.indexOf(id) === 0} onClick={() => { const previous = widgets[widgets.indexOf(id)-1]; if (previous) moveWidget(id, previous); }}>↑</button>
-                <button type="button" title="Дараах" disabled={widgets.indexOf(id) === widgets.length-1} onClick={() => { const next = widgets[widgets.indexOf(id)+1]; if (next) moveWidget(id, next); }}>↓</button>
+                <button type="button" title="Өмнөх" disabled={widgets.indexOf(id) === 0} onClick={() => moveWidgetByStep(id, -1)}>↑</button>
+                <button type="button" title="Дараах" disabled={widgets.indexOf(id) === widgets.length-1} onClick={() => moveWidgetByStep(id, 1)}>↓</button>
                 <button type="button" title="Нуух" onClick={() => saveWidgets(widgets, [...hiddenWidgets, id], wideWidgets)}>×</button>
               </div> : cards[id].link && <Link to={cards[id].link} className="mementos-widget-link">Дэлгэрэнгүй ↗</Link>}
             </div>

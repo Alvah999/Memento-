@@ -11,7 +11,8 @@ const THEMES: { id: MementosTheme; label: string }[] = [
 ];
 const STORAGE_KEY = "mementos.appearance.theme";
 const ACCENT_KEY = "mementos.appearance.accent";
-const DEFAULT_ACCENT = "#7C5CE6";
+/** Empty string means use the active theme's built-in purple tokens. */
+const THEME_DEFAULT_ACCENT = "";
 
 type AppearanceValue = {
   theme: MementosTheme;
@@ -35,9 +36,9 @@ function savedTheme(): MementosTheme {
 
 function savedAccent(): string {
   try {
-    return localStorage.getItem(ACCENT_KEY) || DEFAULT_ACCENT;
+    return localStorage.getItem(ACCENT_KEY) || THEME_DEFAULT_ACCENT;
   } catch {
-    return DEFAULT_ACCENT;
+    return THEME_DEFAULT_ACCENT;
   }
 }
 
@@ -51,7 +52,7 @@ function resolveTheme(theme: MementosTheme): Exclude<MementosTheme, "system"> {
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<MementosTheme>(savedTheme);
-  const [accent, setAccent] = useState(savedAccent);
+  const [accent, setAccentState] = useState(savedAccent);
   const [resolvedTheme, setResolvedTheme] = useState<Exclude<MementosTheme, "system">>(() => resolveTheme(savedTheme()));
 
   useEffect(() => {
@@ -65,18 +66,28 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.dataset.mementosTheme = resolvedTheme;
-    document.documentElement.style.setProperty("--purple", accent);
-    document.documentElement.style.setProperty("--purple-deep", accent);
+    if (accent) {
+      document.documentElement.style.setProperty("--purple", accent);
+      document.documentElement.style.setProperty("--purple-deep", accent);
+    } else {
+      document.documentElement.style.removeProperty("--purple");
+      document.documentElement.style.removeProperty("--purple-deep");
+    }
     try {
       localStorage.setItem(STORAGE_KEY, theme);
-      localStorage.setItem(ACCENT_KEY, accent);
+      if (accent) localStorage.setItem(ACCENT_KEY, accent);
+      else localStorage.removeItem(ACCENT_KEY);
     } catch {
       /* Private session. */
     }
   }, [theme, accent, resolvedTheme]);
 
+  function setAccent(next: string) {
+    setAccentState(next === THEME_DEFAULT_ACCENT ? "" : next);
+  }
+
   const value = useMemo(
-    () => ({ theme, setTheme, accent, setAccent, resolvedTheme }),
+    () => ({ theme, setTheme, accent: accent || "#7C5CE6", setAccent, resolvedTheme }),
     [theme, accent, resolvedTheme],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
