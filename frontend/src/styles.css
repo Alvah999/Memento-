@@ -1,16 +1,12 @@
 /* MEMENTOS — design tokens (upgrades-mementos + Living Door motion budget) */
 :root {
-  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Noto Sans", "DM Sans", system-ui, sans-serif;
-  --font-sans: "DM Sans", "Noto Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
-  --font-ui: var(--font-sans);
-
+  /* Font stacks live in typography.css (Inter + Noto Sans Cyrillic). */
   --motion-fast: 100ms;
   --motion-normal: 150ms;
   --motion-door: 160ms;
   --motion-slow: 180ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --sidebar-width: 224px;
+  --sidebar-width: 248px;
   --sidebar-collapsed: 64px;
   --topbar-height: 56px;
   --radius-sm: 6px;
@@ -76,12 +72,7 @@ body { margin: 0; min-height: 100vh; background: var(--bg-canvas); color: var(--
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; }
 button { cursor: pointer; }
-h1, h2, h3, .display, .font-display {
-  font-family: var(--font-display);
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  margin: 0;
-}
+/* Heading metrics overridden/refined in typography.css */
 .font-mono-tabular, .tabular-nums {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -178,14 +169,17 @@ input:focus, select:focus, textarea:focus {
 .btn {
   border: 0;
   border-radius: 8px;
-  padding: 10px 14px;
+  padding: 8px 14px;
   background: var(--purple);
   color: var(--white);
-  font-weight: 600;
-  height: 36px;
+  font-weight: 500;
+  min-height: 36px;
+  height: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
 }
 .btn:hover { filter: brightness(1.04); }
 .btn.copper, .btn.pine { background: var(--purple); }
@@ -246,7 +240,7 @@ input:focus, select:focus, textarea:focus {
 .shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr);
   background: var(--white);
 }
 .side {
@@ -379,9 +373,9 @@ input:focus, select:focus, textarea:focus {
   animation: page-in 0.28s var(--ease) both;
   max-width: 1160px;
 }
-.page-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-end; }
-.page-head h1 { font-size: 26px; color: var(--ink); }
-.page-head .lede { color: var(--ink-soft); font-size: 13px; margin-bottom: 6px; }
+.page-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.page-head h1 { font-size: var(--text-page, 26px); color: var(--ink); font-weight: 600; line-height: var(--lh-tight, 1.35); }
+.page-head .lede { color: var(--ink-soft); font-size: var(--text-meta, 12px); margin-bottom: 6px; line-height: var(--lh-body, 1.5); }
 .eyebrow {
   font-size: 11px;
   font-weight: 600;
@@ -706,16 +700,19 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   padding: 8px;
   border: 0;
 }
-.day b { font-size: 12px; }
-.day ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
+.day b { font-size: var(--text-meta, 12px); font-weight: 600; white-space: nowrap; }
+.day ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; min-width: 0; }
 .day li {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-meta, 12px);
+  font-weight: 500;
+  line-height: 1.35;
   border-radius: 6px;
   padding: 3px 5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
   background: var(--chip-project);
   color: var(--ink);
 }

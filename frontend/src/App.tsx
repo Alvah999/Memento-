@@ -1,21 +1,15 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import {
-  BarChart3,
   Briefcase,
   Building2,
-  CalendarDays,
   ClipboardCheck,
-  ContactRound,
-  FolderOpen,
   LayoutDashboard,
   LogOut,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
-  Settings,
   Bell,
-  Users,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me } from "./api";
@@ -70,25 +64,19 @@ function canManage(me: Me) {
 }
 
 /**
- * Primary sidebar. Finance stays off the sidebar (route still exists).
- * Visibility follows existing permission flags + roles — RLS remains authoritative.
+ * Four primary sections (approved IA). Other modules stay routable from within pages.
+ * Finance stays off the sidebar. Visibility follows existing permissions/roles.
  */
 const PRIMARY_NAV_DEFS: NavDef[] = [
   { path: "/", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
   { path: "/projects", labelKey: "nav.projects", icon: Briefcase },
-  { path: "/files", labelKey: "nav.materials", icon: FolderOpen },
   { path: "/chats", labelKey: "nav.chats", icon: MessageSquare },
-  { path: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
-  { path: "/people", labelKey: "nav.people", icon: Users, visible: isInternal },
-  { path: "/brands", labelKey: "nav.management", icon: Building2, visible: canManage },
-  { path: "/crm", labelKey: "nav.crm", icon: ContactRound, visible: canManage },
   {
-    path: "/reports",
-    labelKey: "nav.reports",
-    icon: BarChart3,
-    visible: (me) => canManage(me) || me.permissions.audit,
+    path: "/brands",
+    labelKey: "nav.management",
+    icon: Building2,
+    visible: (me) => canManage(me) || isInternal(me),
   },
-  { path: "/settings", labelKey: "nav.settings", icon: Settings },
 ];
 
 type Toast = { text: string; bad?: boolean } | null;

@@ -122,11 +122,15 @@ export function ReportsPage() {
           <button key={value} className={`btn ${kind === value ? "" : "ghost"}`} onClick={() => setKind(value)}>{label}</button>
         ))}
       </div>
-      <div className="card table-wrap">
+      <div className="card table-wrap table-scroll report-body">
         {visible.length === 0 ? <div className="empty">{mn.empty.reports}</div> : (
-          <table>
+          <table className="table" style={{ minWidth: 640 }}>
             <thead><tr>{header.map((cell) => <th key={cell}>{cell}</th>)}</tr></thead>
-            <tbody>{visible.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
+            <tbody>{visible.map((row, index) => (
+              <tr key={index}>{row.map((cell, cellIndex) => (
+                <td key={cellIndex} title={String(cell)}>{cell}</td>
+              ))}</tr>
+            ))}</tbody>
           </table>
         )}
       </div>

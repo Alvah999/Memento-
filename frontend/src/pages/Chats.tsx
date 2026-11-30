@@ -140,8 +140,12 @@ export function ChatsPage() {
           <div className="mementos-chat-messages">
             {messages.map((message) => (
               <div key={message.id} className={`mementos-bubble ${message.mine ? "mine" : "theirs"}`}>
-                {!message.mine && <div style={{ fontSize: 11, opacity: 0.8, marginBottom: 4 }}>{message.sender.name}</div>}
-                <div>{message.body}</div>
+                {!message.mine && (
+                  <div className="meta" style={{ opacity: 0.85, marginBottom: 4, whiteSpace: "nowrap" }}>
+                    {message.sender.name}
+                  </div>
+                )}
+                <div className="message-body">{message.body}</div>
               </div>
             ))}
             {messages.length === 0 && <p className="empty">Мессеж алга</p>}

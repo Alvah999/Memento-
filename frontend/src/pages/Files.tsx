@@ -19,6 +19,19 @@ import { Field, Modal } from "../ui";
 type FileRow = AttachmentListRow;
 type ClientOption = { id: string; name: string; brand_ids: string[] };
 
+function FileNameLabel({ name }: { name: string }) {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) {
+    return <strong className="filename-truncate" title={name}>{name}</strong>;
+  }
+  return (
+    <strong className="filename-split" title={name}>
+      <span className="filename-base">{name.slice(0, dot)}</span>
+      <span className="filename-ext">{name.slice(dot)}</span>
+    </strong>
+  );
+}
+
 export function FilesPage() {
   const { me, toast } = useApp();
   const { matches, isAll } = useBrand();
@@ -176,9 +189,9 @@ export function FilesPage() {
           {visible.map((row) => (
             <article key={row.id} className="mementos-material-card">
               <div className="mementos-material-icon" aria-hidden="true">{row.kind === "link" ? "↗" : "📄"}</div>
-              <strong title={row.name}>{row.name}</strong>
-              <span className="muted">{row.project_name || "—"}</span>
-              <span className="muted">{row.uploader?.name || "—"}</span>
+              <FileNameLabel name={row.name} />
+              <span className="muted" title={row.project_name || undefined}>{row.project_name || "—"}</span>
+              <span className="muted" title={row.uploader?.name || undefined}>{row.uploader?.name || "—"}</span>
               <div className="mementos-material-actions">
                 {row.kind === "link" ? (
                   <a href={row.url} target="_blank" rel="noreferrer" className="btn ghost">
@@ -201,8 +214,8 @@ export function FilesPage() {
       )}
 
       {!loading && !error && view === "list" && (
-        <div className="card table-wrap">
-          <table>
+        <div className="card table-wrap table-scroll">
+          <table className="table" style={{ minWidth: 640 }}>
             <thead>
               <tr>
                 <th>{mn.field.name}</th>
@@ -216,21 +229,22 @@ export function FilesPage() {
                 <tr key={row.id}>
                   <td>
                     {row.kind === "link" ? (
-                      <a href={row.url} target="_blank" rel="noreferrer">
+                      <a href={row.url} target="_blank" rel="noreferrer" title={row.name} className="filename-truncate" style={{ display: "inline-block", maxWidth: "32ch" }}>
                         {row.name}
                       </a>
                     ) : (
                       <button
                         type="button"
                         className="btn ghost"
+                        title={row.name}
                         onClick={() => downloadAttachment(row.id, row.name).catch((err) => catchError(err, toast))}
                       >
-                        {row.name}
+                        <FileNameLabel name={row.name} />
                       </button>
                     )}
                   </td>
-                  <td>{row.project_name}</td>
-                  <td>{row.uploader.name}</td>
+                  <td className="truncate-1" title={row.project_name || undefined}>{row.project_name}</td>
+                  <td className="truncate-1" title={row.uploader.name}>{row.uploader.name}</td>
                   <td>
                     {row.shared.map((user) => user.name).join(", ") || "—"}
                     {me?.permissions.manage &&

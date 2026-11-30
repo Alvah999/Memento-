@@ -1,0 +1,319 @@
+/**
+ * Critical typography & wrapping — MEMENTOS OS
+ * Natural word wrap for MN/EN; ellipsis only on constrained titles/files/cells.
+ */
+
+:root {
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Noto Sans", "Inter", system-ui, sans-serif;
+  /* Inter first for Latin UI metrics; Noto Sans for Mongolian Cyrillic (Ө/Ү/Ё). */
+  --font-sans: "Inter", "Noto Sans", system-ui, -apple-system, sans-serif;
+  --font-ui: var(--font-sans);
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+
+  --text-page: 26px;
+  --text-section: 18px;
+  --text-card: 15px;
+  --text-nav: 14px;
+  --text-button: 14px;
+  --text-body: 14px;
+  --text-meta: 12px;
+
+  --lh-tight: 1.35;
+  --lh-body: 1.5;
+  --lh-loose: 1.6;
+
+  --sidebar-width: 248px;
+  --sidebar-collapsed: 64px;
+}
+
+html, body {
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  font-weight: 400;
+  line-height: var(--lh-body);
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
+
+h1, h2, h3, .display, .font-display {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: var(--lh-tight);
+  margin: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.page-head h1,
+h1 {
+  font-size: var(--text-page);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+}
+
+h2, .section-title {
+  font-size: var(--text-section);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+}
+
+h3, .card-title {
+  font-size: var(--text-card);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+}
+
+.page-head .lede,
+.muted,
+.meta,
+.field span {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  line-height: var(--lh-body);
+}
+
+p, li, .body-text {
+  font-size: var(--text-body);
+  font-weight: 400;
+  line-height: var(--lh-body);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Buttons: one-line labels; grow width, not stack letters */
+.btn {
+  font-size: var(--text-button);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  min-height: 36px;
+  height: auto;
+  padding: 8px 14px;
+  gap: 8px;
+}
+
+.btn .nav-text,
+.btn span {
+  white-space: nowrap;
+}
+
+/* Compact metadata that must stay on one line */
+.date-one-line,
+.pct-one-line,
+.priority-one-line,
+.badge,
+.chip,
+.tabular-nums {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Constrained titles — ellipsis + title attribute should be set in JSX */
+.text-ellipsis,
+.truncate-1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.truncate-2 {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* URLs / hashes only */
+.text-break-url,
+a[href^="http"],
+a[href^="https"] {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Flex/grid text children need this to wrap instead of overflow the page */
+.min-w-0,
+.card,
+.page,
+.main,
+.shell,
+.side .nav-label,
+.mementos-account-details,
+.page-head,
+.table td,
+.table th {
+  min-width: 0;
+}
+
+.icon-fixed,
+.side .nav-label > svg,
+.mementos-m,
+.mementos-avatar,
+.mementos-logout,
+.mementos-collapse {
+  flex-shrink: 0;
+}
+
+/* Sidebar nav — 14px / 500, single-line MN labels */
+.side nav > a {
+  font-size: var(--text-nav);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+}
+.side .nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Page / section rhythm */
+.page-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.page-head > div {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.page-head .actions,
+.page-head .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Tables: readable dates/priorities; scroll when needed */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th,
+.table td {
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  vertical-align: middle;
+}
+.table .col-date,
+.table .col-priority,
+.table .col-pct {
+  white-space: nowrap;
+}
+
+/* Gantt / Kanban designated horizontal scroll */
+.kanban-board,
+.gantt-board,
+.mementos-timeline {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mementos-timeline-label a {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+/* Chat messages wrap naturally */
+.chat-bubble,
+.message-body {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-height: var(--lh-loose);
+}
+
+/* Reports editor */
+.report-editor,
+.report-body {
+  font-size: var(--text-body);
+  line-height: var(--lh-loose);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Materials filenames — keep extension visible */
+.filename-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filename-split {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 600;
+  font-size: var(--text-card);
+  line-height: var(--lh-tight);
+}
+.filename-split .filename-base {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filename-split .filename-ext {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Settings / forms: labels stay aligned; long descriptions grow */
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.field > span {
+  font-size: var(--text-meta);
+  font-weight: 500;
+  line-height: var(--lh-body);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.field textarea,
+.report-editor,
+.mementos-notes {
+  min-height: 110px;
+  height: auto;
+  line-height: var(--lh-loose);
+  resize: vertical;
+}
+
+/* Prevent accidental page-level horizontal overflow */
+.shell,
+.main,
+.page {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+@media (max-width: 980px) {
+  :root {
+    --text-page: 24px;
+    --sidebar-width: 220px;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --text-page: 22px;
+    --text-section: 17px;
+  }
+  .btn {
+    min-height: 40px;
+  }
+}
