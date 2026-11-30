@@ -1,20 +1,60 @@
-import { FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LivingDoorLayout } from "../components/LivingDoorLayout";
 import { registerAccount, signIn } from "../lib/auth";
 import { useApp } from "../App";
 
-export function LoginPage() {
+type AuthMode = "login" | "register";
+type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
+
+function useAuthMode(): AuthMode {
+  const location = useLocation();
+  return location.pathname.startsWith("/register") ? "register" : "login";
+}
+
+function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
+  const routeMode = useAuthMode();
+  const mode = forcedMode || routeMode;
   const { refresh } = useApp();
   const navigate = useNavigate();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [typing, setTyping] = useState(false);
 
-  async function submit(event: FormEvent) {
+  useEffect(() => {
+    setError("");
+    setMessage("");
+    setUnlocked(false);
+    setBusy(false);
+  }, [mode]);
+
+  useEffect(() => {
+    if (!typing) return;
+    const timer = window.setTimeout(() => setTyping(false), 420);
+    return () => window.clearTimeout(timer);
+  }, [typing, email, password]);
+
+  const tone: DoorTone = useMemo(() => {
+    if (unlocked || message) return "success";
+    if (error) return "error";
+    if (busy) return "busy";
+    if (typing) return "typing";
+    if (focused) return "focused";
+    return "idle";
+  }, [unlocked, message, error, busy, typing, focused]);
+
+  function markTyping() {
+    setTyping(true);
+  }
+
+  async function submitLogin(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError("");
@@ -23,7 +63,8 @@ export function LoginPage() {
       const me = await signIn(email, password);
       await refresh();
       setUnlocked(true);
-      await new Promise((resolve) => window.setTimeout(resolve, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 420));
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 520));
       navigate(me.permissions.client ? "/portal" : "/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Нэвтэрч чадсангүй.");
@@ -31,75 +72,7 @@ export function LoginPage() {
     }
   }
 
-  return (
-    <LivingDoorLayout title="Тавтай морил." unlocked={unlocked}>
-      <nav className="gk-mode-tabs" aria-label="Auth">
-        <Link to="/login" className="is-active">Нэвтрэх</Link>
-        <Link to="/register">Бүртгүүлэх</Link>
-      </nav>
-
-      <form id="login-form" className="gk-form" onSubmit={submit} noValidate>
-        <div className="gk-field">
-          <label htmlFor="gk-email">И-мэйл</label>
-          <input
-            id="gk-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="name@memento.mn"
-            autoComplete="email"
-            required
-          />
-        </div>
-
-        <div className="gk-field">
-          <div className="gk-label-row">
-            <label htmlFor="gk-password">Нууц үг</label>
-
-          </div>
-          <div className="gk-field-password">
-            <input
-              id="gk-password"
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              autoComplete="current-password"
-              required
-            />
-            <button
-              id="gk-toggle-password"
-              type="button"
-              className="gk-toggle-pw"
-              aria-label="Нууц үг харах"
-              aria-pressed={showPassword}
-              onClick={() => setShowPassword((v) => !v)}
-            >
-              <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
-            </button>
-          </div>
-        </div>
-
-        {error ? <p id="auth-error" role="alert" className="gk-error">{error}</p> : null}
-
-        <div>
-          <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
-            {busy ? "Нэвтэрч байна..." : "Хаалга нээх"}
-          </button>
-        </div>
-      </form>
-    </LivingDoorLayout>
-  );
-}
-
-export function RegisterPage() {
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [unlocked, setUnlocked] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submitRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget);
@@ -125,80 +98,172 @@ export function RegisterPage() {
   }
 
   return (
-    <LivingDoorLayout title="Бүртгүүлэх." variant="register" unlocked={unlocked}>
-      <nav className="gk-mode-tabs" aria-label="Auth">
-        <Link to="/login">Нэвтрэх</Link>
-        <Link to="/register" className="is-active">Бүртгүүлэх</Link>
+    <LivingDoorLayout mode={mode} unlocked={unlocked} tone={tone}>
+      <h1 className="ld-title">{mode === "register" ? "Бүртгүүлэх" : "Тавтай морил"}</h1>
+      <p className="ld-intro">
+        {mode === "register"
+          ? "Ажлын орчинд бүртгүүлнэ үү. Зөвшөөрөл хүлээнэ."
+          : "Хаалгаар дамжин ажлын орчиндоо нэвтэрнэ үү."}
+      </p>
+
+      <nav className="ld-tabs" aria-label="Нэвтрэх эсвэл бүртгүүлэх">
+        <Link to="/login" className={mode === "login" ? "is-active" : undefined} aria-current={mode === "login" ? "page" : undefined}>
+          Нэвтрэх
+        </Link>
+        <Link to="/register" className={mode === "register" ? "is-active" : undefined} aria-current={mode === "register" ? "page" : undefined}>
+          Бүртгүүлэх
+        </Link>
       </nav>
 
-      <form id="register-form" className="gk-form is-register" onSubmit={submit} noValidate>
-        <div className="gk-field" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <div>
-            <label htmlFor="gk-first-name">Нэр</label>
-            <input id="gk-first-name" name="first_name" required autoComplete="given-name" />
-          </div>
-          <div>
-            <label htmlFor="gk-last-name">Овог</label>
-            <input id="gk-last-name" name="last_name" required autoComplete="family-name" />
-          </div>
-        </div>
-        <div className="gk-field">
-          <label htmlFor="gk-email">И-мэйл</label>
-          <input id="gk-email" name="email" type="email" required autoComplete="email" placeholder="name@memento.mn" />
-        </div>
-        <div className="gk-field">
-          <label htmlFor="gk-phone">Утас</label>
-          <input id="gk-phone" name="phone" type="tel" autoComplete="tel" />
-        </div>
-        <div className="gk-field">
-          <label htmlFor="gk-password">Нууц үг</label>
-          <div className="gk-field-password">
+      {mode === "login" ? (
+        <form
+          id="login-form"
+          className="ld-form"
+          onSubmit={submitLogin}
+          noValidate
+          onFocusCapture={() => setFocused(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+          }}
+        >
+          <div className="ld-field">
+            <label htmlFor="gk-email">И-мэйл</label>
             <input
-              id="gk-password"
-              name="password"
-              type={showPassword ? "text" : "password"}
-              minLength={12}
+              id="gk-email"
+              type="email"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                markTyping();
+              }}
+              placeholder="name@memento.mn"
+              autoComplete="email"
               required
-              autoComplete="new-password"
-              placeholder="••••••••••••"
             />
-            <button
-              id="gk-toggle-password"
-              type="button"
-              className="gk-toggle-pw"
-              aria-label="Нууц үг харах"
-              aria-pressed={showPassword}
-              onClick={() => setShowPassword((v) => !v)}
-            >
-              <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
-            </button>
           </div>
-        </div>
-        <div className="gk-field">
-          <label htmlFor="gk-password-confirm">Давтах</label>
-          <input
-            id="gk-password-confirm"
-            name="password_confirm"
-            type={showPassword ? "text" : "password"}
-            minLength={12}
-            required
-            autoComplete="new-password"
-          />
-        </div>
 
-        {error ? <p role="alert" className="gk-error">{error}</p> : null}
-        {message ? <p className="gk-success">{message}</p> : null}
+          <div className="ld-field">
+            <label htmlFor="gk-password">Нууц үг</label>
+            <div className="ld-field-password">
+              <input
+                id="gk-password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  markTyping();
+                }}
+                placeholder="••••••••"
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                className="ld-toggle-pw"
+                aria-label="Нууц үг харах"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((value) => !value)}
+              >
+                <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+              </button>
+            </div>
+          </div>
 
-        <div>
-          <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
-            Бүртгүүлэх
+          {error ? <p id="auth-error" role="alert" className="ld-error">{error}</p> : null}
+
+          <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>
+            {busy ? "Нэвтэрч байна..." : unlocked ? "Нээгдлээ..." : "Хаалга нээх"}
           </button>
+        </form>
+      ) : message ? (
+        <div className="ld-form" role="status">
+          <p className="ld-success">{message}</p>
+          <Link to="/login" className="ld-submit" style={{ display: "grid", placeItems: "center", textDecoration: "none" }}>
+            Нэвтрэх рүү буцах
+          </Link>
         </div>
+      ) : (
+        <form
+          id="register-form"
+          className="ld-form"
+          onSubmit={submitRegister}
+          noValidate
+          onFocusCapture={() => setFocused(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+          }}
+          onChange={markTyping}
+        >
+          <div className="ld-name-row">
+            <div className="ld-field">
+              <label htmlFor="gk-first-name">Нэр</label>
+              <input id="gk-first-name" name="first_name" required autoComplete="given-name" />
+            </div>
+            <div className="ld-field">
+              <label htmlFor="gk-last-name">Овог</label>
+              <input id="gk-last-name" name="last_name" required autoComplete="family-name" />
+            </div>
+          </div>
+          <div className="ld-field">
+            <label htmlFor="gk-reg-email">И-мэйл</label>
+            <input id="gk-reg-email" name="email" type="email" required autoComplete="email" placeholder="name@memento.mn" />
+          </div>
+          <div className="ld-field">
+            <label htmlFor="gk-phone">Утас</label>
+            <input id="gk-phone" name="phone" type="tel" autoComplete="tel" />
+          </div>
+          <div className="ld-name-row">
+            <div className="ld-field">
+              <label htmlFor="gk-reg-password">Нууц үг</label>
+              <div className="ld-field-password">
+                <input
+                  id="gk-reg-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  minLength={12}
+                  required
+                  autoComplete="new-password"
+                  placeholder="••••••••••••"
+                />
+                <button
+                  type="button"
+                  className="ld-toggle-pw"
+                  aria-label="Нууц үг харах"
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+                </button>
+              </div>
+            </div>
+            <div className="ld-field">
+              <label htmlFor="gk-password-confirm">Давтах</label>
+              <input
+                id="gk-password-confirm"
+                name="password_confirm"
+                type={showPassword ? "text" : "password"}
+                minLength={12}
+                required
+                autoComplete="new-password"
+              />
+            </div>
+          </div>
 
-        <div className="gk-links">
-          <Link to="/login">Нэвтрэх рүү буцах</Link>
-        </div>
-      </form>
+          {error ? <p role="alert" className="ld-error">{error}</p> : null}
+
+          <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>
+            {busy ? "Бүртгэж байна..." : "Бүртгүүлэх"}
+          </button>
+        </form>
+      )}
     </LivingDoorLayout>
   );
+}
+
+export function LoginPage() {
+  return <LivingDoorAuth forcedMode="login" />;
+}
+
+export function RegisterPage() {
+  return <LivingDoorAuth forcedMode="register" />;
 }
