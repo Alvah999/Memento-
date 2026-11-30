@@ -454,12 +454,21 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
               className="ld-forgot"
               disabled={busy}
               onClick={async () => {
-                clearPasswordRecovery();
-                await signOut().catch(() => undefined);
-                await refresh();
-                setMode("login");
+                if (busy) return;
+                setBusy(true);
                 setError("");
-                setMessage("");
+                try {
+                  // Keep recovery gate until the session is actually cleared.
+                  await signOut();
+                  clearPasswordRecovery();
+                  await refresh();
+                  setMode("login");
+                  setMessage("");
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+                } finally {
+                  setBusy(false);
+                }
               }}
             >
               {t("auth.backToLogin")}

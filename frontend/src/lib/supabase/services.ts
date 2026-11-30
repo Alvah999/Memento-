@@ -140,8 +140,11 @@ export async function supabaseUpdatePassword(newPassword: string): Promise<void>
 }
 
 export async function supabaseSignOut() {
-  const { error } = await getSupabase().auth.signOut();
-  if (error) mapSupabaseError(error);
+  const { error } = await getSupabase().auth.signOut({ scope: "global" });
+  if (!error) return;
+  // Global revoke can fail on network/5xx; still drop the local recovery JWT.
+  const local = await getSupabase().auth.signOut({ scope: "local" });
+  if (local.error) mapSupabaseError(local.error);
 }
 
 export async function supabaseRegister(payload: {
