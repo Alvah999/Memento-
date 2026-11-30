@@ -1,51 +1,62 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import "../auth/gatekeeper/gatekeeper.css";
 import "./living-door.css";
 
-/** Visual adaptation of upgrades-mementos; existing Supabase auth remains authoritative. */
+type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
+
+/** Visual Living Door shell — form content renders inside the door, not beside it. */
 export function LivingDoorLayout({
-  title,
-  variant = "login",
+  mode = "login",
   unlocked = false,
+  tone = "idle",
   children,
 }: {
-  title: string;
-  variant?: "login" | "register";
+  mode?: "login" | "register";
   unlocked?: boolean;
+  tone?: DoorTone;
   children: ReactNode;
 }) {
+  const classes = [
+    "living-door",
+    mode === "register" ? "is-register" : "is-login",
+    unlocked ? "unlocked" : "",
+    tone !== "idle" ? `is-${tone}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div className="living-root">
-      <Link to="/login" className="living-brand" aria-label="MEMENTOS нэвтрэх">
-        <span>M</span>
+      <Link to="/login" className="living-brand" aria-label="MEMENTOS">
+        <span aria-hidden="true">M</span>
         MEMENTOS
       </Link>
+
       <div className="living-stage">
-        <div className="living-illustration" aria-hidden="true">
-          <div className={"living-door" + (unlocked ? " unlocked" : "")}>
-            <div className="living-glow" />
-            <svg className="living-door-svg" viewBox="0 0 28 32" fill="none">
-              <rect x="3" y="2" width="22" height="28" rx="3" fill="#EDE8FC" stroke="#7046E8" strokeWidth="1.6" />
-              <g className="living-door-leaf">
-                <rect x="4" y="3" width="20" height="26" rx="2" fill="#7046E8" />
-                <circle cx="20.5" cy="16" r="1.6" fill="#FCE09D" />
-              </g>
-            </svg>
-            <div className="living-leaf"><i /></div>
+        <div className={classes} role="presentation">
+          <div className="living-door-glow" aria-hidden="true" />
+          <div className="living-door-leaf living-door-leaf-left" aria-hidden="true">
+            <i />
           </div>
-          <p>YOUR WORKSPACE, ONE DOOR AWAY</p>
+          <div className="living-door-leaf living-door-leaf-right" aria-hidden="true">
+            <i />
+          </div>
+
+          <div className="living-door-panel">
+            <div className="living-door-crest" aria-hidden="true">
+              <svg className="living-door-svg" viewBox="0 0 28 32" fill="none">
+                <rect x="3" y="2" width="22" height="28" rx="3" fill="#EDE8FC" stroke="currentColor" strokeWidth="1.6" />
+                <g className="living-door-svg-leaf">
+                  <rect x="4" y="3" width="20" height="26" rx="2" fill="currentColor" />
+                  <circle cx="20.5" cy="16" r="1.6" fill="#FCE09D" />
+                </g>
+              </svg>
+            </div>
+            <p className="living-door-kicker">MEMENTOS · LIVING DOOR</p>
+            {children}
+          </div>
         </div>
-        <main className="living-card">
-          <div className="living-eyebrow">MEMENTOS · LIVING DOOR</div>
-          <h1>{title}</h1>
-          <p className="living-intro">
-            {variant === "register"
-              ? "Нэгдсэн ажлын орчинд бүртгүүлнэ үү. Зөвшөөрөл хүлээнэ."
-              : "Ажлын орчиндоо нэвтрэх"}
-          </p>
-          {children}
-        </main>
+        <p className="living-tagline">YOUR WORKSPACE, ONE DOOR AWAY</p>
       </div>
     </div>
   );
