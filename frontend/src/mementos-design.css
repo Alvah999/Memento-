@@ -91,3 +91,23 @@ body{background:var(--mementos-canvas);color:var(--ink)}
  .page{padding:16px}
  .top-actions .who{display:none}
 }
+
+/* Dashboard widget customization adapted from googleExampleMemento. */
+.mementos-dashboard-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.mementos-dashboard-widget{background:var(--mementos-surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--mementos-shadow);padding:19px 20px;min-height:140px;min-width:0}
+.mementos-dashboard-widget.wide{grid-column:span 2}
+.mementos-widget-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:18px}
+.mementos-widget-title h2{font-size:13px;font-weight:700}
+.mementos-widget-value{font-size:32px;font-weight:750;letter-spacing:-.045em}
+.mementos-widget-link{font-size:11px;color:var(--purple);white-space:nowrap;text-decoration:none}
+.mementos-widget-list{display:grid;gap:10px}
+.mementos-widget-list>div{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.mementos-widget-list a,.mementos-widget-list strong{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none}
+.mementos-widget-list span{font-size:11px;color:var(--ink-soft);white-space:nowrap}
+.mementos-dashboard-tools{background:var(--mementos-surface);padding:16px;border:1px solid var(--line);border-radius:15px}
+.mementos-widget-library{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.mementos-widget-buttons{display:flex;gap:4px}
+.mementos-widget-buttons button{width:24px;height:26px;border:1px solid var(--line);border-radius:7px;background:var(--mementos-soft)}
+.mementos-widget-buttons button:disabled{opacity:.3}
+@media(max-width:1100px){.mementos-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.mementos-dashboard-grid{grid-template-columns:1fr}.mementos-dashboard-widget.wide{grid-column:span 1}}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { mnt } from "../api";
 import { useBrand } from "../brand";
@@ -31,6 +31,39 @@ export function DashboardPage() {
   const [tasks, setTasks] = useState<TaskListRow[]>([]);
   const [projects, setProjects] = useState<ProjectListRow[]>([]);
   const [financeRows, setFinanceRows] = useState<FinanceRow[]>([]);
+  type WidgetId = "projects" | "tasks" | "approvals" | "finance" | "brands" | "upcoming";
+  const defaults: WidgetId[] = ["projects", "tasks", "approvals", "finance", "brands", "upcoming"];
+  const [widgets, setWidgets] = useState<WidgetId[]>(defaults);
+  const [hiddenWidgets, setHiddenWidgets] = useState<WidgetId[]>([]);
+  const [wideWidgets, setWideWidgets] = useState<WidgetId[]>(["brands", "upcoming"]);
+  const [customizing, setCustomizing] = useState(false);
+  const [dragId, setDragId] = useState<WidgetId | null>(null);
+
+  useEffect(() => {
+    if (!me) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`mementos.dashboard.${me.id}`) || "{}") as {
+        order?: WidgetId[]; hidden?: WidgetId[]; wide?: WidgetId[];
+      };
+      setWidgets(saved.order ? [...new Set([...saved.order.filter((id) => defaults.includes(id)), ...defaults])] : defaults);
+      setHiddenWidgets(saved.hidden?.filter((id) => defaults.includes(id)) || []);
+      setWideWidgets(saved.wide?.filter((id) => defaults.includes(id)) || ["brands", "upcoming"]);
+    } catch { setWidgets(defaults); setHiddenWidgets([]); setWideWidgets(["brands", "upcoming"]); }
+  }, [me?.id]);
+
+  function saveWidgets(order: WidgetId[], hidden: WidgetId[], wide: WidgetId[]) {
+    setWidgets(order); setHiddenWidgets(hidden); setWideWidgets(wide);
+    if (!me) return;
+    try { localStorage.setItem(`mementos.dashboard.${me.id}`, JSON.stringify({ order, hidden, wide })); }
+    catch { /* Browser storage may be disabled. */ }
+  }
+  function moveWidget(id: WidgetId, target: WidgetId) {
+    if (id === target) return;
+    const next = widgets.filter((item) => item !== id);
+    next.splice(next.indexOf(target), 0, id);
+    saveWidgets(next, hiddenWidgets, wideWidgets);
+  }
+
 
   useEffect(() => {
     if (!me) return;
@@ -93,62 +126,77 @@ export function DashboardPage() {
   const activeProjects = isAll ? data.projects.active : scopedProjects.filter((row) => row.status === "in_progress").length;
   const openTasks = Object.entries(taskCounts).reduce((sum, [key, value]) => (key === "done" || key === "overdue" ? sum : sum + value), 0);
 
+  const permitted: WidgetId[] = defaults.filter((id) => id !== "finance" || !!me.permissions.finance);
+  const cards: Record<WidgetId, { label: string; content: ReactNode; link?: string }> = {
+    projects: {
+      label: mn.nav.projects, link: "/projects",
+      content: <div className="mementos-widget-value">{activeProjects}</div>,
+    },
+    tasks: {
+      label: mn.nav.tasks, link: "/tasks",
+      content: <div className="mementos-widget-value">{openTasks}</div>,
+    },
+    approvals: {
+      label: mn.nav.approvals, link: "/approvals",
+      content: <div className="mementos-widget-value">{isAll ? data.approvals_pending : taskCounts.in_review || 0}</div>,
+    },
+    finance: {
+      label: mn.label.receivable, link: "/reports",
+      content: <div className="mementos-widget-value">{finance ? mnt(finance.receivable) : "—"}</div>,
+    },
+    brands: {
+      label: mn.nav.brand, link: "/brands",
+      content: brandRows.length ? <div className="mementos-widget-list">
+        {brandRows.map(([name, count]) => <div key={name}><strong>{name}</strong><span>{count} төсөл</span></div>)}
+      </div> : <div className="empty">{mn.empty.projects}</div>,
+    },
+    upcoming: {
+      label: mn.nav.tasks, link: "/tasks",
+      content: upcoming.length ? <div className="mementos-widget-list">
+        {upcoming.slice(0, 6).map((row) => <div key={row.id}>
+          <Link to={`/tasks?task=${row.id}`}>{row.title}</Link><span>{row.due_date}</span>
+        </div>)}
+      </div> : <div className="empty">{mn.empty.tasks}</div>,
+    },
+  };
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{mn.nav.dashboard}{!isAll ? ` · ${brand}` : ""}</h1>
+        <div><p className="lede">MEMENTOS WORKSPACE</p><h1>{mn.nav.dashboard}{!isAll ? ` · ${brand}` : ""}</h1></div>
+        <button className="btn ghost" type="button" onClick={() => setCustomizing(!customizing)}>
+          {customizing ? "Дуусгах" : "⚙ Самбар тохируулах"}
+        </button>
       </div>
-      <section className="kpis">
-        <article className="stat-card"><span className="muted">{mn.nav.projects}</span><b>{activeProjects}</b></article>
-        <article className="stat-card"><span className="muted">{mn.nav.tasks}</span><b>{openTasks}</b></article>
-        <article className="stat-card"><span className="muted">{mn.nav.approvals}</span><b>{isAll ? data.approvals_pending : taskCounts.in_review || 0}</b></article>
-        {finance && <article className="stat-card"><span className="muted">{mn.label.receivable}</span><b>{mnt(finance.receivable)}</b></article>}
-      </section>
-      <section className="grid-2">
-        <article className="list-panel">
-          <h2>{mn.nav.brand}</h2>
-          {brandRows.map(([name, count]) => (
-            <div key={name} className="row">{name} · {count}</div>
-          ))}
-          {brandRows.length === 0 && <div className="empty">{mn.empty.projects}</div>}
-        </article>
-        <article className="list-panel">
-          <h2>{mn.nav.tasks}</h2>
-          {upcoming.slice(0, 6).map((row) => (
-            <div key={row.id} className="row row-task">
-              <Link to={`/tasks?task=${row.id}`}>{row.title}</Link>
-              <span className="muted">{row.due_date}</span>
+      {customizing && <div className="mementos-dashboard-tools">
+        <strong>Виджетүүд</strong>
+        <p className="muted">Чирж зөөх, томруулах эсвэл нуух боломжтой.</p>
+        <div className="mementos-widget-library">
+          {permitted.map((id) => <button key={id} className="btn ghost" type="button"
+            onClick={() => saveWidgets(widgets, hiddenWidgets.includes(id) ? hiddenWidgets.filter((entry) => entry !== id) : [...hiddenWidgets, id], wideWidgets)}>
+            {hiddenWidgets.includes(id) ? "+ " : "✓ "}{cards[id].label}
+          </button>)}
+          <button className="btn ghost" type="button" onClick={() => saveWidgets(defaults, [], ["brands", "upcoming"])}>Анхны байдал</button>
+        </div>
+      </div>}
+      <div className="mementos-dashboard-grid">
+        {widgets.filter((id) => permitted.includes(id) && !hiddenWidgets.includes(id)).map((id) => (
+          <section key={id} className={`mementos-dashboard-widget ${wideWidgets.includes(id) ? "wide" : ""}`}
+            draggable={customizing} onDragStart={() => setDragId(id)} onDragOver={(event) => { if (customizing) event.preventDefault(); }}
+            onDrop={(event) => { event.preventDefault(); if (dragId) moveWidget(dragId, id); setDragId(null); }}
+            onDragEnd={() => setDragId(null)}>
+            <div className="mementos-widget-title">
+              <h2>{cards[id].label}</h2>
+              {customizing ? <div className="mementos-widget-buttons">
+                <button type="button" title="Хэмжээ өөрчлөх" onClick={() => saveWidgets(widgets, hiddenWidgets, wideWidgets.includes(id) ? wideWidgets.filter((w) => w !== id) : [...wideWidgets, id])}>↔</button>
+                <button type="button" title="Өмнөх" disabled={widgets.indexOf(id) === 0} onClick={() => { const previous = widgets[widgets.indexOf(id)-1]; if (previous) moveWidget(id, previous); }}>↑</button>
+                <button type="button" title="Дараах" disabled={widgets.indexOf(id) === widgets.length-1} onClick={() => { const next = widgets[widgets.indexOf(id)+1]; if (next) moveWidget(id, next); }}>↓</button>
+                <button type="button" title="Нуух" onClick={() => saveWidgets(widgets, [...hiddenWidgets, id], wideWidgets)}>×</button>
+              </div> : cards[id].link && <Link to={cards[id].link} className="mementos-widget-link">Дэлгэрэнгүй ↗</Link>}
             </div>
-          ))}
-          {upcoming.length === 0 && <div className="empty">{mn.empty.tasks}</div>}
-        </article>
-      </section>
-      {upcoming.length > 0 && (
-        <section className="list-panel">
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>{mn.nav.tasks}</th>
-                  <th>Төлөв</th>
-                  <th>{mn.field.due}</th>
-                  <th>{mn.field.assignee}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {upcoming.map((row) => (
-                  <tr key={row.id}>
-                    <td><Link to={`/tasks?task=${row.id}`}>{row.title}</Link></td>
-                    <td><Status value={row.status} /></td>
-                    <td>{row.due_date}</td>
-                    <td>{row.assignee.name}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+            {cards[id].content}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
