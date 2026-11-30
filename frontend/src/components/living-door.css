@@ -432,7 +432,8 @@ html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-lang-s
   border-radius: 18px;
   background: var(--logo-container-bg, transparent);
 }
-.living-door-crest-logo {
+.living-door-crest .living-door-crest-logo,
+.living-door-crest-logo.mementos-logo-stack {
   width: 44px;
   height: 44px;
   display: block;

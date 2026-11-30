@@ -68,7 +68,9 @@ body{background:var(--mementos-canvas);color:var(--ink)}
   background:var(--logo-container-bg, transparent);flex-shrink:0;overflow:hidden;
   padding:2px;
 }
-.mementos-m-logo,.mementos-logo-stack{width:36px;height:36px;display:block;border-radius:12px}
+.mementos-m-logo,
+.mementos-m .mementos-logo-stack{width:36px;height:36px;display:block;border-radius:12px}
+.mementos-logo-stack{display:block;border-radius:12px}
 /* Logo plate/mark — theme-driven; do not tint with accent */
 .mementos-logo-stack .logo-plate{fill:var(--logo-plate,#141414)}
 .mementos-logo-stack .logo-mark{fill:var(--logo-mark,#FFFFFF)}
