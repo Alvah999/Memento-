@@ -106,6 +106,7 @@ export type Messages = {
     registerFailed: string;
     pendingApproval: string;
     emailExists: string;
+    passwordUpdated: string;
   };
   toast: {
     saved: string;

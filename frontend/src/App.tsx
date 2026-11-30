@@ -7,7 +7,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me } from "./api";
-import { fetchMe, prepareAuthTransport, signOut, subscribeAuth } from "./lib/auth";
+import {
+  fetchMe,
+  isPasswordRecoveryPending,
+  prepareAuthTransport,
+  signOut,
+  subscribeAuth,
+} from "./lib/auth";
 import { globalSearch } from "./lib/data";
 import { mn, roleLabel } from "./lib/mn";
 import { useT } from "./lib/i18n";
@@ -102,6 +108,8 @@ export function App() {
 
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
   const { me } = useApp();
+  // Recovery JWT must finish password change on /login before entering the shell.
+  if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
   if (!me) return <Navigate to="/login" replace />;
   if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
   return <>{children}</>;

@@ -105,6 +105,7 @@ export const mn: Messages = {
     registerFailed: "Бүртгэж чадсангүй.",
     pendingApproval: "Бүртгэл хүлээгдэж байна.",
     emailExists: "Энэ имэйл аль хэдийн бүртгэлтэй.",
+    passwordUpdated: "Нууц үг шинэчлэгдлээ.",
   },
   toast: {
     saved: "Хадгаллаа",

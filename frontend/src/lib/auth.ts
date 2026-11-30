@@ -164,11 +164,28 @@ export function isSupabaseAuth(): boolean {
   return dataBackend() === "supabase";
 }
 
+/**
+ * Detect a password-recovery deep link before / early while the Auth client
+ * processes the URL. Hash or query may include type=recovery.
+ */
+export function detectPasswordRecoveryFromUrl(): boolean {
+  if (typeof window === "undefined") return false;
+  const hash = window.location.hash.replace(/^#/, "");
+  const search = window.location.search.replace(/^\?/, "");
+  const params = new URLSearchParams(hash.includes("=") ? hash : search);
+  if (params.get("type") === "recovery") {
+    markPasswordRecovery();
+    return true;
+  }
+  return isPasswordRecoveryPending();
+}
+
 /** Warm CSRF only when the Django bridge is active. */
 export async function prepareAuthTransport(): Promise<void> {
   if (dataBackend() === "django") {
     await ensureCsrf();
   } else {
+    detectPasswordRecoveryFromUrl();
     getSupabase();
     clearLegacyDjangoCookies();
   }

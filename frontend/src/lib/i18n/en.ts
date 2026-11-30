@@ -105,6 +105,7 @@ export const en: Messages = {
     registerFailed: "Could not register.",
     pendingApproval: "Your registration is pending approval.",
     emailExists: "That email is already registered.",
+    passwordUpdated: "Your password was updated.",
   },
   toast: {
     saved: "Saved",

@@ -236,9 +236,11 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     try {
       await updatePasswordAfterRecovery(nextPassword);
       clearPasswordRecovery();
-      setMessage(t("common.success"));
-      setMode("login");
+      // Stay on recovery success panel — do not flip to login (mode effect clears message).
+      setMessage(t("auth.passwordUpdated"));
       await refresh();
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 480));
       navigate("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("auth.loginFailed"));
@@ -407,50 +409,56 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       ) : null}
 
       {mode === "recovery" ? (
-        <form className="ld-form" onSubmit={submitRecovery} noValidate>
-          <p className="ld-intro">{t("auth.resetHint")}</p>
-          <div className="ld-field">
-            <label htmlFor="gk-new-password">{t("field.password")}</label>
-            <input
-              id="gk-new-password"
-              name="password"
-              type={showPassword ? "text" : "password"}
-              minLength={12}
-              required
-              autoComplete="new-password"
-            />
+        message ? (
+          <div className="ld-form" role="status">
+            <p className="ld-success">{message}</p>
           </div>
-          <div className="ld-field">
-            <label htmlFor="gk-new-password-confirm">{t("field.passwordAgain")}</label>
-            <input
-              id="gk-new-password-confirm"
-              name="password_confirm"
-              type={showPassword ? "text" : "password"}
-              minLength={12}
-              required
-              autoComplete="new-password"
-            />
-          </div>
-          {error ? <p role="alert" className="ld-error">{error}</p> : null}
-          <button type="submit" className="ld-submit" disabled={busy}>
-            {busy ? t("toast.loading") : t("action.resetPassword")}
-          </button>
-          <button
-            type="button"
-            className="ld-forgot"
-            disabled={busy}
-            onClick={async () => {
-              clearPasswordRecovery();
-              await signOut().catch(() => undefined);
-              await refresh();
-              setMode("login");
-              setError("");
-              setMessage("");
-            }}
-          >
-            {t("auth.backToLogin")}
-          </button>
-        </form>
+        ) : (
+          <form className="ld-form" onSubmit={submitRecovery} noValidate>
+            <p className="ld-intro">{t("auth.resetHint")}</p>
+            <div className="ld-field">
+              <label htmlFor="gk-new-password">{t("field.password")}</label>
+              <input
+                id="gk-new-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                minLength={12}
+                required
+                autoComplete="new-password"
+              />
+            </div>
+            <div className="ld-field">
+              <label htmlFor="gk-new-password-confirm">{t("field.passwordAgain")}</label>
+              <input
+                id="gk-new-password-confirm"
+                name="password_confirm"
+                type={showPassword ? "text" : "password"}
+                minLength={12}
+                required
+                autoComplete="new-password"
+              />
+            </div>
+            {error ? <p role="alert" className="ld-error">{error}</p> : null}
+            <button type="submit" className="ld-submit" disabled={busy}>
+              {busy ? t("toast.loading") : t("action.resetPassword")}
+            </button>
+            <button
+              type="button"
+              className="ld-forgot"
+              disabled={busy}
+              onClick={async () => {
+                clearPasswordRecovery();
+                await signOut().catch(() => undefined);
+                await refresh();
+                setMode("login");
+                setError("");
+                setMessage("");
+              }}
+            >
+              {t("auth.backToLogin")}
+            </button>
+          </form>
+        )
       ) : null}
 
       {mode === "register" ? (
