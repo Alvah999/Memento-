@@ -129,3 +129,35 @@ body{background:var(--mementos-canvas);color:var(--ink)}
 .mementos-widget-buttons button:disabled{opacity:.3}
 @media(max-width:1100px){.mementos-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.mementos-dashboard-grid{grid-template-columns:1fr}.mementos-dashboard-widget.wide{grid-column:span 1}}
+
+/* Projects module views */
+.mementos-check{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-soft);white-space:nowrap}
+.mementos-project-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.mementos-project-card{display:grid;gap:8px;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--mementos-surface);box-shadow:var(--mementos-shadow);text-decoration:none;color:inherit;min-width:0;transition:border-color .15s ease,transform .15s ease}
+.mementos-project-card:hover{border-color:var(--purple);transform:translateY(-1px)}
+.mementos-project-card.compact{padding:14px;box-shadow:none;background:var(--mementos-soft)}
+.mementos-project-card-head{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.mementos-project-card-meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink-soft)}
+.mementos-progress-track{height:8px;border-radius:999px;background:var(--mementos-soft);overflow:hidden}
+.mementos-progress-track>span{display:block;height:100%;background:var(--purple);border-radius:inherit}
+.mementos-project-kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.mementos-project-column{border:1px solid var(--line);border-radius:16px;background:var(--mementos-surface);min-width:0}
+.mementos-project-column>header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.mementos-project-column-body{display:grid;gap:10px;padding:12px}
+.mementos-project-timeline{display:grid;gap:14px}
+.mementos-timeline-row{display:grid;grid-template-columns:minmax(160px,220px) minmax(0,1fr);gap:14px;align-items:center}
+.mementos-timeline-label{display:grid;gap:4px;min-width:0}
+.mementos-timeline-label a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;color:var(--ink);font-weight:650}
+.mementos-timeline-track{position:relative;height:28px;border-radius:12px;background:var(--mementos-soft);overflow:hidden}
+.mementos-timeline-bar{position:absolute;top:4px;bottom:4px;display:grid;place-items:center;border-radius:10px;background:var(--purple);color:#fff;font-size:11px;font-weight:700;min-width:42px;padding:0 8px}
+.mementos-timeline-tasks{display:grid;gap:8px;margin:16px 0 0;padding:0;list-style:none}
+.mementos-timeline-tasks li{display:flex;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.mementos-detail-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.mementos-detail-tabs button{border:1px solid var(--line);background:var(--mementos-surface);border-radius:999px;padding:8px 14px;color:var(--ink-soft);font:inherit;font-size:13px;font-weight:600}
+.mementos-detail-tabs button.active{background:var(--purple-light);border-color:transparent;color:var(--purple)}
+.mementos-activity-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.mementos-activity-list li{display:flex;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+@media(max-width:980px){
+ .mementos-project-kanban{grid-template-columns:1fr}
+ .mementos-timeline-row{grid-template-columns:1fr}
+}
