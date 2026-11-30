@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CalendarDays, Columns3, LayoutGrid, List, Search } from "lucide-react";
+import { CalendarDays, Columns3, GanttChart, List, Search } from "lucide-react";
 import { mnt } from "../api";
 import { useBrand } from "../brand";
 import {
@@ -35,7 +35,7 @@ type Project = {
   tasks?: { id: string; title: string; status: string; due_date: string; assignee: { name: string } }[];
 };
 
-type ProjectView = "gallery" | "list" | "kanban" | "timeline";
+type ProjectView = "list" | "kanban" | "timeline" | "calendar";
 type DetailTab = "overview" | "tasks" | "timeline" | "materials" | "members" | "approvals" | "activity" | "chat";
 
 const VIEW_KEY = "mementos.projects.view";
@@ -44,11 +44,12 @@ const KANBAN_COLUMNS = ["planned", "in_progress", "done"] as const;
 function savedView(): ProjectView {
   try {
     const value = localStorage.getItem(VIEW_KEY);
-    if (value === "gallery" || value === "list" || value === "kanban" || value === "timeline") return value;
+    if (value === "gallery") return "list";
+    if (value === "list" || value === "kanban" || value === "timeline" || value === "calendar") return value;
   } catch {
     /* Private session. */
   }
-  return "gallery";
+  return "list";
 }
 
 function dayMs(value: string) {
@@ -80,6 +81,54 @@ function barStyle(row: Project, min: number, max: number) {
   const left = Math.max(0, ((start - min) / span) * 100);
   const width = Math.max(4, ((Math.max(end, start + 86400000) - start) / span) * 100);
   return { left: `${left}%`, width: `${Math.min(100 - left, width)}%` };
+}
+
+function ProjectCalendarView({ rows }: { rows: Project[] }) {
+  const [cursor, setCursor] = useState(() => new Date());
+  const year = cursor.getFullYear();
+  const month = cursor.getMonth();
+  const first = new Date(year, month, 1);
+  const start = new Date(first);
+  start.setDate(1 - first.getDay());
+  const cells = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(start);
+    date.setDate(start.getDate() + index);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const items = rows.filter((row) => {
+      const a = row.start_date || row.due_date;
+      const b = row.due_date || row.start_date;
+      if (!a || !b) return false;
+      return a <= key && b >= key;
+    }).slice(0, 3);
+    return { date, key, inMonth: date.getMonth() === month, items };
+  });
+
+  return (
+    <div className="project-calendar">
+      <div className="project-calendar-toolbar">
+        <button type="button" className="btn ghost" aria-label="Өмнөх сар" onClick={() => setCursor(new Date(year, month - 1, 1))}>←</button>
+        <strong className="date-one-line">{year}.{String(month + 1).padStart(2, "0")}</strong>
+        <button type="button" className="btn ghost" aria-label="Дараах сар" onClick={() => setCursor(new Date(year, month + 1, 1))}>→</button>
+      </div>
+      <div className="cal project-cal-grid">
+        {["Ня", "Да", "Мя", "Лх", "Пү", "Ба", "Бя"].map((day) => (
+          <strong key={day} className="muted">{day}</strong>
+        ))}
+        {cells.map((cell) => (
+          <div key={cell.key} className="day" style={{ opacity: cell.inMonth ? 1 : 0.45 }}>
+            <b>{cell.date.getDate()}</b>
+            <ul>
+              {cell.items.map((row) => (
+                <li key={row.id} title={row.name}>
+                  <Link to={`/projects/${row.id}`}>{row.name}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function ProjectsPage() {
@@ -167,10 +216,10 @@ export function ProjectsPage() {
         <div className="mementos-page-actions">
           <div className="mementos-view-toggle" role="group" aria-label="Харах хэлбэр">
             {([
-              ["gallery", LayoutGrid, "Галерей"],
               ["list", List, "Жагсаалт"],
               ["kanban", Columns3, "Канбан"],
-              ["timeline", CalendarDays, "Гантт"],
+              ["timeline", GanttChart, "Гантт"],
+              ["calendar", CalendarDays, "Календарь"],
             ] as const).map(([id, Icon, label]) => (
               <button
                 key={id}
@@ -186,7 +235,9 @@ export function ProjectsPage() {
               </button>
             ))}
           </div>
-          <Link to="/brands" className="btn ghost">Брэндүүд</Link>
+          <div className="mementos-secondary-actions">
+            <Link to="/brands" className="btn ghost">Брэндүүд</Link>
+          </div>
           {me?.permissions.manage && (
             <button
               className="btn copper"
@@ -240,59 +291,58 @@ export function ProjectsPage() {
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "list" && (
-        <div className="card table-wrap table-scroll">
-          <table className="table" style={{ minWidth: 720 }}>
-            <thead>
-              <tr>
-                <th>{mn.nav.projects}</th>
-                <th>{mn.nav.brand}</th>
-                <th>Төлөв</th>
-                <th className="col-date">Хугацаа</th>
-                <th className="col-pct">{mn.label.progress}</th>
-                <th>{mn.field.manager}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <Link to={`/projects/${row.id}`} title={row.name} className="truncate-1" style={{ display: "inline-block", maxWidth: "28ch" }}>
-                      {row.name}
-                    </Link>
-                    {row.archived ? ` · ${mn.label.archived}` : ""}
-                  </td>
-                  <td className="truncate-1" title={row.brand.name}>{row.brand.name}</td>
-                  <td className="priority-one-line"><Status value={row.status} map={projectStatus} /></td>
-                  <td className="col-date date-one-line">{row.start_date} – {row.due_date}</td>
-                  <td className="col-pct pct-one-line">{row.progress}%</td>
-                  <td className="truncate-1" title={row.manager.name}>{row.manager.name}</td>
+        <>
+          <div className="card table-wrap table-scroll project-list-table">
+            <table className="table" style={{ minWidth: 720 }}>
+              <thead>
+                <tr>
+                  <th>{mn.nav.projects}</th>
+                  <th>{mn.nav.brand}</th>
+                  <th>Төлөв</th>
+                  <th className="col-date">Хугацаа</th>
+                  <th className="col-pct">{mn.label.progress}</th>
+                  <th>{mn.field.manager}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {!loading && !loadError && visible.length > 0 && view === "gallery" && (
-        <div className="mementos-project-gallery">
-          {visible.map((row) => (
-            <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card" title={row.name}>
-              <div className="mementos-project-card-head">
-                <span className="muted" title={row.brand.name}>{row.brand.name}</span>
-                <Status value={row.status} map={projectStatus} />
-              </div>
-              <strong title={row.name}>{row.name}</strong>
-              <p className="muted date-one-line">{row.start_date} – {row.due_date}</p>
-              <div className="mementos-progress-track" aria-hidden="true">
-                <span style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
-              </div>
-              <div className="mementos-project-card-meta">
-                <span title={row.manager.name}>{row.manager.name}</span>
-                <span className="pct-one-line">{row.progress}%</span>
-              </div>
-            </Link>
-          ))}
-        </div>
+              </thead>
+              <tbody>
+                {visible.map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      <Link to={`/projects/${row.id}`} title={row.name} className="truncate-1" style={{ display: "inline-block", maxWidth: "28ch" }}>
+                        {row.name}
+                      </Link>
+                      {row.archived ? ` · ${mn.label.archived}` : ""}
+                    </td>
+                    <td className="truncate-1" title={row.brand.name}>{row.brand.name}</td>
+                    <td className="priority-one-line"><Status value={row.status} map={projectStatus} /></td>
+                    <td className="col-date date-one-line">{row.start_date} – {row.due_date}</td>
+                    <td className="col-pct pct-one-line">{row.progress}%</td>
+                    <td className="truncate-1" title={row.manager.name}>{row.manager.name}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mementos-project-gallery project-grid project-list-cards">
+            {visible.map((row) => (
+              <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card project-card" title={row.name}>
+                <div className="mementos-project-card-head project-card-header">
+                  <span className="muted secondary-text" title={row.brand.name}>{row.brand.name}</span>
+                  <Status value={row.status} map={projectStatus} />
+                </div>
+                <strong className="project-title" title={row.name}>{row.name}</strong>
+                <p className="muted date-one-line">{row.start_date} – {row.due_date}</p>
+                <div className="mementos-progress-track" aria-hidden="true">
+                  <span style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
+                </div>
+                <div className="mementos-project-card-meta">
+                  <span className="secondary-text" title={row.manager.name}>{row.manager.name}</span>
+                  <span className="pct-one-line">{row.progress}%</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "kanban" && (
@@ -337,6 +387,10 @@ export function ProjectsPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {!loading && !loadError && visible.length > 0 && view === "calendar" && (
+        <ProjectCalendarView rows={visible} />
       )}
 
       {open && (

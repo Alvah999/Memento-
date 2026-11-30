@@ -1,15 +1,19 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   Briefcase,
   Building2,
+  ChevronDown,
   ClipboardCheck,
+  FileBarChart2,
   LayoutDashboard,
   LogOut,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Bell,
+  Settings as SettingsIcon,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me } from "./api";
@@ -51,7 +55,6 @@ type NavDef = {
   labelKey: string;
   icon: LucideIcon;
   end?: boolean;
-  /** When set, item is shown only if the predicate returns true. */
   visible?: (me: Me) => boolean;
 };
 
@@ -63,19 +66,35 @@ function canManage(me: Me) {
   return me.permissions.manage || me.role === "super_admin" || me.role === "ceo";
 }
 
-/**
- * Four primary sections (approved IA). Other modules stay routable from within pages.
- * Finance stays off the sidebar. Visibility follows existing permissions/roles.
- */
-const PRIMARY_NAV_DEFS: NavDef[] = [
+function canSeeReports(me: Me) {
+  return Boolean(me.permissions.finance || me.permissions.manage || me.role === "super_admin" || me.role === "ceo" || me.role === "manager");
+}
+
+/** Workspace primaries — Materials stay inside projects, not the sidebar. */
+const WORKSPACE_NAV: NavDef[] = [
   { path: "/", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
   { path: "/projects", labelKey: "nav.projects", icon: Briefcase },
   { path: "/chats", labelKey: "nav.chats", icon: MessageSquare },
+];
+
+/** Management section — collapsible, permission-aware. */
+const MANAGEMENT_NAV: NavDef[] = [
   {
-    path: "/brands",
-    labelKey: "nav.management",
-    icon: Building2,
+    path: "/people",
+    labelKey: "nav.teamMembers",
+    icon: Users,
     visible: (me) => canManage(me) || isInternal(me),
+  },
+  {
+    path: "/reports",
+    labelKey: "nav.reports",
+    icon: FileBarChart2,
+    visible: (me) => canSeeReports(me),
+  },
+  {
+    path: "/settings",
+    labelKey: "nav.settings",
+    icon: SettingsIcon,
   },
 ];
 
@@ -103,7 +122,6 @@ export function App() {
   }
 
   useEffect(() => {
-    // Subscribe before transport warm-up so PASSWORD_RECOVERY is not missed.
     const unsub = subscribeAuth(() => {
       void refresh();
     });
@@ -140,23 +158,42 @@ export function App() {
 
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
   const { me } = useApp();
-  // Recovery JWT must finish password change on /login before entering the shell.
   if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
   if (!me) return <Navigate to="/login" replace />;
   if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
   return <>{children}</>;
 }
 
+function mapNav(defs: NavDef[], me: Me, t: (key: string) => string): NavItem[] {
+  return defs
+    .filter((item) => !item.visible || item.visible(me))
+    .map((item) => ({
+      path: item.path,
+      label: t(item.labelKey),
+      icon: item.icon,
+      end: item.end,
+    }));
+}
+
 function Shell() {
   const { me, refresh } = useApp();
   const t = useT();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const location = useLocation();
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try { return window.localStorage.getItem("mementos.sidebar.collapsed") === "1"; }
     catch { return false; }
+  });
+  const [mgmtOpen, setMgmtOpen] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem("mementos.nav.management");
+      if (saved === "0") return false;
+      if (saved === "1") return true;
+    } catch { /* Private session. */ }
+    return true;
   });
 
   function toggleCollapsed() {
@@ -168,16 +205,27 @@ function Shell() {
     });
   }
 
+  function toggleManagement() {
+    setMgmtOpen((current) => {
+      const next = !current;
+      try { window.localStorage.setItem("mementos.nav.management", next ? "1" : "0"); }
+      catch { /* Storage may be disabled. */ }
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
   if (!me) return null;
 
-  const primary: NavItem[] = PRIMARY_NAV_DEFS.filter((item) => !item.visible || item.visible(me)).map(
-    (item) => ({
-      path: item.path,
-      label: t(item.labelKey),
-      icon: item.icon,
-      end: item.end,
-    }),
+  const workspace = mapNav(WORKSPACE_NAV, me, t);
+  const management = mapNav(MANAGEMENT_NAV, me, t);
+  const mgmtActive = management.some((item) =>
+    item.path === "/" ? location.pathname === "/" : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`),
   );
+  const iconOnly = collapsed;
 
   async function onSearch(value: string) {
     setQ(value);
@@ -193,7 +241,7 @@ function Shell() {
     ]);
   }
 
-  function renderLink(item: NavItem) {
+  function renderLink(item: NavItem, opts?: { compact?: boolean }) {
     const Icon = item.icon;
     return (
       <NavLink
@@ -201,8 +249,8 @@ function Shell() {
         to={item.path}
         end={item.end}
         className={({ isActive }) => (isActive ? "active" : "")}
-        title={collapsed ? item.label : undefined}
-        onClick={() => setOpen(false)}
+        title={iconOnly || opts?.compact ? item.label : undefined}
+        onClick={() => setDrawerOpen(false)}
       >
         <span className="nav-label">
           <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
@@ -212,9 +260,22 @@ function Shell() {
     );
   }
 
+  const bottomItems = [
+    ...workspace,
+    ...(management.length ? [{ path: management[0].path, label: t("nav.management"), icon: Building2 }] : []),
+  ];
+
   return (
-    <div className={`shell${collapsed ? " is-collapsed" : ""}`}>
-      <aside className={`side ${open ? "open" : ""}`} aria-label={t("nav.menu")}>
+    <div className={`shell app-shell${collapsed ? " is-collapsed" : ""}${drawerOpen ? " is-drawer-open" : ""}`}>
+      {drawerOpen && (
+        <button
+          type="button"
+          className="shell-backdrop"
+          aria-label={t("nav.menu")}
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+      <aside className={`side${drawerOpen ? " open" : ""}`} aria-label={t("nav.menu")}>
         <div className="side-brand">
           <div className="mementos-brand-head">
             <NavLink
@@ -228,7 +289,7 @@ function Shell() {
               </span>
             </NavLink>
             <button
-              className="mementos-collapse"
+              className="mementos-collapse desktop-only"
               type="button"
               title={collapsed ? t("nav.expand") : t("nav.collapse")}
               aria-label={collapsed ? t("nav.expand") : t("nav.collapse")}
@@ -242,25 +303,67 @@ function Shell() {
             {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
           </div>
         </div>
-        <nav aria-label={t("nav.menu")}>
-          {primary.map(renderLink)}
+
+        <nav aria-label={t("nav.workspace")}>
+          <p className="nav-section-label">{t("nav.workspace")}</p>
+          {workspace.map((item) => renderLink(item))}
         </nav>
+
+        {management.length > 0 && (
+          <div className={`nav-group${mgmtOpen || mgmtActive ? " open" : ""}`}>
+            <button
+              type="button"
+              className={`nav-group-toggle${mgmtActive ? " active" : ""}`}
+              aria-expanded={mgmtOpen || mgmtActive}
+              onClick={toggleManagement}
+              title={t("nav.management")}
+            >
+              <span className="nav-label">
+                <Building2 size={16} strokeWidth={1.9} aria-hidden="true" />
+                <span className="nav-text">{t("nav.management")}</span>
+              </span>
+              <ChevronDown size={16} className="nav-chevron" aria-hidden="true" />
+            </button>
+            {(mgmtOpen || mgmtActive) && (
+              <div className="nav-group-panel" role="group" aria-label={t("nav.management")}>
+                {management.map((item) => renderLink(item))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="mementos-account" title={t("nav.account")}>
           <div className="mementos-avatar" aria-hidden="true">{me.name.trim().slice(0, 1).toUpperCase()}</div>
-          <div className="mementos-account-details"><strong>{me.name}</strong><span>{roleLabel[me.role]}</span></div>
+          <div className="mementos-account-details">
+            <strong>{me.name}</strong>
+            <span>{roleLabel[me.role]}</span>
+          </div>
           <button
-            className="mementos-logout" type="button" aria-label={t("nav.logout")}
+            className="mementos-logout"
+            type="button"
+            aria-label={t("nav.logout")}
             title={t("nav.logout")}
-            onClick={async () => { await signOut(); await refresh(); navigate("/login"); }}
-          ><LogOut size={17} /></button>
+            onClick={async () => {
+              await signOut();
+              await refresh();
+              navigate("/login");
+            }}
+          >
+            <LogOut size={17} />
+          </button>
         </div>
       </aside>
-      <section className="main">
+
+      <section className="main main-content">
         <header className="top">
-          <button className="btn ghost menu-btn" aria-label={t("nav.menu")} onClick={() => setOpen((value) => !value)}>
+          <button
+            className="btn ghost menu-btn"
+            aria-label={t("nav.menu")}
+            onClick={() => setDrawerOpen((value) => !value)}
+          >
             {t("nav.menu")}
           </button>
-          <div style={{ position: "relative", flex: 1 }}>
+          <div className="top-search">
             <input
               className="search"
               placeholder={t("nav.search")}
@@ -326,6 +429,29 @@ function Shell() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </section>
+
+      <nav className="bottom-navigation" aria-label={t("nav.menu")}>
+        {bottomItems.map((item) => {
+          const Icon = item.icon;
+          const active =
+            item.path === "/"
+              ? location.pathname === "/"
+              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
+                || (item.label === t("nav.management") && mgmtActive);
+          return (
+            <NavLink
+              key={`bottom-${item.path}`}
+              to={item.path}
+              end={item.path === "/"}
+              className={active ? "active" : undefined}
+              aria-label={item.label}
+            >
+              <Icon size={20} strokeWidth={1.9} aria-hidden="true" />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
     </div>
   );
 }

@@ -238,9 +238,9 @@ input:focus, select:focus, textarea:focus {
 }
 
 .shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width, 240px) minmax(0, 1fr);
   background: var(--white);
 }
 .side {
@@ -955,26 +955,18 @@ a:focus-visible {
 }
 
 @media (max-width: 980px) {
-  .auth, .shell, .kpis, .grid-2, .split, .kanban { grid-template-columns: 1fr; }
+  .auth, .kpis, .grid-2, .split, .kanban { grid-template-columns: 1fr; }
   .auth-hero { display: none; }
-  .side {
-    position: fixed;
-    z-index: 15;
-    transform: translateX(-110%);
-    width: min(280px, 86vw);
-    height: 100vh;
-    background: var(--white);
-    transition: transform 0.22s var(--ease);
-  }
-  .side.open { transform: none; box-shadow: 0 12px 40px rgba(23, 21, 44, 0.12); }
-  .shell { grid-template-columns: 1fr; }
-  .menu-btn { display: inline-flex; }
   .page { padding: 20px; }
   .page-head h1 { font-size: 22px; }
   .gantt-row { grid-template-columns: 1fr; }
   .top { padding: 14px 16px; }
   .top-actions .who strong { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .demo-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 767px) {
+  .menu-btn { display: inline-flex; }
 }
 
 @media (max-width: 640px) {

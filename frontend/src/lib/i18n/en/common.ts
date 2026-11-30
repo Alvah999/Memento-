@@ -34,7 +34,9 @@ export const theme = {
   dark: "Dark",
   purple: "Purple",
   system: "System",
+  light: "Light",
   language: "Language",
+  colorMode: "Color mode",
 } as const;
 
 export const label = {
