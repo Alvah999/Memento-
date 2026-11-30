@@ -133,12 +133,18 @@ body{background:var(--mementos-canvas);color:var(--ink)}
 .shell.is-collapsed .mementos-brand-tools,
 .shell.is-collapsed .mementos-account-details,
 .shell.is-collapsed .mementos-logout,
-.shell.is-collapsed .nav-text{display:none}
+.shell.is-collapsed .nav-text,
+.shell.is-collapsed .nav-section-label,
+.shell.is-collapsed .nav-chevron{display:none}
 .shell.is-collapsed .side{padding:0}
 .shell.is-collapsed .mementos-brand-head{flex-direction:column;gap:10px;padding:14px 10px;min-height:auto}
 .shell.is-collapsed .mementos-account{justify-content:center}
-.shell.is-collapsed .side nav>a{justify-content:center;padding:0}
+.shell.is-collapsed .side nav>a,
+.shell.is-collapsed .side .nav-group-toggle,
+.shell.is-collapsed .side .nav-group-panel a{justify-content:center;padding:0}
 .shell.is-collapsed .side .nav-label{justify-content:center}
+.shell.is-collapsed .side .nav-group{padding-left:8px;padding-right:8px}
+.shell.is-collapsed .side .nav-group-panel{padding-left:0}
 
 .top{
   background:var(--mementos-surface);border-bottom:1px solid var(--line);
