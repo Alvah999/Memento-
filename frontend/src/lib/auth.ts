@@ -24,9 +24,38 @@ function clearLegacyDjangoCookies(): void {
   }
 }
 
+/** Session-scoped gate: recovery JWT must not unlock the workspace until password change completes. */
+const PASSWORD_RECOVERY_KEY = "mementos.auth.password_recovery";
+
+export function markPasswordRecovery(): void {
+  try {
+    sessionStorage.setItem(PASSWORD_RECOVERY_KEY, "1");
+  } catch {
+    /* private mode */
+  }
+}
+
+export function clearPasswordRecovery(): void {
+  try {
+    sessionStorage.removeItem(PASSWORD_RECOVERY_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+export function isPasswordRecoveryPending(): boolean {
+  try {
+    return sessionStorage.getItem(PASSWORD_RECOVERY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /** Current user session — Django cookie session or Supabase JWT + rpc_me. */
 export async function fetchMe(): Promise<Me | null> {
   if (dataBackend() === "supabase") {
+    // Recovery deep-links create a real JWT; withhold workspace identity until reset finishes.
+    if (isPasswordRecoveryPending()) return null;
     const client = tryGetSupabase();
     if (!client) return null;
     const { data } = await client.auth.getSession();
@@ -122,7 +151,10 @@ export function subscribeAuth(onChange: () => void): () => void {
   if (dataBackend() !== "supabase") return () => undefined;
   const client = tryGetSupabase();
   if (!client) return () => undefined;
-  const { data } = client.auth.onAuthStateChange(() => {
+  const { data } = client.auth.onAuthStateChange((event) => {
+    if (event === "PASSWORD_RECOVERY") {
+      markPasswordRecovery();
+    }
     onChange();
   });
   return () => data.subscription.unsubscribe();

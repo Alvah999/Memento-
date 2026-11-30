@@ -3,9 +3,13 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { LivingDoorLayout } from "../components/LivingDoorLayout";
 import {
+  clearPasswordRecovery,
+  isPasswordRecoveryPending,
+  markPasswordRecovery,
   registerAccount,
   requestPasswordReset,
   signIn,
+  signOut,
   updatePasswordAfterRecovery,
 } from "../lib/auth";
 import { tryGetSupabase } from "../lib/supabase/client";
@@ -53,11 +57,16 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   }, [forcedMode, routeMode, mode]);
 
   // Password-recovery deep link from Supabase email (detectSessionInUrl).
+  // Persist a sessionStorage gate so reload still shows the form and blocks workspace access.
   useEffect(() => {
+    if (isPasswordRecoveryPending()) {
+      setMode("recovery");
+    }
     const client = tryGetSupabase();
     if (!client) return;
     const { data } = client.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") {
+        markPasswordRecovery();
         setMode("recovery");
         setError("");
         setMessage("");
@@ -127,6 +136,8 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     setError("");
     setBusy(true);
     try {
+      // Drop any leftover recovery gate from an abandoned reset link.
+      clearPasswordRecovery();
       const me = await signIn(nextEmail, nextPassword);
       await refresh();
       setUnlocked(true);
@@ -224,9 +235,11 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     setBusy(true);
     try {
       await updatePasswordAfterRecovery(nextPassword);
-      setMessage(t("auth.resetSent"));
+      clearPasswordRecovery();
+      setMessage(t("common.success"));
       setMode("login");
       await refresh();
+      navigate("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("auth.loginFailed"));
     } finally {
@@ -395,6 +408,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
 
       {mode === "recovery" ? (
         <form className="ld-form" onSubmit={submitRecovery} noValidate>
+          <p className="ld-intro">{t("auth.resetHint")}</p>
           <div className="ld-field">
             <label htmlFor="gk-new-password">{t("field.password")}</label>
             <input
@@ -420,6 +434,21 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
           {error ? <p role="alert" className="ld-error">{error}</p> : null}
           <button type="submit" className="ld-submit" disabled={busy}>
             {busy ? t("toast.loading") : t("action.resetPassword")}
+          </button>
+          <button
+            type="button"
+            className="ld-forgot"
+            disabled={busy}
+            onClick={async () => {
+              clearPasswordRecovery();
+              await signOut().catch(() => undefined);
+              await refresh();
+              setMode("login");
+              setError("");
+              setMessage("");
+            }}
+          >
+            {t("auth.backToLogin")}
           </button>
         </form>
       ) : null}
