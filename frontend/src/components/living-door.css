@@ -258,8 +258,9 @@
   line-height: 1.4;
 }
 .living-door.is-register .ld-intro { display: none; }
+/* safe center: when content overflows (short viewport / error), fall back to start so the crest stays reachable via scroll */
 .living-door.is-login .living-door-panel {
-  align-content: center;
+  align-content: safe center;
 }
 .living-door.is-register .living-door-crest { display: none; }
 .living-door.is-register .living-door-kicker {
