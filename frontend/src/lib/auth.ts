@@ -168,32 +168,11 @@ export function isSupabaseAuth(): boolean {
   return dataBackend() === "supabase";
 }
 
-/**
- * Detect a real Supabase recovery deep link (type=recovery + tokens).
- * Bare `?type=recovery` must not lock a normal session or open password change.
- */
-export function detectPasswordRecoveryFromUrl(): boolean {
-  if (typeof window === "undefined") return false;
-  const hash = window.location.hash.replace(/^#/, "");
-  const search = window.location.search.replace(/^\?/, "");
-  const fromHash = new URLSearchParams(hash.includes("=") ? hash : "");
-  const fromSearch = new URLSearchParams(search);
-  const params = hash.includes("type=") ? fromHash : fromSearch;
-  const isRecovery = params.get("type") === "recovery";
-  const hasToken = Boolean(params.get("access_token") || params.get("refresh_token"));
-  if (isRecovery && hasToken) {
-    markPasswordRecovery();
-    return true;
-  }
-  return isPasswordRecoveryPending();
-}
-
 /** Warm CSRF only when the Django bridge is active. */
 export async function prepareAuthTransport(): Promise<void> {
   if (dataBackend() === "django") {
     await ensureCsrf();
   } else {
-    detectPasswordRecoveryFromUrl();
     getSupabase();
     clearLegacyDjangoCookies();
   }

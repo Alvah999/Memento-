@@ -73,14 +73,16 @@ export function App() {
   }
 
   useEffect(() => {
+    // Subscribe before transport warm-up so PASSWORD_RECOVERY is not missed.
+    const unsub = subscribeAuth(() => {
+      void refresh();
+    });
     prepareAuthTransport()
       .catch(() => undefined)
       .finally(() => {
         refresh().finally(() => setReady(true));
       });
-    return subscribeAuth(() => {
-      void refresh();
-    });
+    return unsub;
   }, []);
 
   const toast = (text: string, bad?: boolean) => {
