@@ -7,23 +7,27 @@ type Props = {
   title?: string;
   className?: string;
   style?: CSSProperties;
-  /** Used by the open mark (no plate) — defaults to currentColor. */
+  /** Open mark only — defaults to --logo-mark / currentColor. */
   color?: string;
 };
 
-/** Official M mark from brand SVGs. */
+/**
+ * Official M mark — geometry matches public/brand SVGs exactly.
+ * Plate/mark colors via CSS classes + semantic variables from the theme provider.
+ * Accent lives on the logo *container* (~15% opacity), not inside this SVG.
+ */
 export function MementosLogo({
   variant = "stack",
   title = "MEMENTO VIVERE",
   className,
   style,
-  color = "currentColor",
+  color,
 }: Props) {
   if (variant === "mark") {
     return (
       <svg
         className={className}
-        style={style}
+        style={{ color: color || "var(--logo-mark, currentColor)", ...style }}
         width="54"
         height="54"
         viewBox="0 0 54 54"
@@ -33,16 +37,16 @@ export function MementosLogo({
         aria-label={title}
       >
         <title>{title}</title>
-        <rect width="14" height="54" fill={color} />
-        <rect x="40" width="14" height="54" fill={color} />
-        <rect x="20" y="20" width="14" height="34" fill={color} />
+        <rect className="logo-mark" width="14" height="54" fill="currentColor" />
+        <rect className="logo-mark" x="40" width="14" height="54" fill="currentColor" />
+        <rect className="logo-mark" x="20" y="20" width="14" height="34" fill="currentColor" />
       </svg>
     );
   }
 
   return (
     <svg
-      className={className}
+      className={`mementos-logo-stack${className ? ` ${className}` : ""}`}
       style={style}
       width="100"
       height="100"
@@ -53,10 +57,10 @@ export function MementosLogo({
       aria-label={title}
     >
       <title>{title}</title>
-      <rect width="100" height="100" rx="33.3333" fill="#141414" />
-      <rect x="23.3333" y="23.3333" width="14" height="54" fill="white" />
-      <rect x="63.3333" y="23.3333" width="14" height="54" fill="white" />
-      <rect x="43.3333" y="43.3333" width="14" height="34" fill="white" />
+      <rect className="logo-plate" width="100" height="100" rx="33.3333" />
+      <rect className="logo-mark" x="23.3333" y="23.3333" width="14" height="54" />
+      <rect className="logo-mark" x="63.3333" y="23.3333" width="14" height="54" />
+      <rect className="logo-mark" x="43.3333" y="43.3333" width="14" height="34" />
     </svg>
   );
 }
