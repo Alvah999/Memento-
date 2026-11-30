@@ -166,7 +166,7 @@ export function ProjectDetailPage() {
     <div className="page">
       <div className="mementos-project-links">
         <Link to="/projects">{mn.action.back} · {mn.nav.projects}</Link>
-        <Link to={`/files?project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
+        <Link to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
         <Link to="/chats">{mn.nav.chat}</Link>
       </div>
       <div className="page-head">
@@ -222,7 +222,7 @@ export function ProjectDetailPage() {
                 {me?.permissions.manage && project.status === "in_progress" && <button className="btn pine" onClick={() => act("complete")}>{mn.action.complete}</button>}
                 {me?.role === "super_admin" || me?.role === "ceo" ? <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button> : null}
                 <Link to="/chats">{mn.nav.chat}</Link>
-                <Link to={`/files?project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
+                <Link to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
               </div>
             </article>
           </section>

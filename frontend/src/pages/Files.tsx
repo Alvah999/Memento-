@@ -24,6 +24,7 @@ export function FilesPage() {
   const { matches, isAll } = useBrand();
   const [params] = useSearchParams();
   const projectFilter = params.get("project") || "";
+  const projectIdParam = params.get("projectId") || "";
   const [rows, setRows] = useState<FileRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -33,6 +34,7 @@ export function FilesPage() {
   const [pick, setPick] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid");
+  const [uploadProjectId, setUploadProjectId] = useState<string | null>(projectIdParam || null);
 
   async function load() {
     setLoading(true);
@@ -52,13 +54,28 @@ export function FilesPage() {
     listDirectoryClients()
       .then((clients) => setClients(clients as ClientOption[]))
       .catch(() => undefined);
-  }, []);
+    listProjects()
+      .then((listed) => {
+        setProjects(listed.map((row) => ({ id: row.id, name: row.name })));
+        if (projectIdParam) {
+          setUploadProjectId(projectIdParam);
+          return;
+        }
+        if (projectFilter) {
+          const match = listed.find((row) => row.name.toLowerCase() === projectFilter.toLowerCase());
+          setUploadProjectId(match?.id || null);
+        }
+      })
+      .catch(() => undefined);
+  }, [projectFilter, projectIdParam]);
 
   const visible = useMemo(() => {
     const brandScoped = rows.filter((row) => isAll || matches(row.brand_name));
-    const projectScoped = projectFilter
-      ? brandScoped.filter((row) => (row.project_name || "").toLowerCase() === projectFilter.toLowerCase())
-      : brandScoped;
+    const projectScoped = projectIdParam
+      ? brandScoped.filter((row) => row.project_id === projectIdParam)
+      : projectFilter
+        ? brandScoped.filter((row) => (row.project_name || "").toLowerCase() === projectFilter.toLowerCase())
+        : brandScoped;
     const q = query.trim().toLowerCase();
     if (!q) return projectScoped;
     return projectScoped.filter(
@@ -106,7 +123,23 @@ export function FilesPage() {
       </div>
 
       <div className="card">
+        <label className="field" style={{ marginBottom: 12 }}>
+          <span>{mn.field.project}</span>
+          <select
+            value={uploadProjectId || ""}
+            onChange={(event) => setUploadProjectId(event.target.value || null)}
+            aria-label={mn.field.project}
+          >
+            <option value="">—</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <GoldenRetrieverUploader
+          projectId={uploadProjectId}
           onUploaded={() => {
             toast(mn.toast.uploaded);
             void load();

@@ -334,7 +334,14 @@ export async function downloadAttachment(attachmentId: string, filename: string)
   await download(`/attachments/${attachmentId}/download/`, filename);
 }
 
-export async function listBrands(): Promise<{ id: string; name: string; color?: string; status?: string }[]> {
+export async function listBrands(): Promise<{
+  id: string;
+  name: string;
+  color?: string;
+  status?: string;
+  manager?: { id: string; name: string };
+  project_count?: number;
+}[]> {
   if (dataBackend() === "supabase") return supabaseListBrands();
   const data = await api<{ results: { id: string; name: string; color?: string; status?: string }[] }>("/brands/");
   return data.results;

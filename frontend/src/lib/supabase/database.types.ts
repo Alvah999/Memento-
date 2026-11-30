@@ -15,8 +15,12 @@ export type Database = {
           name: string;
           description: string;
           client_name: string;
+          contact_email: string;
+          contact_phone: string;
           status: string;
           color: string;
+          primary_manager_id: string | null;
+          created_by_id: string | null;
         };
         Insert: Partial<Database["public"]["Tables"]["brands"]["Row"]> & {
           organization_id: string;

@@ -8,13 +8,55 @@ export async function supabaseMe(): Promise<Me> {
   return data as Me;
 }
 
-export async function supabaseListBrands(): Promise<{ id: string; name: string; color?: string; status?: string }[]> {
-  const { data, error } = await getSupabase()
+export type BrandListRow = {
+  id: string;
+  name: string;
+  color?: string;
+  status?: string;
+  manager?: { id: string; name: string };
+  project_count?: number;
+};
+
+export async function supabaseListBrands(): Promise<BrandListRow[]> {
+  const client = getSupabase();
+  const { data, error } = await client
     .from("brands")
-    .select("id, name, color, status")
+    .select(
+      "id, name, color, status, primary_manager_id, manager:profiles!brands_primary_manager_id_fkey(id, first_name, last_name)",
+    )
     .order("name");
   if (error) mapSupabaseError(error);
-  return (data || []) as { id: string; name: string; color?: string; status?: string }[];
+
+  const { data: projectRows, error: projectError } = await client
+    .from("projects")
+    .select("id, brand_id")
+    .eq("archived", false);
+  if (projectError) mapSupabaseError(projectError);
+
+  const counts = new Map<string, number>();
+  for (const row of projectRows || []) {
+    const brandId = String((row as { brand_id?: string }).brand_id || "");
+    if (!brandId) continue;
+    counts.set(brandId, (counts.get(brandId) || 0) + 1);
+  }
+
+  return ((data || []) as Record<string, unknown>[]).map((row) => {
+    const manager = row.manager as { id?: string; first_name?: string; last_name?: string } | null;
+    const first = manager?.first_name || "";
+    const last = manager?.last_name || "";
+    const managerName = `${first} ${last}`.trim();
+    return {
+      id: String(row.id),
+      name: String(row.name || ""),
+      color: String(row.color || "#7148D8"),
+      status: String(row.status || "active"),
+      manager: {
+        id: String(manager?.id || row.primary_manager_id || ""),
+        name: managerName || "—",
+      },
+      project_count: counts.get(String(row.id)) || 0,
+    };
+  });
 }
 
 async function registrationGateMessage(): Promise<string> {
@@ -305,6 +347,7 @@ export type AttachmentListRow = {
   url: string;
   brand_id: string | null;
   brand_name: string | null;
+  project_id: string | null;
   project_name: string | null;
   uploader: { name: string };
   created_at: string;
@@ -364,6 +407,7 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
       url: String(row.external_url || ""),
       brand_id: row.brand_id ? String(row.brand_id) : null,
       brand_name: brand?.name || null,
+      project_id: row.project_id ? String(row.project_id) : null,
       project_name: project?.name || null,
       uploader: {
         name: profile ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—" : "—",
