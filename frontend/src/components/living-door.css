@@ -164,8 +164,10 @@
 .living-root > .living-brand,
 .living-root > .living-top-tools,
 .living-root > .living-stage {
-  position: relative;
   z-index: 1;
+}
+.living-root > .living-stage {
+  position: relative;
 }
 
 html[data-theme="dark"] .living-root,
