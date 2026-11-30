@@ -12,29 +12,184 @@
   --ld-chrome: var(--text-primary, #292333);
   --ld-ease: var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
   --ld-motion: var(--motion-door, 160ms);
+  --ld-mx: 0.5;
+  --ld-my: 0.42;
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 72px 20px 40px;
   position: relative;
+  overflow: hidden;
+  isolation: isolate;
   color: var(--ld-ink);
   font-family: var(--font-ui, "DM Sans", "Noto Sans", system-ui, sans-serif);
-  background:
-    radial-gradient(ellipse 70% 55% at 50% 18%, rgba(255, 255, 255, 0.92) 0%, transparent 70%),
-    radial-gradient(ellipse 90% 60% at 18% 70%, rgba(196, 168, 240, 0.28) 0%, transparent 60%),
-    radial-gradient(ellipse 80% 50% at 88% 30%, rgba(121, 85, 189, 0.1) 0%, transparent 55%),
-    linear-gradient(180deg, var(--bg-canvas, #f8f6fc) 0%, var(--accent-soft, #eee7fa) 48%, var(--bg-canvas, #f8f6fc) 100%);
+  background: linear-gradient(180deg, var(--bg-canvas, #f8f6fc) 0%, var(--accent-soft, #eee7fa) 48%, var(--bg-canvas, #f8f6fc) 100%);
+}
+
+/* Interactive atmosphere — pointer-driven haze + drifting orbs */
+.living-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.living-backdrop-haze {
+  position: absolute;
+  width: 72vmax;
+  height: 72vmax;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0.55;
+  will-change: transform;
+  transform: translate3d(
+    calc((var(--ld-mx) - 0.5) * 48px),
+    calc((var(--ld-my) - 0.5) * 36px),
+    0
+  );
+  transition: transform var(--motion-slow, 180ms) var(--ld-ease);
+}
+.living-backdrop-haze-a {
+  top: -28%;
+  left: 18%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, transparent 68%);
+  animation: ld-drift-a 18s var(--ld-ease) infinite alternate;
+}
+.living-backdrop-haze-b {
+  bottom: -30%;
+  left: -18%;
+  background: radial-gradient(circle, rgba(196, 168, 240, 0.55) 0%, transparent 70%);
+  transform: translate3d(
+    calc((var(--ld-mx) - 0.5) * -40px),
+    calc((var(--ld-my) - 0.5) * 28px),
+    0
+  );
+  animation: ld-drift-b 22s var(--ld-ease) infinite alternate;
+}
+.living-backdrop-haze-c {
+  top: 8%;
+  right: -22%;
+  background: radial-gradient(circle, rgba(121, 85, 189, 0.22) 0%, transparent 68%);
+  transform: translate3d(
+    calc((var(--ld-mx) - 0.5) * 56px),
+    calc((var(--ld-my) - 0.5) * -32px),
+    0
+  );
+  animation: ld-drift-c 20s var(--ld-ease) infinite alternate;
+}
+.living-backdrop-orb {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--ld-accent) 18%, transparent);
+  background: radial-gradient(
+    circle at 30% 30%,
+    color-mix(in srgb, var(--ld-accent) 16%, white),
+    transparent 70%
+  );
+  opacity: 0.55;
+  will-change: transform;
+}
+.living-backdrop-orb-a {
+  width: min(220px, 36vw);
+  height: min(220px, 36vw);
+  top: 14%;
+  left: 8%;
+  transform: translate3d(
+    calc((var(--ld-mx) - 0.5) * 28px),
+    calc((var(--ld-my) - 0.5) * 20px),
+    0
+  );
+  animation: ld-float-a 12s var(--ld-ease) infinite alternate;
+}
+.living-backdrop-orb-b {
+  width: min(160px, 28vw);
+  height: min(160px, 28vw);
+  right: 10%;
+  bottom: 16%;
+  transform: translate3d(
+    calc((var(--ld-mx) - 0.5) * -24px),
+    calc((var(--ld-my) - 0.5) * 18px),
+    0
+  );
+  animation: ld-float-b 14s var(--ld-ease) infinite alternate;
+}
+.living-backdrop-grid {
+  position: absolute;
+  inset: -10%;
+  opacity: 0.07;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--ld-accent) 40%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--ld-accent) 40%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+  transform: translate3d(
+    calc((var(--ld-mx) - 0.5) * -16px),
+    calc((var(--ld-my) - 0.5) * -12px),
+    0
+  );
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 75%);
+}
+
+@keyframes ld-drift-a {
+  from { scale: 1; }
+  to { scale: 1.06; }
+}
+@keyframes ld-drift-b {
+  from { scale: 1.02; }
+  to { scale: 0.96; }
+}
+@keyframes ld-drift-c {
+  from { scale: 0.98; }
+  to { scale: 1.05; }
+}
+@keyframes ld-float-a {
+  from { translate: 0 0; }
+  to { translate: 12px -18px; }
+}
+@keyframes ld-float-b {
+  from { translate: 0 0; }
+  to { translate: -14px 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .living-backdrop-haze,
+  .living-backdrop-orb,
+  .living-backdrop-grid {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+.living-root > .living-brand,
+.living-root > .living-top-tools,
+.living-root > .living-stage {
+  position: relative;
+  z-index: 1;
 }
 
 html[data-theme="dark"] .living-root,
 html[data-mementos-theme="dark"] .living-root {
   --ld-chrome: #f4f4f8;
   --ld-accent-soft: rgba(121, 85, 189, 0.28);
-  background:
-    radial-gradient(ellipse 70% 50% at 50% 12%, rgba(121, 85, 189, 0.22) 0%, transparent 65%),
-    radial-gradient(ellipse 80% 55% at 15% 75%, rgba(84, 52, 140, 0.35) 0%, transparent 55%),
-    linear-gradient(180deg, #0b0c12 0%, #131520 55%, #0b0c12 100%);
+  background: linear-gradient(180deg, #0b0c12 0%, #131520 55%, #0b0c12 100%);
+}
+
+html[data-theme="dark"] .living-backdrop-haze-a,
+html[data-mementos-theme="dark"] .living-backdrop-haze-a {
+  background: radial-gradient(circle, rgba(121, 85, 189, 0.35) 0%, transparent 68%);
+}
+html[data-theme="dark"] .living-backdrop-haze-b,
+html[data-mementos-theme="dark"] .living-backdrop-haze-b {
+  background: radial-gradient(circle, rgba(84, 52, 140, 0.45) 0%, transparent 70%);
+}
+html[data-theme="dark"] .living-backdrop-haze-c,
+html[data-mementos-theme="dark"] .living-backdrop-haze-c {
+  background: radial-gradient(circle, rgba(196, 168, 240, 0.18) 0%, transparent 68%);
+}
+html[data-theme="dark"] .living-backdrop-grid,
+html[data-mementos-theme="dark"] .living-backdrop-grid {
+  opacity: 0.05;
 }
 
 html[data-theme="dark"] .living-root .living-brand,

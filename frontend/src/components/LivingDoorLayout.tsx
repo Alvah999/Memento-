@@ -4,6 +4,7 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 import { AppearanceSwitcher } from "../appearance";
 import { useT } from "../lib/i18n";
 import { MementosLogo } from "./brand/MementosLogo";
+import { LivingDoorBackdrop } from "./LivingDoorBackdrop";
 import "./living-door.css";
 
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
@@ -32,6 +33,7 @@ export function LivingDoorLayout({
 
   return (
     <div className="living-root">
+      <LivingDoorBackdrop />
       <Link to="/login" className="living-brand" aria-label={t("auth.brandMark")}>
         <MementosLogo variant="stack" className="living-brand-logo" title={t("auth.brandMark")} />
       </Link>
