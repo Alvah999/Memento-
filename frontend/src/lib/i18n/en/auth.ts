@@ -21,7 +21,7 @@ export const auth = {
   rejectedAccess: "Your registration was rejected.",
   emailExists: "That email is already registered.",
   passwordUpdated: "Your password was updated.",
-  brandMark: "MEMENTOS OS",
+  brandMark: "MEMENTO VIVERE",
   studio: "MEMENTO VIVERE",
   tagline: "A creative workspace",
   footer: "© 2026 MEMENTO VIVERE LLC",

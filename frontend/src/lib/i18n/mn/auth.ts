@@ -21,7 +21,7 @@ export const auth = {
   rejectedAccess: "Бүртгэл татгалзагдсан.",
   emailExists: "Энэ имэйл аль хэдийн бүртгэлтэй.",
   passwordUpdated: "Нууц үг шинэчлэгдлээ.",
-  brandMark: "MEMENTOS OS",
+  brandMark: "MEMENTO VIVERE",
   studio: "MEMENTO VIVERE",
   tagline: "Бүтээлч ажлын орон зай",
   footer: "© 2026 MEMENTO VIVERE LLC",

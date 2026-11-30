@@ -34,7 +34,6 @@ export function LivingDoorLayout({
     <div className="living-root">
       <Link to="/login" className="living-brand" aria-label={t("auth.brandMark")}>
         <MementosLogo variant="stack" className="living-brand-logo" title={t("auth.brandMark")} />
-        {t("auth.brandMark")}
       </Link>
       <div className="living-top-tools">
         <LanguageSwitcher className="living-lang-switcher" />

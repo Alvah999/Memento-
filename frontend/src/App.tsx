@@ -71,7 +71,7 @@ function canManage(me: Me) {
 }
 
 /**
- * MEMENTOS OS primary sidebar. Finance stays off the sidebar (route still exists).
+ * Primary sidebar. Finance stays off the sidebar (route still exists).
  * Visibility follows existing permission flags + roles — RLS remains authoritative.
  */
 const PRIMARY_NAV_DEFS: NavDef[] = [
@@ -241,7 +241,6 @@ function Shell() {
               <span className="mementos-m" aria-hidden="true">
                 <MementosLogo variant="stack" className="mementos-m-logo" />
               </span>
-              <span className="mementos-word">MEMENTOS OS</span>
             </NavLink>
             <button
               className="mementos-collapse"

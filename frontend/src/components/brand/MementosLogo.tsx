@@ -11,10 +11,10 @@ type Props = {
   color?: string;
 };
 
-/** Official MEMENTOS OS “M” mark from brand SVGs. */
+/** Official M mark from brand SVGs. */
 export function MementosLogo({
   variant = "stack",
-  title = "MEMENTOS OS",
+  title = "MEMENTO VIVERE",
   className,
   style,
   color = "currentColor",
