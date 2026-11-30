@@ -1,13 +1,15 @@
 /* Living Door = the auth interface. Form lives inside the door — no side card. */
 
 .living-root {
+  /* Door panel is always a light surface — keep form ink dark even in Dark theme. */
   --ld-accent: var(--accent, #7955bd);
   --ld-accent-deep: var(--accent-hover, #6845a8);
   --ld-accent-soft: var(--accent-soft, #eee7fa);
-  --ld-ink: var(--text-primary, #292333);
-  --ld-muted: var(--text-muted, #82798e);
-  --ld-line: var(--border-hairline, #e9e3f0);
-  --ld-surface: var(--bg-surface, #ffffff);
+  --ld-ink: #292333;
+  --ld-muted: #82798e;
+  --ld-line: #e9e3f0;
+  --ld-surface: #ffffff;
+  --ld-chrome: var(--text-primary, #292333);
   --ld-ease: var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
   --ld-motion: var(--motion-door, 160ms);
   min-height: 100vh;
@@ -23,6 +25,40 @@
     radial-gradient(ellipse 90% 60% at 18% 70%, rgba(196, 168, 240, 0.28) 0%, transparent 60%),
     radial-gradient(ellipse 80% 50% at 88% 30%, rgba(121, 85, 189, 0.1) 0%, transparent 55%),
     linear-gradient(180deg, var(--bg-canvas, #f8f6fc) 0%, var(--accent-soft, #eee7fa) 48%, var(--bg-canvas, #f8f6fc) 100%);
+}
+
+html[data-theme="dark"] .living-root,
+html[data-mementos-theme="dark"] .living-root {
+  --ld-chrome: #f4f4f8;
+  --ld-accent-soft: rgba(121, 85, 189, 0.28);
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 12%, rgba(121, 85, 189, 0.22) 0%, transparent 65%),
+    radial-gradient(ellipse 80% 55% at 15% 75%, rgba(84, 52, 140, 0.35) 0%, transparent 55%),
+    linear-gradient(180deg, #0b0c12 0%, #131520 55%, #0b0c12 100%);
+}
+
+html[data-theme="dark"] .living-root .living-brand,
+html[data-mementos-theme="dark"] .living-root .living-brand,
+html[data-theme="dark"] .living-root .living-tagline,
+html[data-mementos-theme="dark"] .living-root .living-tagline,
+html[data-theme="dark"] .living-root .living-footer,
+html[data-mementos-theme="dark"] .living-root .living-footer {
+  color: var(--ld-chrome);
+}
+
+html[data-theme="dark"] .living-root .living-top-tools .mementos-lang-switcher,
+html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-lang-switcher,
+html[data-theme="dark"] .living-root .living-top-tools .mementos-theme-switcher,
+html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-theme-switcher {
+  border-color: rgba(244, 244, 248, 0.18);
+  background: rgba(19, 21, 32, 0.78);
+  color: #b4b7cb;
+}
+
+html[data-theme="dark"] .living-root .living-top-tools .mementos-lang-switcher button.is-active,
+html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-lang-switcher button.is-active {
+  color: #eee7fa;
+  background: rgba(121, 85, 189, 0.45);
 }
 
 .living-top-tools {
@@ -64,7 +100,7 @@
   align-items: center;
   gap: 12px;
   text-decoration: none;
-  color: var(--ld-ink);
+  color: var(--ld-chrome);
   font-family: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Noto Sans", "DM Sans", sans-serif;
   font-weight: 700;
   letter-spacing: -0.02em;
