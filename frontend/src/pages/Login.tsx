@@ -34,7 +34,9 @@ function readFormString(form: FormData, key: string): string {
 
 function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const routeMode = useRouteAuthMode();
-  const [mode, setMode] = useState<AuthMode>(forcedMode || routeMode);
+  const [mode, setMode] = useState<AuthMode>(() =>
+    isPasswordRecoveryPending() ? "recovery" : forcedMode || routeMode,
+  );
   const { refresh } = useApp();
   const navigate = useNavigate();
   const t = useT();
@@ -117,6 +119,12 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    // Never drop the recovery gate from a failed/autofilled login submit.
+    if (isPasswordRecoveryPending()) {
+      setMode("recovery");
+      setError("");
+      return;
+    }
     const form = new FormData(event.currentTarget);
     const nextEmail = readFormString(form, "email") || email.trim();
     const nextPassword = String(form.get("password") || password);
@@ -136,9 +144,8 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     setError("");
     setBusy(true);
     try {
-      // Drop any leftover recovery gate from an abandoned reset link.
-      clearPasswordRecovery();
       const me = await signIn(nextEmail, nextPassword);
+      clearPasswordRecovery();
       await refresh();
       setUnlocked(true);
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
