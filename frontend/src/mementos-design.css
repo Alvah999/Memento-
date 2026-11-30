@@ -71,6 +71,24 @@ body{background:var(--mementos-canvas);color:var(--ink)}
 .mementos-create-brand summary{cursor:pointer;color:var(--ink-soft)}
 .mementos-extra-fields{display:grid;gap:11px;margin-top:12px}
 .mementos-form-error{font-size:12px;color:var(--danger)}
+.mementos-form-success{font-size:12px;color:var(--purple)}
+.mementos-notes{width:100%;min-height:110px;resize:vertical;border:1px solid var(--line);border-radius:12px;background:var(--mementos-soft);padding:12px;color:var(--ink);font:inherit}
+.mementos-materials-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mementos-search-field{flex:1;min-width:220px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;background:var(--mementos-surface);padding:0 12px;min-height:42px}
+.mementos-search-field input{border:0;background:transparent;box-shadow:none;width:100%;padding:0}
+.mementos-search-field input:focus{box-shadow:none}
+.mementos-view-toggle{display:flex;gap:4px}
+.mementos-view-toggle button{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--mementos-surface);color:var(--ink-soft)}
+.mementos-view-toggle button.active{background:var(--purple-light);color:var(--purple);border-color:transparent}
+.mementos-materials-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.mementos-material-card{display:grid;gap:6px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--mementos-surface);box-shadow:var(--mementos-shadow);min-width:0}
+.mementos-material-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.mementos-material-icon{width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:var(--purple-light);font-size:18px}
+.mementos-material-actions{margin-top:6px}
+.mementos-week-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.mementos-week-day{display:grid;gap:8px;align-content:start;min-height:160px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--mementos-surface);text-align:left;color:inherit}
+.mementos-week-day ul{display:grid;gap:4px;margin:0;padding:0;list-style:none;font-size:11px}
+@media(max-width:900px){.mementos-week-grid{grid-template-columns:1fr 1fr}}
 .mementos-page-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .mementos-project-links{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:10px 0}
 .mementos-project-links a{display:inline-flex;padding:9px 13px;border-radius:10px;border:1px solid var(--line);background:var(--mementos-surface);text-decoration:none;color:var(--purple);font-weight:650}

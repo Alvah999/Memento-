@@ -164,6 +164,11 @@ export function ProjectDetailPage() {
 
   return (
     <div className="page">
+      <div className="mementos-project-links">
+        <Link to="/projects">{mn.action.back} · {mn.nav.projects}</Link>
+        <Link to={`/files?project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
+        <Link to="/chats">{mn.nav.chat}</Link>
+      </div>
       <div className="page-head">
         <div>
           <p className="muted">{project.brand.name}</p>

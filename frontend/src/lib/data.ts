@@ -348,9 +348,9 @@ export async function createBrand(input: {
   email?: string;
   phone?: string;
   primary_manager_id?: string;
-}): Promise<void> {
+}): Promise<{ id: string; name: string }> {
   if (dataBackend() === "supabase") {
-    await supabaseCreateBrand({
+    return supabaseCreateBrand({
       name: input.name,
       description: input.description,
       color: input.color,
@@ -359,9 +359,9 @@ export async function createBrand(input: {
       contactPhone: input.phone,
       primaryManagerId: input.primary_manager_id,
     });
-    return;
   }
-  await api("/brands/", { method: "POST", body: input });
+  const created = await api<{ id: string; name: string }>("/brands/", { method: "POST", body: input });
+  return { id: String(created.id), name: String(created.name || input.name) };
 }
 
 export async function createTask(input: Record<string, FormDataEntryValue | null>): Promise<void> {

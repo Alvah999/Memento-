@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { THEMES, useAppearance } from "../appearance";
 import { changePassword } from "../lib/auth";
 import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
@@ -16,6 +17,7 @@ import { Field } from "../ui";
 
 export function SettingsPage() {
   const { me, toast, refresh } = useApp();
+  const { theme, setTheme, accent, setAccent } = useAppearance();
   const [org, setOrg] = useState<Record<string, string> | null>(null);
   const [orgReady, setOrgReady] = useState(false);
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
@@ -128,6 +130,20 @@ export function SettingsPage() {
         <h1>Тохиргоо</h1>
       </div>
       <div className="grid-2">
+        <article className="card" style={{ display: "grid", gap: 10 }}>
+          <h2>Харагдах байдал</h2>
+          <Field label="Загвар">
+            <select value={theme} onChange={(event) => setTheme(event.target.value as typeof theme)} aria-label="Дэлгэцийн загвар">
+              {THEMES.map((entry) => (
+                <option key={entry.id} value={entry.id}>{entry.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Өргөлтийн өнгө">
+            <input type="color" value={accent} onChange={(event) => setAccent(event.target.value)} aria-label="Өргөлтийн өнгө" />
+          </Field>
+          <p className="muted">Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана.</p>
+        </article>
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>Байгууллага</h2>
           {!me.permissions.org_settings && <p className="muted">Зөвхөн удирдлага засна.</p>}

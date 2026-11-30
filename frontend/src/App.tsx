@@ -37,7 +37,7 @@ const PRIMARY_NAV: NavItem[] = [
   { path: "/tasks", label: mn.nav.tasks, icon: ListTodo },
   { path: "/calendar", label: mn.nav.calendar, icon: CalendarDays },
   { path: "/chats", label: mn.nav.chat, icon: MessageSquare },
-  { path: "/people", label: "Баг", icon: Users },
+  { path: "/people", label: mn.nav.people, icon: Users },
   { path: "/reports", label: mn.nav.reports, icon: FileBarChart2 },
   { path: "/settings", label: mn.nav.settings, icon: Settings },
 ];

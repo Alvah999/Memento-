@@ -1,6 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { createBrand, listBrands } from "./lib/data";
+import { createBrand } from "./lib/data";
 import { dataBackend, supabaseListBrands } from "./lib/supabase";
 
 export type BrandChoice = { id: string; name: string };
@@ -196,6 +196,7 @@ export function BrandCreateButton() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -204,8 +205,9 @@ export function BrandCreateButton() {
     if (!name) return;
     setBusy(true);
     setError("");
+    setSuccess("");
     try {
-      await createBrand({
+      const created = await createBrand({
         name,
         color: String(form.get("color") || "#7C5CE6"),
         description: String(form.get("description") || ""),
@@ -213,11 +215,10 @@ export function BrandCreateButton() {
         email: String(form.get("email") || ""),
         phone: String(form.get("phone") || ""),
       });
-      const currentBrands = await listBrands();
       refreshBrands();
-      const created = currentBrands.find((row) => row.name.toLowerCase() === name.toLowerCase());
-      if (created) setBrandId(created.id);
-      setOpen(false);
+      if (created?.id) setBrandId(created.id);
+      setSuccess("Брэнд үүслээ.");
+      window.setTimeout(() => setOpen(false), 450);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Брэнд үүсгэж чадсангүй.");
     } finally {
@@ -242,6 +243,7 @@ export function BrandCreateButton() {
               </div>
             </details>
             {error && <p role="alert" className="mementos-form-error">{error}</p>}
+            {success && <p role="status" className="mementos-form-success">{success}</p>}
             <button className="btn" type="submit" disabled={busy}>{busy ? "Үүсгэж байна..." : "Брэнд үүсгэх"}</button>
           </form>
         </div>

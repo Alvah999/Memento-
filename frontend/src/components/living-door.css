@@ -4,9 +4,12 @@
 .living-brand span{height:35px;width:35px;display:grid;place-items:center;background:#e9ddfa;color:#8055bf;border-radius:10px;font:800 26px Georgia,serif;letter-spacing:0}
 .living-stage{display:grid;grid-template-columns:minmax(180px,1fr) minmax(310px,440px);gap:6vw;align-items:center;width:min(1040px,100%)}
 .living-illustration{min-height:370px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:27px}
-.living-door{position:relative;width:210px;height:300px;border-radius:105px 105px 14px 14px;background:#c8aee8;border:8px solid #d4c0ee;box-shadow:0 20px 70px #7657ae35;perspective:660px;overflow:hidden}
+.living-door{position:relative;width:210px;height:300px;border-radius:105px 105px 14px 14px;background:#c8aee8;border:8px solid #d4c0ee;box-shadow:0 20px 70px #7657ae35;perspective:660px;overflow:hidden;display:grid;place-items:center}
 .living-glow{position:absolute;inset:0;background:radial-gradient(circle,#fff,#b590e0);border-radius:inherit}
-.living-leaf{position:absolute;inset:0;border-radius:100px 100px 8px 8px;background:linear-gradient(110deg,#a781de,#6742b0);transform-origin:left center;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.living-door-svg{position:relative;z-index:2;width:96px;height:110px;filter:drop-shadow(0 8px 18px #53377a33)}
+.living-door-leaf{transform-box:fill-box;transform-origin:4px 16px;transition:transform .45s cubic-bezier(.16,1,.3,1)}
+.living-door:hover .living-door-leaf,.living-door.unlocked .living-door-leaf{transform:scaleX(.68)}
+.living-leaf{position:absolute;inset:0;border-radius:100px 100px 8px 8px;background:linear-gradient(110deg,#a781de,#6742b0);transform-origin:left center;transition:transform .6s cubic-bezier(.2,.8,.2,1);opacity:.35}
 .living-door:hover .living-leaf,.living-door.unlocked .living-leaf{transform:rotateY(-58deg)}
 .living-leaf i{position:absolute;right:16px;top:54%;height:12px;width:12px;border-radius:50%;background:#f2dda6}
 .living-illustration p{font-size:10px;letter-spacing:.2em;color:#8d7ba7}
@@ -25,4 +28,4 @@
 .living-card .gk-links a{color:#7046e8;text-shadow:none}
 .living-card .gk-error{color:#a42642;text-shadow:none}
 @media(max-width:760px){.living-stage{grid-template-columns:1fr;max-width:440px;gap:8px}.living-illustration{min-height:100px;gap:0}.living-door{width:62px;height:95px;border-width:4px;border-radius:32px 32px 7px 7px}.living-leaf{border-radius:28px 28px 4px 4px}.living-leaf i{height:6px;width:6px;right:4px}.living-illustration p{display:none}.living-card{padding:24px}}
-@media(prefers-reduced-motion:reduce){.living-leaf{transition:none}}
+@media(prefers-reduced-motion:reduce){.living-leaf,.living-door-leaf{transition:none}}

@@ -26,7 +26,8 @@ export function CalendarPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<{ id: string; project: { brand: string } }[]>([]);
-  const [view, setView] = useState<"calendar" | "workload">("calendar");
+  const [view, setView] = useState<"month" | "week" | "day" | "workload">("month");
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   useEffect(() => {
     getCalendarFeed()
@@ -91,25 +92,56 @@ export function CalendarPage() {
     } catch (error) { catchError(error, toast); }
   }
 
+  const focusKey = selectedDay || `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}-${String(cursor.getDate()).padStart(2, "0")}`;
+  const dayItems = useMemo(
+    () => scopedItems.filter((item) => item.start.slice(0, 10) <= focusKey && item.end.slice(0, 10) >= focusKey),
+    [scopedItems, focusKey],
+  );
+  const weekCells = useMemo(() => {
+    const base = selectedDay ? new Date(selectedDay + "T12:00:00") : cursor;
+    const start = new Date(base);
+    start.setDate(base.getDate() - base.getDay());
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(start);
+      date.setDate(start.getDate() + index);
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      return {
+        date,
+        key,
+        items: scopedItems.filter((item) => item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key),
+      };
+    });
+  }, [cursor, selectedDay, scopedItems]);
+
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1>{view === "workload" ? mn.nav.workload : mn.nav.calendar}</h1>
-          {view === "calendar" && (
+          {view !== "workload" && (
             <p className="muted">{monthYearLabel(cursor)}</p>
           )}
         </div>
         <div className="toolbar">
           <div className="segmented">
-            <button className={`btn ${view === "calendar" ? "active" : "ghost"}`} onClick={() => setView("calendar")}>{mn.nav.calendar}</button>
+            <button className={`btn ${view === "month" ? "active" : "ghost"}`} onClick={() => setView("month")}>Сар</button>
+            <button className={`btn ${view === "week" ? "active" : "ghost"}`} onClick={() => setView("week")}>Долоо хоног</button>
+            <button className={`btn ${view === "day" ? "active" : "ghost"}`} onClick={() => setView("day")}>Өдөр</button>
             <button className={`btn ${view === "workload" ? "active" : "ghost"}`} onClick={() => setView("workload")}>{mn.nav.workload}</button>
           </div>
-          {view === "calendar" && (
+          {view !== "workload" && (
             <>
-              <button className="btn ghost" aria-label="Өмнөх" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>←</button>
-              <button className="btn ghost" onClick={() => setCursor(new Date())}>Өнөөдөр</button>
-              <button className="btn ghost" aria-label="Дараах" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>→</button>
+              <button className="btn ghost" aria-label="Өмнөх" onClick={() => {
+                if (view === "day") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1));
+                else if (view === "week") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 7));
+                else setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1));
+              }}>←</button>
+              <button className="btn ghost" onClick={() => { setCursor(new Date()); setSelectedDay(null); }}>Өнөөдөр</button>
+              <button className="btn ghost" aria-label="Дараах" onClick={() => {
+                if (view === "day") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1));
+                else if (view === "week") setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7));
+                else setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1));
+              }}>→</button>
               <button className="btn" onClick={() => {
                 setPickerProjects(projects.filter((row) => matches(row.brand.name)));
                 setOpen(true);
@@ -122,16 +154,51 @@ export function CalendarPage() {
         <section className="panel-surface">
           <WorkloadMatrix />
         </section>
+      ) : view === "day" ? (
+        <section className="card">
+          <h2>{focusKey}</h2>
+          {dayItems.length === 0 ? <p className="empty">Энэ өдөр бичлэг алга.</p> : (
+            <ul className="mementos-widget-list">
+              {dayItems.map((item) => (
+                <li key={item.kind + item.id} className={`kind-${item.kind}`}>
+                  <strong>{item.title}</strong>
+                  <span>{item.start.slice(11, 16) || "—"} · {item.kind}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : view === "week" ? (
+        <div className="mementos-week-grid">
+          {weekCells.map((cell) => (
+            <button
+              key={cell.key}
+              type="button"
+              className="mementos-week-day"
+              onClick={() => { setSelectedDay(cell.key); setView("day"); setCursor(cell.date); }}
+            >
+              <strong>{weekdaysShort[cell.date.getDay()]} · {cell.date.getDate()}</strong>
+              <ul>{cell.items.slice(0, 4).map((item) => <li key={item.kind + item.id}>{item.title}</li>)}</ul>
+              {cell.items.length === 0 && <span className="muted">Хоосон</span>}
+            </button>
+          ))}
+        </div>
       ) : (
       <>
       <div className="cal">
         {weekdaysShort.map((day) => <strong key={day} className="muted">{day}</strong>)}
         {cells.map((cell) => (
-          <div key={cell.key} className="day" style={{ opacity: cell.inMonth ? 1 : 0.45 }}>
+          <button
+            key={cell.key}
+            type="button"
+            className="day"
+            style={{ opacity: cell.inMonth ? 1 : 0.45, textAlign: "left" }}
+            onClick={() => { setSelectedDay(cell.key); setCursor(cell.date); setView("day"); }}
+          >
             <b>{cell.date.getDate()}</b>
             {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
             <ul>{cell.items.map((item) => <li key={item.kind + item.id} className={`kind-${item.kind}`}>{item.title}</li>)}</ul>
-          </div>
+          </button>
         ))}
       </div>
       <div className="cal-legend" aria-label="Тайлбар">

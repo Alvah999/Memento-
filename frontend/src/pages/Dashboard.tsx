@@ -31,31 +31,50 @@ export function DashboardPage() {
   const [tasks, setTasks] = useState<TaskListRow[]>([]);
   const [projects, setProjects] = useState<ProjectListRow[]>([]);
   const [financeRows, setFinanceRows] = useState<FinanceRow[]>([]);
-  type WidgetId = "projects" | "tasks" | "approvals" | "finance" | "brands" | "upcoming";
-  const defaults: WidgetId[] = ["projects", "tasks", "approvals", "finance", "brands", "upcoming"];
+  const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(true);
+  type WidgetId = "projects" | "tasks" | "approvals" | "finance" | "brands" | "upcoming" | "notes";
+  const defaults: WidgetId[] = ["projects", "tasks", "approvals", "finance", "brands", "upcoming", "notes"];
   const [widgets, setWidgets] = useState<WidgetId[]>(defaults);
   const [hiddenWidgets, setHiddenWidgets] = useState<WidgetId[]>([]);
   const [wideWidgets, setWideWidgets] = useState<WidgetId[]>(["brands", "upcoming"]);
   const [customizing, setCustomizing] = useState(false);
   const [dragId, setDragId] = useState<WidgetId | null>(null);
+  const [notes, setNotes] = useState("");
 
   useEffect(() => {
     if (!me) return;
     try {
       const saved = JSON.parse(localStorage.getItem(`mementos.dashboard.${me.id}`) || "{}") as {
-        order?: WidgetId[]; hidden?: WidgetId[]; wide?: WidgetId[];
+        order?: WidgetId[]; hidden?: WidgetId[]; wide?: WidgetId[]; notes?: string;
       };
       setWidgets(saved.order ? [...new Set([...saved.order.filter((id) => defaults.includes(id)), ...defaults])] : defaults);
       setHiddenWidgets(saved.hidden?.filter((id) => defaults.includes(id)) || []);
       setWideWidgets(saved.wide?.filter((id) => defaults.includes(id)) || ["brands", "upcoming"]);
-    } catch { setWidgets(defaults); setHiddenWidgets([]); setWideWidgets(["brands", "upcoming"]); }
+      setNotes(saved.notes || "");
+    } catch { setWidgets(defaults); setHiddenWidgets([]); setWideWidgets(["brands", "upcoming"]); setNotes(""); }
   }, [me?.id]);
 
-  function saveWidgets(order: WidgetId[], hidden: WidgetId[], wide: WidgetId[]) {
-    setWidgets(order); setHiddenWidgets(hidden); setWideWidgets(wide);
+  function persistDashboard(order: WidgetId[], hidden: WidgetId[], wide: WidgetId[], nextNotes = notes) {
     if (!me) return;
-    try { localStorage.setItem(`mementos.dashboard.${me.id}`, JSON.stringify({ order, hidden, wide })); }
-    catch { /* Browser storage may be disabled. */ }
+    try {
+      localStorage.setItem(
+        `mementos.dashboard.${me.id}`,
+        JSON.stringify({ order, hidden, wide, notes: nextNotes }),
+      );
+    } catch {
+      /* Browser storage may be disabled. */
+    }
+  }
+  function saveWidgets(order: WidgetId[], hidden: WidgetId[], wide: WidgetId[]) {
+    setWidgets(order);
+    setHiddenWidgets(hidden);
+    setWideWidgets(wide);
+    persistDashboard(order, hidden, wide);
+  }
+  function saveNotes(value: string) {
+    setNotes(value);
+    persistDashboard(widgets, hiddenWidgets, wideWidgets, value);
   }
   function moveWidget(id: WidgetId, target: WidgetId) {
     if (id === target) return;
@@ -67,12 +86,36 @@ export function DashboardPage() {
 
   useEffect(() => {
     if (!me) return;
-    getDashboardSummary().then(setData);
-    listTasks({ mine: me.role === "employee", me }).then(setTasks);
-    listProjects().then(setProjects);
-    if (me.permissions.finance) {
-      getFinanceSummary().then((rows) => setFinanceRows(rows.projects));
-    }
+    let cancelled = false;
+    setLoading(true);
+    setLoadError("");
+    (async () => {
+      try {
+        const [summary, taskRows, projectRows] = await Promise.all([
+          getDashboardSummary(),
+          listTasks({ mine: me.role === "employee", me }),
+          listProjects(),
+        ]);
+        if (cancelled) return;
+        setData(summary);
+        setTasks(taskRows);
+        setProjects(projectRows);
+        if (me.permissions.finance) {
+          const finance = await getFinanceSummary();
+          if (!cancelled) setFinanceRows(finance.projects);
+        }
+      } catch (reason) {
+        if (!cancelled) {
+          setLoadError(reason instanceof Error ? reason.message : mn.toast.error);
+          setData(null);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [me]);
 
   const scopedTasks = useMemo(() => tasks.filter((row) => matches(row.project.brand)), [tasks, matches]);
@@ -122,7 +165,24 @@ export function DashboardPage() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [scopedProjects]);
 
-  if (!data || !me) return <div className="page" role="status">{mn.toast.loading}</div>;
+  if (!me) return <div className="page" role="status">{mn.toast.loading}</div>;
+  if (loading) return <div className="page" role="status">{mn.toast.loading}</div>;
+  if (loadError) {
+    return (
+      <div className="page">
+        <div className="page-head"><h1>{mn.nav.dashboard}</h1></div>
+        <div className="card mementos-form-error" role="alert">{loadError}</div>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="page">
+        <div className="page-head"><h1>{mn.nav.dashboard}</h1></div>
+        <div className="card empty">Өгөгдөл алга.</div>
+      </div>
+    );
+  }
   const activeProjects = isAll ? data.projects.active : scopedProjects.filter((row) => row.status === "in_progress").length;
   const openTasks = Object.entries(taskCounts).reduce((sum, [key, value]) => (key === "done" || key === "overdue" ? sum : sum + value), 0);
 
@@ -151,12 +211,24 @@ export function DashboardPage() {
       </div> : <div className="empty">{mn.empty.projects}</div>,
     },
     upcoming: {
-      label: mn.nav.tasks, link: "/tasks",
+      label: "Ойрын хугацаа", link: "/tasks",
       content: upcoming.length ? <div className="mementos-widget-list">
         {upcoming.slice(0, 6).map((row) => <div key={row.id}>
           <Link to={`/tasks?task=${row.id}`}>{row.title}</Link><span>{row.due_date}</span>
         </div>)}
       </div> : <div className="empty">{mn.empty.tasks}</div>,
+    },
+    notes: {
+      label: "Тэмдэглэл",
+      content: (
+        <textarea
+          className="mementos-notes"
+          value={notes}
+          placeholder="Хувийн тэмдэглэл…"
+          aria-label="Хувийн тэмдэглэл"
+          onChange={(event) => saveNotes(event.target.value)}
+        />
+      ),
     },
   };
   return (

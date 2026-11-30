@@ -14,7 +14,7 @@ export function PeoplePage() {
   }, []);
   return (
     <div className="page">
-      <div className="page-head"><h1>{mn.nav.workload}</h1></div>
+      <div className="page-head"><h1>{mn.nav.people}</h1></div>
       <div className="grid-2">
         <div className="card table-wrap">
           <table>
