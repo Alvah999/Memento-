@@ -18,10 +18,10 @@ export const ACCENT_PALETTES: Record<AccentColorId, AccentPalette> = {
   lavender: {
     id: "lavender",
     label: "Lavender",
-    accent: "#7C5CE6",
-    accentHover: "#6A48DB",
-    accentSoftLight: "#EFEAFD",
-    accentSoftDark: "rgba(124, 92, 230, 0.18)",
+    accent: "#7955BD",
+    accentHover: "#6845A8",
+    accentSoftLight: "#EEE7FA",
+    accentSoftDark: "rgba(121, 85, 189, 0.18)",
     swatch: "#8B6CE8",
   },
   iris: {
@@ -95,9 +95,9 @@ export const THEME_PREVIEWS: Record<ThemePreviewId, { label: string; previewBg: 
   },
   purple: {
     label: "Purple",
-    previewBg: "#EFEAF9",
-    previewSurface: "#FCFAFF",
-    previewBorder: "#DCD2F0",
+    previewBg: "#F8F6FC",
+    previewSurface: "#FFFFFF",
+    previewBorder: "#E9E3F0",
     isDark: false,
   },
 };

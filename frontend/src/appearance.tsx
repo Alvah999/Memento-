@@ -6,6 +6,7 @@ import {
   type AccentColorId,
   type ThemePreviewId,
 } from "./lib/designTokens";
+import { useT } from "./lib/i18n";
 
 export type MementosTheme = ThemePreviewId | "system";
 
@@ -155,17 +156,25 @@ export function useAppearance() {
 
 export function AppearanceSwitcher() {
   const { theme, setTheme } = useAppearance();
+  const t = useT();
+  const themeLabels: Record<Exclude<MementosTheme, never>, string> = {
+    white: t("theme.white"),
+    pink: t("theme.pink"),
+    dark: t("theme.dark"),
+    purple: t("theme.purple"),
+    system: t("theme.system"),
+  };
   return (
-    <label className="mementos-theme-switcher" title="Дэлгэцийн загвар">
+    <label className="mementos-theme-switcher" title={t("settings.appearance")}>
       <Palette size={17} aria-hidden="true" />
       <select
-        aria-label="Дэлгэцийн загвар"
+        aria-label={t("settings.appearance")}
         value={theme}
         onChange={(event) => setTheme(event.target.value as MementosTheme)}
       >
         {THEMES.map((entry) => (
           <option key={entry.id} value={entry.id}>
-            {entry.label}
+            {themeLabels[entry.id] || entry.label}
           </option>
         ))}
       </select>

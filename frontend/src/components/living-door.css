@@ -1,14 +1,15 @@
 /* Living Door = the auth interface. Form lives inside the door — no side card. */
 
 .living-root {
-  --ld-accent: #7c5ce6;
-  --ld-accent-deep: #6a48db;
-  --ld-accent-soft: #efeafd;
-  --ld-ink: #15141c;
-  --ld-muted: #5c596d;
-  --ld-line: #e5e2ef;
-  --ld-surface: #ffffff;
-  --ld-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ld-accent: var(--accent, #7955bd);
+  --ld-accent-deep: var(--accent-hover, #6845a8);
+  --ld-accent-soft: var(--accent-soft, #eee7fa);
+  --ld-ink: var(--text-primary, #292333);
+  --ld-muted: var(--text-muted, #82798e);
+  --ld-line: var(--border-hairline, #e9e3f0);
+  --ld-surface: var(--bg-surface, #ffffff);
+  --ld-ease: var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
+  --ld-motion: var(--motion-door, 160ms);
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
@@ -16,12 +17,43 @@
   padding: 72px 20px 40px;
   position: relative;
   color: var(--ld-ink);
-  font-family: "DM Sans", "Noto Sans", system-ui, sans-serif;
+  font-family: var(--font-ui, "DM Sans", "Noto Sans", system-ui, sans-serif);
   background:
     radial-gradient(ellipse 70% 55% at 50% 18%, rgba(255, 255, 255, 0.92) 0%, transparent 70%),
-    radial-gradient(ellipse 90% 60% at 18% 70%, rgba(196, 168, 240, 0.35) 0%, transparent 60%),
-    radial-gradient(ellipse 80% 50% at 88% 30%, rgba(124, 92, 230, 0.12) 0%, transparent 55%),
-    linear-gradient(180deg, #f7f6fb 0%, #efeafd 48%, #f7f6fb 100%);
+    radial-gradient(ellipse 90% 60% at 18% 70%, rgba(196, 168, 240, 0.28) 0%, transparent 60%),
+    radial-gradient(ellipse 80% 50% at 88% 30%, rgba(121, 85, 189, 0.1) 0%, transparent 55%),
+    linear-gradient(180deg, var(--bg-canvas, #f8f6fc) 0%, var(--accent-soft, #eee7fa) 48%, var(--bg-canvas, #f8f6fc) 100%);
+}
+
+.living-top-tools {
+  position: absolute;
+  top: 22px;
+  right: max(20px, 4vw);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 2;
+}
+
+.auth-panel-enter {
+  animation: auth-enter var(--ld-motion) var(--ld-ease);
+}
+
+@keyframes auth-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-panel-enter {
+    animation: none;
+  }
 }
 
 .living-brand {
@@ -73,10 +105,10 @@
   perspective: 1200px;
   overflow: hidden;
   transition:
-    transform 0.35s var(--ld-ease),
-    box-shadow 0.35s var(--ld-ease),
-    border-color 0.25s ease,
-    filter 0.3s ease;
+    transform var(--motion-slow, 180ms) var(--ld-ease),
+    box-shadow var(--motion-slow, 180ms) var(--ld-ease),
+    border-color var(--motion-normal, 150ms) ease,
+    filter var(--motion-slow, 180ms) ease;
 }
 .living-door.is-focused {
   transform: translateY(-3px) scale(1.01);
@@ -234,10 +266,19 @@
 
 .living-tagline {
   margin: 0;
-  font-size: 10px;
-  letter-spacing: 0.2em;
+  font-size: 12px;
+  letter-spacing: 0.04em;
   color: #8d7ba7;
   font-weight: 600;
+  text-align: center;
+}
+
+.living-footer {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ld-muted);
+  text-align: center;
+  opacity: 0.85;
 }
 
 /* Auth content inside the door */

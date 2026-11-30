@@ -1,9 +1,21 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import {
-  Briefcase, FolderOpen, MessageSquare, Users,
-  Settings, Bell, ClipboardCheck,
-  CalendarDays, PanelLeftClose, PanelLeftOpen, LogOut,
+  BarChart3,
+  Briefcase,
+  Building2,
+  CalendarDays,
+  ClipboardCheck,
+  ContactRound,
+  FolderOpen,
+  LayoutDashboard,
+  LogOut,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  Bell,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { ApiError, Me } from "./api";
@@ -39,13 +51,42 @@ import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean };
 
-/** Primary workspace destinations. Labels resolved via useT() inside Shell. */
-const PRIMARY_NAV_DEFS: { path: string; labelKey: string; icon: LucideIcon; end?: boolean }[] = [
-  { path: "/projects", labelKey: "nav.projectsShort", icon: Briefcase },
-  { path: "/files", labelKey: "nav.filesShort", icon: FolderOpen },
-  { path: "/chats", labelKey: "nav.chat", icon: MessageSquare },
-  { path: "/calendar", labelKey: "nav.calendarShort", icon: CalendarDays },
-  { path: "/people", labelKey: "nav.team", icon: Users },
+type NavDef = {
+  path: string;
+  labelKey: string;
+  icon: LucideIcon;
+  end?: boolean;
+  /** When set, item is shown only if the predicate returns true. */
+  visible?: (me: Me) => boolean;
+};
+
+function isInternal(me: Me) {
+  return !me.permissions.client;
+}
+
+function canManage(me: Me) {
+  return me.permissions.manage || me.role === "super_admin" || me.role === "ceo";
+}
+
+/**
+ * MEMENTOS OS primary sidebar. Finance stays off the sidebar (route still exists).
+ * Visibility follows existing permission flags + roles — RLS remains authoritative.
+ */
+const PRIMARY_NAV_DEFS: NavDef[] = [
+  { path: "/", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
+  { path: "/projects", labelKey: "nav.projects", icon: Briefcase },
+  { path: "/files", labelKey: "nav.materials", icon: FolderOpen },
+  { path: "/chats", labelKey: "nav.chats", icon: MessageSquare },
+  { path: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
+  { path: "/people", labelKey: "nav.people", icon: Users, visible: isInternal },
+  { path: "/brands", labelKey: "nav.management", icon: Building2, visible: canManage },
+  { path: "/crm", labelKey: "nav.crm", icon: ContactRound, visible: canManage },
+  {
+    path: "/reports",
+    labelKey: "nav.reports",
+    icon: BarChart3,
+    visible: (me) => canManage(me) || me.permissions.audit,
+  },
   { path: "/settings", labelKey: "nav.settings", icon: Settings },
 ];
 
@@ -140,12 +181,14 @@ function Shell() {
 
   if (!me) return null;
 
-  const primary: NavItem[] = PRIMARY_NAV_DEFS.map((item) => ({
-    path: item.path,
-    label: t(item.labelKey),
-    icon: item.icon,
-    end: item.end,
-  }));
+  const primary: NavItem[] = PRIMARY_NAV_DEFS.filter((item) => !item.visible || item.visible(me)).map(
+    (item) => ({
+      path: item.path,
+      label: t(item.labelKey),
+      icon: item.icon,
+      end: item.end,
+    }),
+  );
 
   async function onSearch(value: string) {
     setQ(value);
@@ -182,14 +225,25 @@ function Shell() {
 
   return (
     <div className={`shell${collapsed ? " is-collapsed" : ""}`}>
-      <aside className={`side ${open ? "open" : ""}`} aria-label="Цэс">
+      <aside className={`side ${open ? "open" : ""}`} aria-label={t("nav.menu")}>
         <div className="side-brand">
           <div className="mementos-brand-head">
-            <NavLink to="/" className="mementos-home-mark" aria-label="MEMENTOS — Нүүр" title="Нүүр">
+            <NavLink
+              to="/"
+              className="mementos-home-mark"
+              aria-label={`${t("auth.brandMark")} — ${t("nav.home")}`}
+              title={t("nav.home")}
+            >
               <span className="mementos-m">M</span>
-              <span className="mementos-word">MEMENTOS</span>
+              <span className="mementos-word">MEMENTOS OS</span>
             </NavLink>
-            <button className="mementos-collapse" type="button" title={collapsed ? "Цэс дэлгэх" : "Цэс хураах"} aria-label={collapsed ? "Цэс дэлгэх" : "Цэс хураах"} onClick={toggleCollapsed}>
+            <button
+              className="mementos-collapse"
+              type="button"
+              title={collapsed ? t("nav.expand") : t("nav.collapse")}
+              aria-label={collapsed ? t("nav.expand") : t("nav.collapse")}
+              onClick={toggleCollapsed}
+            >
               {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
             </button>
           </div>
@@ -198,29 +252,29 @@ function Shell() {
             {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
           </div>
         </div>
-        <nav aria-label="Үндсэн цэс">
+        <nav aria-label={t("nav.menu")}>
           {primary.map(renderLink)}
         </nav>
-        <div className="mementos-account">
+        <div className="mementos-account" title={t("nav.account")}>
           <div className="mementos-avatar" aria-hidden="true">{me.name.trim().slice(0, 1).toUpperCase()}</div>
           <div className="mementos-account-details"><strong>{me.name}</strong><span>{roleLabel[me.role]}</span></div>
           <button
-            className="mementos-logout" type="button" aria-label={mn.nav.logout}
-            title={mn.nav.logout}
+            className="mementos-logout" type="button" aria-label={t("nav.logout")}
+            title={t("nav.logout")}
             onClick={async () => { await signOut(); await refresh(); navigate("/login"); }}
           ><LogOut size={17} /></button>
         </div>
       </aside>
       <section className="main">
         <header className="top">
-          <button className="btn ghost menu-btn" aria-label={mn.nav.menu} onClick={() => setOpen((value) => !value)}>
-            {mn.nav.menu}
+          <button className="btn ghost menu-btn" aria-label={t("nav.menu")} onClick={() => setOpen((value) => !value)}>
+            {t("nav.menu")}
           </button>
           <div style={{ position: "relative", flex: 1 }}>
             <input
               className="search"
-              placeholder={mn.nav.search}
-              aria-label={mn.nav.search}
+              placeholder={t("nav.search")}
+              aria-label={t("nav.search")}
               value={q}
               onChange={(event) => onSearch(event.target.value)}
             />
@@ -249,11 +303,11 @@ function Shell() {
             <LanguageSwitcher />
             <AppearanceSwitcher />
             {me.permissions.approve && (
-              <NavLink to="/approvals" className="top-icon" title={mn.nav.approvals} aria-label={mn.nav.approvals}>
+              <NavLink to="/approvals" className="top-icon" title={t("nav.admin")} aria-label={t("nav.admin")}>
                 <ClipboardCheck size={18} strokeWidth={1.9} />
               </NavLink>
             )}
-            <NavLink to="/notifications" className="top-icon" title={mn.nav.notifications} aria-label={mn.nav.notifications}>
+            <NavLink to="/notifications" className="top-icon" title={t("nav.notifications")} aria-label={t("nav.notifications")}>
               <Bell size={18} strokeWidth={1.9} />
             </NavLink>
             <div className="who">

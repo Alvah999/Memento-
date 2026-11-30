@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { AppearanceSwitcher } from "../appearance";
+import { useT } from "../lib/i18n";
 import "./living-door.css";
 
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
@@ -17,6 +19,7 @@ export function LivingDoorLayout({
   tone?: DoorTone;
   children: ReactNode;
 }) {
+  const t = useT();
   const classes = [
     "living-door",
     mode === "register" ? "is-register" : "is-login",
@@ -28,11 +31,14 @@ export function LivingDoorLayout({
 
   return (
     <div className="living-root">
-      <Link to="/login" className="living-brand" aria-label="MEMENTOS">
+      <Link to="/login" className="living-brand" aria-label={t("auth.brandMark")}>
         <span aria-hidden="true">M</span>
-        MEMENTOS
+        {t("auth.brandMark")}
       </Link>
-      <LanguageSwitcher className="living-lang-switcher" />
+      <div className="living-top-tools">
+        <LanguageSwitcher className="living-lang-switcher" />
+        <AppearanceSwitcher />
+      </div>
 
       <div className="living-stage">
         <div className={classes} role="presentation">
@@ -44,7 +50,7 @@ export function LivingDoorLayout({
             <i />
           </div>
 
-          <div className="living-door-panel">
+          <div className="living-door-panel auth-panel-enter">
             <div className="living-door-crest" aria-hidden="true">
               <svg className="living-door-svg" viewBox="0 0 28 32" fill="none">
                 <rect x="3" y="2" width="22" height="28" rx="3" fill="#EDE8FC" stroke="currentColor" strokeWidth="1.6" />
@@ -54,11 +60,12 @@ export function LivingDoorLayout({
                 </g>
               </svg>
             </div>
-            <p className="living-door-kicker">MEMENTOS · LIVING DOOR</p>
+            <p className="living-door-kicker">{t("auth.studio")}</p>
             {children}
           </div>
         </div>
-        <p className="living-tagline">YOUR WORKSPACE, ONE DOOR AWAY</p>
+        <p className="living-tagline">{t("auth.tagline")}</p>
+        <p className="living-footer">{t("auth.footer")}</p>
       </div>
     </div>
   );

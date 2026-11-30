@@ -9,36 +9,25 @@ import {
 } from "react";
 import { en } from "./en";
 import { mn } from "./mn";
-import type { Locale, Messages } from "./types";
+import { getMessages, translate, type MessagePath, type Messages } from "./translate";
+import type { Language, Locale } from "./types";
 
-export type { Locale, Messages };
-export { en, mn };
+export type { Language, Locale, MessagePath, Messages };
+export type { DictionaryShape } from "./types";
+export { en, mn, translate };
 
 export const STORAGE_KEY = "mementos.locale";
 
-const catalogs: Record<Locale, Messages> = { mn, en };
-
-type MessageLeaf = string;
-type DotPath<T, Prefix extends string = ""> = {
-  [K in keyof T & string]: T[K] extends MessageLeaf
-    ? Prefix extends ""
-      ? K
-      : `${Prefix}.${K}`
-    : DotPath<T[K], Prefix extends "" ? K : `${Prefix}.${K}`>;
-}[keyof T & string];
-
-export type MessagePath = DotPath<Messages>;
-
 type LocaleValue = {
-  locale: Locale;
-  setLocale: (locale: Locale) => void;
-  t: (path: MessagePath | string) => string;
+  locale: Language;
+  setLocale: (locale: Language) => void;
+  t: (path: MessagePath | string, params?: Record<string, string | number>) => string;
   messages: Messages;
 };
 
 const Ctx = createContext<LocaleValue | null>(null);
 
-function readStoredLocale(): Locale {
+function readStoredLocale(): Language {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === "en" || stored === "mn") return stored;
@@ -48,21 +37,12 @@ function readStoredLocale(): Locale {
   return "mn";
 }
 
-function resolvePath(messages: Messages, path: string): string {
-  const parts = path.split(".");
-  let cursor: unknown = messages;
-  for (const part of parts) {
-    if (cursor == null || typeof cursor !== "object") return path;
-    cursor = (cursor as Record<string, unknown>)[part];
-  }
-  return typeof cursor === "string" ? cursor : path;
-}
-
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(readStoredLocale);
+  const [locale, setLocaleState] = useState<Language>(readStoredLocale);
 
   useEffect(() => {
     document.documentElement.lang = locale;
+    document.documentElement.setAttribute("data-lang", locale);
     try {
       localStorage.setItem(STORAGE_KEY, locale);
     } catch {
@@ -70,15 +50,16 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     }
   }, [locale]);
 
-  const setLocale = useCallback((next: Locale) => {
+  const setLocale = useCallback((next: Language) => {
     setLocaleState(next === "en" ? "en" : "mn");
   }, []);
 
-  const messages = catalogs[locale];
+  const messages = getMessages(locale);
 
   const t = useCallback(
-    (path: MessagePath | string) => resolvePath(messages, path),
-    [messages],
+    (path: MessagePath | string, params?: Record<string, string | number>) =>
+      translate(locale, path, params),
+    [locale],
   );
 
   const value = useMemo(
