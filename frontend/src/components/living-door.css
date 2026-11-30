@@ -78,19 +78,25 @@
     border-color 0.25s ease,
     filter 0.3s ease;
 }
-.living-door.is-focused,
-.living-door.is-typing {
-  transform: translateY(-4px) scale(1.012);
+.living-door.is-focused {
+  transform: translateY(-3px) scale(1.01);
   box-shadow:
-    0 34px 90px rgba(84, 52, 140, 0.3),
-    0 0 0 5px rgba(124, 92, 230, 0.14);
-  filter: saturate(1.06);
+    0 32px 86px rgba(84, 52, 140, 0.28),
+    0 0 0 4px rgba(124, 92, 230, 0.12);
+}
+.living-door.is-typing {
+  transform: translateY(-5px) scale(1.018);
+  box-shadow:
+    0 38px 96px rgba(84, 52, 140, 0.34),
+    0 0 0 6px rgba(124, 92, 230, 0.18);
+  filter: saturate(1.08);
+  animation: living-breathe 0.9s var(--ld-ease);
 }
 .living-door.is-typing .living-door-glow {
   background:
-    radial-gradient(circle at 50% 22%, rgba(255, 255, 255, 0.72), transparent 46%),
-    radial-gradient(circle at 50% 70%, rgba(124, 92, 230, 0.18), transparent 55%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 40%);
+    radial-gradient(circle at 50% 22%, rgba(255, 255, 255, 0.78), transparent 48%),
+    radial-gradient(circle at 50% 70%, rgba(124, 92, 230, 0.22), transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24), transparent 40%);
 }
 .living-door.is-busy {
   border-color: #cbb6f0;
@@ -252,17 +258,22 @@
   line-height: 1.4;
 }
 .living-door.is-register .ld-intro { display: none; }
+.living-door.is-login .living-door-panel {
+  align-content: center;
+}
 .living-door.is-register .living-door-crest { display: none; }
 .living-door.is-register .living-door-kicker {
   font-size: 9px;
   letter-spacing: 0.14em;
+  margin-top: 6px;
 }
 .living-door.is-register .ld-title {
   font-size: clamp(20px, 4vw, 24px);
 }
 .living-door.is-register .living-door-panel {
   gap: 8px;
-  padding: 14px 16px 12px;
+  padding: 22px 16px 14px;
+  align-content: start;
 }
 .living-door.is-register .ld-tabs a,
 .living-door.is-register .ld-tabs button {
@@ -469,6 +480,11 @@
   20%, 60% { transform: translateX(-5px); }
   40%, 80% { transform: translateX(5px); }
 }
+@keyframes living-breathe {
+  0% { transform: translateY(-3px) scale(1.01); }
+  45% { transform: translateY(-6px) scale(1.022); }
+  100% { transform: translateY(-5px) scale(1.018); }
+}
 @keyframes living-form-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
@@ -507,6 +523,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .living-door,
+  .living-door.is-typing,
   .living-door-leaf,
   .living-door-svg-leaf,
   .living-door-panel,
