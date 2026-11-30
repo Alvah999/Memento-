@@ -25,21 +25,41 @@ function clearLegacyDjangoCookies(): void {
 }
 
 /**
- * Persist recovery gate in localStorage (same lifetime as Supabase JWT).
- * sessionStorage left tabs / reloads ungated while the recovery JWT remained.
+ * Recovery gate: in-memory (sync, fail-closed for this tab) + localStorage
+ * (survives reload). sessionStorage left other tabs ungated while the JWT lived.
+ * Memory is set before any async work so onAuthStateChange → fetchMe cannot race.
  */
 const PASSWORD_RECOVERY_KEY = "mementos.auth.password_recovery";
 
+let recoveryGateMemory = false;
+try {
+  recoveryGateMemory = localStorage.getItem(PASSWORD_RECOVERY_KEY) === "1";
+} catch {
+  /* private mode / blocked storage — cold load has no persisted gate */
+}
+
 export function markPasswordRecovery(): void {
+  // Synchronous first: withhold shell/API identity in this turn before onChange.
+  recoveryGateMemory = true;
   try {
     localStorage.setItem(PASSWORD_RECOVERY_KEY, "1");
   } catch {
-    // Cannot lock the gate — drop the recovery session rather than admit the shell.
-    void supabaseSignOut().catch(() => undefined);
+    // Cannot persist — drop the recovery JWT; keep memory gate until sign-out finishes.
+    void supabaseSignOut()
+      .catch(() => undefined)
+      .finally(() => {
+        recoveryGateMemory = false;
+        try {
+          localStorage.removeItem(PASSWORD_RECOVERY_KEY);
+        } catch {
+          /* ignore */
+        }
+      });
   }
 }
 
 export function clearPasswordRecovery(): void {
+  recoveryGateMemory = false;
   try {
     localStorage.removeItem(PASSWORD_RECOVERY_KEY);
   } catch {
@@ -48,9 +68,11 @@ export function clearPasswordRecovery(): void {
 }
 
 export function isPasswordRecoveryPending(): boolean {
+  if (recoveryGateMemory) return true;
   try {
     return localStorage.getItem(PASSWORD_RECOVERY_KEY) === "1";
   } catch {
+    // Storage unreadable: memory covers live PASSWORD_RECOVERY; cold load → false.
     return false;
   }
 }
@@ -157,6 +179,7 @@ export function subscribeAuth(onChange: () => void): () => void {
   if (!client) return () => undefined;
   const { data } = client.auth.onAuthStateChange((event) => {
     if (event === "PASSWORD_RECOVERY") {
+      // Sets memory gate synchronously before fetchMe via onChange.
       markPasswordRecovery();
     }
     onChange();
