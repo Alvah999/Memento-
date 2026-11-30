@@ -2,22 +2,38 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { LivingDoorLayout } from "../components/LivingDoorLayout";
-import { registerAccount, signIn } from "../lib/auth";
+import {
+  registerAccount,
+  requestPasswordReset,
+  signIn,
+  updatePasswordAfterRecovery,
+} from "../lib/auth";
+import { tryGetSupabase } from "../lib/supabase/client";
 import { useApp } from "../App";
+import { useT } from "../lib/i18n";
 
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "forgot" | "recovery";
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
 
-function useAuthMode(): AuthMode {
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function useRouteAuthMode(): AuthMode {
   const location = useLocation();
-  return location.pathname.startsWith("/register") ? "register" : "login";
+  if (location.pathname.startsWith("/register")) return "register";
+  if (new URLSearchParams(location.search).get("mode") === "forgot") return "forgot";
+  return "login";
+}
+
+function readFormString(form: FormData, key: string): string {
+  return String(form.get(key) || "").trim();
 }
 
 function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
-  const routeMode = useAuthMode();
-  const mode = forcedMode || routeMode;
+  const routeMode = useRouteAuthMode();
+  const [mode, setMode] = useState<AuthMode>(forcedMode || routeMode);
   const { refresh } = useApp();
   const navigate = useNavigate();
+  const t = useT();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,6 +44,28 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [unlocked, setUnlocked] = useState(false);
   const [focused, setFocused] = useState(false);
   const [typing, setTyping] = useState(false);
+
+  useEffect(() => {
+    // Keep forgot/recovery panels until the user navigates away.
+    if (mode === "forgot" || mode === "recovery") return;
+    if (forcedMode === "register") setMode("register");
+    else setMode(routeMode);
+  }, [forcedMode, routeMode, mode]);
+
+  // Password-recovery deep link from Supabase email (detectSessionInUrl).
+  useEffect(() => {
+    const client = tryGetSupabase();
+    if (!client) return;
+    const { data } = client.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setMode("recovery");
+        setError("");
+        setMessage("");
+        setUnlocked(false);
+      }
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
 
   useEffect(() => {
     setError("");
@@ -43,32 +81,60 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   }, [typing, email, password]);
 
   const tone: DoorTone = useMemo(() => {
-    if (unlocked || message) return "success";
+    if (unlocked) return "success";
+    if (message && (mode === "forgot" || mode === "register" || mode === "recovery")) return "success";
     if (error) return "error";
     if (busy) return "busy";
     if (typing) return "typing";
     if (focused) return "focused";
     return "idle";
-  }, [unlocked, message, error, busy, typing, focused]);
+  }, [unlocked, message, mode, error, busy, typing, focused]);
 
   function markTyping() {
     setTyping(true);
   }
 
-  async function submitLogin(event: FormEvent) {
+  function validateEmail(value: string): string | null {
+    if (!value) return t("auth.invalidEmail");
+    if (!EMAIL_RE.test(value)) return t("auth.invalidEmail");
+    return null;
+  }
+
+  /**
+   * Prefer FormData over React state so browser autofill values are included.
+   * Autofill can paint the input without firing onChange → empty controlled state
+   * previously caused Supabase `validation_failed` / "missing email or phone".
+   */
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const nextEmail = readFormString(form, "email") || email.trim();
+    const nextPassword = String(form.get("password") || password);
+    setEmail(nextEmail);
+    setPassword(nextPassword);
+
+    const emailError = validateEmail(nextEmail);
+    if (emailError) {
+      setError(emailError);
+      return;
+    }
+    if (!nextPassword) {
+      setError(t("auth.passwordRequired"));
+      return;
+    }
+
     setError("");
     setBusy(true);
     try {
-      const me = await signIn(email, password);
+      const me = await signIn(nextEmail, nextPassword);
       await refresh();
       setUnlocked(true);
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 520));
       navigate(me.permissions.client ? "/portal" : "/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Нэвтэрч чадсангүй.");
+      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
       setBusy(false);
     }
   }
@@ -77,44 +143,134 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget);
+    const nextEmail = readFormString(form, "email");
+    const nextPassword = String(form.get("password") || "");
+    const confirm = String(form.get("password_confirm") || "");
+
+    const emailError = validateEmail(nextEmail);
+    if (emailError) {
+      setError(emailError);
+      return;
+    }
+    if (nextPassword.length < 12) {
+      setError(t("auth.passwordTooShort"));
+      return;
+    }
+    if (nextPassword !== confirm) {
+      setError(t("auth.passwordMismatch"));
+      return;
+    }
+
     setError("");
     setMessage("");
     setBusy(true);
     try {
       const result = await registerAccount({
-        first_name: String(form.get("first_name") || ""),
-        last_name: String(form.get("last_name") || ""),
-        email: String(form.get("email") || ""),
-        phone: String(form.get("phone") || ""),
-        password: String(form.get("password") || ""),
-        password_confirm: String(form.get("password_confirm") || ""),
+        first_name: readFormString(form, "first_name"),
+        last_name: readFormString(form, "last_name"),
+        email: nextEmail,
+        phone: readFormString(form, "phone"),
+        password: nextPassword,
+        password_confirm: confirm,
       });
-      setMessage(result.message);
-      setUnlocked(true);
+      // Approval message only — do not play door-unlock / login success animation.
+      setMessage(result.message || t("auth.pendingApproval"));
+      setUnlocked(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Бүртгэж чадсангүй.");
+      setError(err instanceof Error ? err.message : t("auth.registerFailed"));
     } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <LivingDoorLayout mode={mode} unlocked={unlocked} tone={tone}>
-      <h1 className="ld-title">{mode === "register" ? "Бүртгүүлэх" : "Тавтай морил"}</h1>
-      <p className="ld-intro">
-        {mode === "register"
-          ? "Ажлын орчинд бүртгүүлнэ үү. Зөвшөөрөл хүлээнэ."
-          : "Хаалгаар дамжин ажлын орчиндоо нэвтэрнэ үү."}
-      </p>
+  async function submitForgot(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const nextEmail = readFormString(form, "email") || email.trim();
+    setEmail(nextEmail);
+    const emailError = validateEmail(nextEmail);
+    if (emailError) {
+      setError(emailError);
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const result = await requestPasswordReset(nextEmail);
+      setMessage(result.message || t("auth.resetSent"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
 
-      <nav className="ld-tabs" aria-label="Нэвтрэх эсвэл бүртгүүлэх">
-        <Link to="/login" className={mode === "login" ? "is-active" : undefined} aria-current={mode === "login" ? "page" : undefined}>
-          Нэвтрэх
-        </Link>
-        <Link to="/register" className={mode === "register" ? "is-active" : undefined} aria-current={mode === "register" ? "page" : undefined}>
-          Бүртгүүлэх
-        </Link>
-      </nav>
+  async function submitRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const nextPassword = String(form.get("password") || "");
+    const confirm = String(form.get("password_confirm") || "");
+    if (nextPassword.length < 12) {
+      setError(t("auth.passwordTooShort"));
+      return;
+    }
+    if (nextPassword !== confirm) {
+      setError(t("auth.passwordMismatch"));
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      await updatePasswordAfterRecovery(nextPassword);
+      setMessage(t("auth.resetSent"));
+      setMode("login");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const doorMode = mode === "register" ? "register" : "login";
+  const title =
+    mode === "register"
+      ? t("action.register")
+      : mode === "forgot"
+        ? t("auth.resetTitle")
+        : mode === "recovery"
+          ? t("action.resetPassword")
+          : t("auth.welcome");
+
+  return (
+    <LivingDoorLayout mode={doorMode} unlocked={unlocked} tone={tone}>
+      <h1 className="ld-title">{title}</h1>
+      {mode === "login" ? <p className="ld-intro">{t("auth.loginIntro")}</p> : null}
+      {mode === "register" ? <p className="ld-intro">{t("auth.registerIntro")}</p> : null}
+      {mode === "forgot" ? <p className="ld-intro">{t("auth.resetHint")}</p> : null}
+
+      {mode === "login" || mode === "register" ? (
+        <nav className="ld-tabs" aria-label={`${t("action.login")} / ${t("action.register")}`}>
+          <Link
+            to="/login"
+            className={mode === "login" ? "is-active" : undefined}
+            aria-current={mode === "login" ? "page" : undefined}
+            onClick={() => setMode("login")}
+          >
+            {t("action.login")}
+          </Link>
+          <Link
+            to="/register"
+            className={mode === "register" ? "is-active" : undefined}
+            aria-current={mode === "register" ? "page" : undefined}
+            onClick={() => setMode("register")}
+          >
+            {t("action.register")}
+          </Link>
+        </nav>
+      ) : null}
 
       {mode === "login" ? (
         <form
@@ -128,9 +284,10 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
           }}
         >
           <div className="ld-field">
-            <label htmlFor="gk-email">И-мэйл</label>
+            <label htmlFor="gk-email">{t("field.email")}</label>
             <input
               id="gk-email"
+              name="email"
               type="email"
               value={email}
               onChange={(event) => {
@@ -139,15 +296,17 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
               }}
               placeholder="name@memento.mn"
               autoComplete="email"
+              inputMode="email"
               required
             />
           </div>
 
           <div className="ld-field">
-            <label htmlFor="gk-password">Нууц үг</label>
+            <label htmlFor="gk-password">{t("field.password")}</label>
             <div className="ld-field-password">
               <input
                 id="gk-password"
+                name="password"
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(event) => {
@@ -161,11 +320,11 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
               <button
                 type="button"
                 className="ld-toggle-pw"
-                aria-label="Нууц үг харах"
+                aria-label={showPassword ? t("action.hidePassword") : t("action.showPassword")}
                 aria-pressed={showPassword}
                 onClick={() => setShowPassword((value) => !value)}
               >
-                {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                {showPassword ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
               </button>
             </div>
           </div>
@@ -173,96 +332,189 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
           {error ? <p id="auth-error" role="alert" className="ld-error">{error}</p> : null}
 
           <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>
-            {busy ? "Нэвтэрч байна..." : unlocked ? "Нээгдлээ..." : "Хаалга нээх"}
+            {busy ? t("auth.signingIn") : unlocked ? t("auth.unlocked") : t("auth.openDoor")}
+          </button>
+
+          <button
+            type="button"
+            className="ld-forgot"
+            onClick={() => {
+              setMode("forgot");
+              setError("");
+              setMessage("");
+            }}
+          >
+            {t("auth.forgotPassword")}
           </button>
         </form>
-      ) : message ? (
-        <div className="ld-form" role="status">
-          <p className="ld-success">{message}</p>
-          <Link to="/login" className="ld-submit" style={{ display: "grid", placeItems: "center", textDecoration: "none" }}>
-            Нэвтрэх рүү буцах
-          </Link>
-        </div>
-      ) : (
-        <form
-          id="register-form"
-          className="ld-form"
-          onSubmit={submitRegister}
-          noValidate
-          onFocusCapture={() => setFocused(true)}
-          onBlurCapture={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
-          }}
-          onChange={markTyping}
-        >
-          <div className="ld-name-row">
+      ) : null}
+
+      {mode === "forgot" ? (
+        message ? (
+          <div className="ld-form" role="status">
+            <p className="ld-success">{message}</p>
+            <button type="button" className="ld-submit" onClick={() => setMode("login")}>
+              {t("auth.backToLogin")}
+            </button>
+          </div>
+        ) : (
+          <form
+            className="ld-form"
+            onSubmit={submitForgot}
+            noValidate
+            onFocusCapture={() => setFocused(true)}
+            onBlurCapture={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+            }}
+          >
             <div className="ld-field">
-              <label htmlFor="gk-first-name">Нэр</label>
-              <input id="gk-first-name" name="first_name" required autoComplete="given-name" />
+              <label htmlFor="gk-forgot-email">{t("field.email")}</label>
+              <input
+                id="gk-forgot-email"
+                name="email"
+                type="email"
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  markTyping();
+                }}
+                autoComplete="email"
+                required
+              />
             </div>
-            <div className="ld-field">
-              <label htmlFor="gk-last-name">Овог</label>
-              <input id="gk-last-name" name="last_name" required autoComplete="family-name" />
-            </div>
+            {error ? <p role="alert" className="ld-error">{error}</p> : null}
+            <button type="submit" className="ld-submit" disabled={busy}>
+              {busy ? t("toast.loading") : t("action.sendReset")}
+            </button>
+            <button type="button" className="ld-forgot" onClick={() => setMode("login")}>
+              {t("auth.backToLogin")}
+            </button>
+          </form>
+        )
+      ) : null}
+
+      {mode === "recovery" ? (
+        <form className="ld-form" onSubmit={submitRecovery} noValidate>
+          <div className="ld-field">
+            <label htmlFor="gk-new-password">{t("field.password")}</label>
+            <input
+              id="gk-new-password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              minLength={12}
+              required
+              autoComplete="new-password"
+            />
           </div>
           <div className="ld-field">
-            <label htmlFor="gk-reg-email">И-мэйл</label>
-            <input id="gk-reg-email" name="email" type="email" required autoComplete="email" placeholder="name@memento.mn" />
+            <label htmlFor="gk-new-password-confirm">{t("field.passwordAgain")}</label>
+            <input
+              id="gk-new-password-confirm"
+              name="password_confirm"
+              type={showPassword ? "text" : "password"}
+              minLength={12}
+              required
+              autoComplete="new-password"
+            />
           </div>
-          <div className="ld-field">
-            <label htmlFor="gk-phone">Утас</label>
-            <input id="gk-phone" name="phone" type="tel" autoComplete="tel" />
+          {error ? <p role="alert" className="ld-error">{error}</p> : null}
+          <button type="submit" className="ld-submit" disabled={busy}>
+            {busy ? t("toast.loading") : t("action.resetPassword")}
+          </button>
+        </form>
+      ) : null}
+
+      {mode === "register" ? (
+        message ? (
+          <div className="ld-form" role="status">
+            <p className="ld-success">{message}</p>
+            <Link to="/login" className="ld-submit" style={{ display: "grid", placeItems: "center", textDecoration: "none" }}>
+              {t("auth.backToLogin")}
+            </Link>
           </div>
-          <div className="ld-name-row">
+        ) : (
+          <form
+            id="register-form"
+            className="ld-form"
+            onSubmit={submitRegister}
+            noValidate
+            onFocusCapture={() => setFocused(true)}
+            onBlurCapture={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+            }}
+            onChange={markTyping}
+          >
+            <div className="ld-name-row">
+              <div className="ld-field">
+                <label htmlFor="gk-first-name">{t("field.firstName")}</label>
+                <input id="gk-first-name" name="first_name" required autoComplete="given-name" />
+              </div>
+              <div className="ld-field">
+                <label htmlFor="gk-last-name">{t("field.lastName")}</label>
+                <input id="gk-last-name" name="last_name" required autoComplete="family-name" />
+              </div>
+            </div>
             <div className="ld-field">
-              <label htmlFor="gk-reg-password">Нууц үг</label>
-              <div className="ld-field-password">
+              <label htmlFor="gk-reg-email">{t("field.email")}</label>
+              <input id="gk-reg-email" name="email" type="email" required autoComplete="email" placeholder="name@memento.mn" />
+            </div>
+            <div className="ld-field">
+              <label htmlFor="gk-phone">
+                {t("field.phone")} <span className="ld-optional">({t("common.optional")})</span>
+              </label>
+              <input id="gk-phone" name="phone" type="tel" autoComplete="tel" />
+            </div>
+            <div className="ld-name-row">
+              <div className="ld-field">
+                <label htmlFor="gk-reg-password">{t("field.password")}</label>
+                <div className="ld-field-password">
+                  <input
+                    id="gk-reg-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    minLength={12}
+                    required
+                    autoComplete="new-password"
+                    placeholder="••••••••••••"
+                  />
+                  <button
+                    type="button"
+                    className="ld-toggle-pw"
+                    aria-label={showPassword ? t("action.hidePassword") : t("action.showPassword")}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((value) => !value)}
+                  >
+                    {showPassword ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
+                  </button>
+                </div>
+              </div>
+              <div className="ld-field">
+                <label htmlFor="gk-password-confirm">{t("field.passwordAgain")}</label>
                 <input
-                  id="gk-reg-password"
-                  name="password"
+                  id="gk-password-confirm"
+                  name="password_confirm"
                   type={showPassword ? "text" : "password"}
                   minLength={12}
                   required
                   autoComplete="new-password"
-                  placeholder="••••••••••••"
                 />
-                <button
-                  type="button"
-                  className="ld-toggle-pw"
-                  aria-label="Нууц үг харах"
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((value) => !value)}
-                >
-                  {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
-                </button>
               </div>
             </div>
-            <div className="ld-field">
-              <label htmlFor="gk-password-confirm">Давтах</label>
-              <input
-                id="gk-password-confirm"
-                name="password_confirm"
-                type={showPassword ? "text" : "password"}
-                minLength={12}
-                required
-                autoComplete="new-password"
-              />
-            </div>
-          </div>
 
-          {error ? <p role="alert" className="ld-error">{error}</p> : null}
+            {error ? <p role="alert" className="ld-error">{error}</p> : null}
 
-          <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>
-            {busy ? "Бүртгэж байна..." : "Бүртгүүлэх"}
-          </button>
-        </form>
-      )}
+            <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>
+              {busy ? t("auth.registering") : t("action.register")}
+            </button>
+          </form>
+        )
+      ) : null}
     </LivingDoorLayout>
   );
 }
 
 export function LoginPage() {
-  return <LivingDoorAuth forcedMode="login" />;
+  return <LivingDoorAuth />;
 }
 
 export function RegisterPage() {

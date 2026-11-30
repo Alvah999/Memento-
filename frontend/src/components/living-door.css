@@ -16,7 +16,7 @@
   padding: 72px 20px 40px;
   position: relative;
   color: var(--ld-ink);
-  font-family: "DM Sans", system-ui, sans-serif;
+  font-family: "DM Sans", "Noto Sans", system-ui, sans-serif;
   background:
     radial-gradient(ellipse 70% 55% at 50% 18%, rgba(255, 255, 255, 0.92) 0%, transparent 70%),
     radial-gradient(ellipse 90% 60% at 18% 70%, rgba(196, 168, 240, 0.35) 0%, transparent 60%),
@@ -457,6 +457,29 @@
   color: #a42642;
   font-size: 12px;
   font-weight: 600;
+}
+.living-door .ld-forgot {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ld-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 4px;
+  justify-self: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.living-door .ld-forgot:hover {
+  color: var(--ld-accent-deep);
+}
+.living-door .ld-optional {
+  font-weight: 500;
+  color: var(--ld-muted);
+  text-transform: none;
+  letter-spacing: 0;
 }
 .living-door .gk-success,
 .living-door .ld-success {

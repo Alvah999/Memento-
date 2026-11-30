@@ -1,7 +1,7 @@
 /* MEMENTOS — design tokens aligned to customizable-dashboard reference */
 :root {
-  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "DM Sans", system-ui, sans-serif;
-  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Noto Sans", "DM Sans", system-ui, sans-serif;
+  --font-sans: "DM Sans", "Noto Sans", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
   --font-ui: var(--font-sans);
 
@@ -491,7 +491,7 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   display: grid;
   gap: 0;
   background: #FFFFFF;
-  font-family: Inter, "Noto Sans", "Plus Jakarta Sans", sans-serif;
+  font-family: var(--font-sans);
   color: #17152C;
 }
 .schedule-toolbar {

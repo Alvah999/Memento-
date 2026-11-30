@@ -70,14 +70,39 @@ async function registrationGateMessage(): Promise<string> {
   return "Идэвхтэй бүртгэл алга.";
 }
 
-export async function supabaseSignIn(email: string, password: string): Promise<Me> {
-  const { error } = await getSupabase().auth.signInWithPassword({ email, password });
-  if (error) {
-    const message = /invalid login credentials/i.test(error.message)
-      ? "Имэйл эсвэл нууц үг буруу."
-      : error.message;
-    throw new ApiError(401, message);
+function mapAuthSignInError(error: { message?: string; code?: string; status?: number }): ApiError {
+  const code = (error.code || "").toLowerCase();
+  const message = error.message || "";
+  if (code === "validation_failed" || /missing email or phone/i.test(message)) {
+    return new ApiError(400, "Имэйл болон нууц үгээ оруулна уу.");
   }
+  if (code === "email_not_confirmed" || /email not confirmed/i.test(message)) {
+    return new ApiError(403, "Имэйлээ баталгаажуулсны дараа нэвтэрнэ үү.");
+  }
+  if (code === "invalid_credentials" || /invalid login credentials/i.test(message)) {
+    return new ApiError(401, "Имэйл эсвэл нууц үг буруу.");
+  }
+  if (/too many requests|rate limit/i.test(message)) {
+    return new ApiError(429, "Хэт олон оролдлого. Түр хүлээнэ үү.");
+  }
+  return new ApiError(error.status && error.status >= 400 ? error.status : 400, message || "Нэвтэрч чадсангүй.");
+}
+
+/** Trim + normalize before Auth API — empty email triggers validation_failed. */
+export function normalizeAuthEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export async function supabaseSignIn(email: string, password: string): Promise<Me> {
+  const normalizedEmail = normalizeAuthEmail(email);
+  if (!normalizedEmail || !password) {
+    throw new ApiError(400, "Имэйл болон нууц үгээ оруулна уу.");
+  }
+  const { error } = await getSupabase().auth.signInWithPassword({
+    email: normalizedEmail,
+    password,
+  });
+  if (error) throw mapAuthSignInError(error);
   try {
     return await supabaseMe();
   } catch {
@@ -85,6 +110,33 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
     await getSupabase().auth.signOut().catch(() => undefined);
     throw new ApiError(403, message);
   }
+}
+
+export async function supabaseRequestPasswordReset(email: string): Promise<{ message: string }> {
+  const normalizedEmail = normalizeAuthEmail(email);
+  if (!normalizedEmail) {
+    throw new ApiError(400, "Имэйлээ оруулна уу.");
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new ApiError(400, "Имэйл хаяг буруу байна.");
+  }
+  const redirectTo =
+    typeof window !== "undefined" ? `${window.location.origin}/login` : undefined;
+  const { error } = await getSupabase().auth.resetPasswordForEmail(normalizedEmail, {
+    redirectTo,
+  });
+  if (error) throw mapAuthSignInError(error);
+  return {
+    message: "Нууц үг сэргээх холбоосыг имэйл рүү илгээлээ. Шалгана уу.",
+  };
+}
+
+export async function supabaseUpdatePassword(newPassword: string): Promise<void> {
+  if (newPassword.length < 12) {
+    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  }
+  const { error } = await getSupabase().auth.updateUser({ password: newPassword });
+  if (error) throw new ApiError(400, error.message);
 }
 
 export async function supabaseSignOut() {

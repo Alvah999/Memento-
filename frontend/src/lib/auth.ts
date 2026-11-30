@@ -1,11 +1,14 @@
 import { ApiError, Me, api, ensureCsrf } from "../api";
 import { dataBackend, getSupabase, tryGetSupabase } from "./supabase/client";
 import {
+  normalizeAuthEmail,
   supabaseChangePassword,
   supabaseMe,
   supabaseRegister,
+  supabaseRequestPasswordReset,
   supabaseSignIn,
   supabaseSignOut,
+  supabaseUpdatePassword,
 } from "./supabase/services";
 
 /**
@@ -46,12 +49,34 @@ export async function fetchMe(): Promise<Me | null> {
 }
 
 export async function signIn(email: string, password: string): Promise<Me> {
+  const normalizedEmail = normalizeAuthEmail(email);
+  if (!normalizedEmail) {
+    throw new ApiError(400, "Имэйлээ оруулна уу.");
+  }
+  if (!password) {
+    throw new ApiError(400, "Нууц үгээ оруулна уу.");
+  }
   if (dataBackend() === "supabase") {
     clearLegacyDjangoCookies();
-    return supabaseSignIn(email, password);
+    return supabaseSignIn(normalizedEmail, password);
   }
   await ensureCsrf();
-  return api<Me>("/auth/login/", { method: "POST", body: { email, password } });
+  return api<Me>("/auth/login/", { method: "POST", body: { email: normalizedEmail, password } });
+}
+
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+  if (dataBackend() === "supabase") {
+    return supabaseRequestPasswordReset(email);
+  }
+  throw new ApiError(501, "Нууц үг сэргээх энэ горимд боломжгүй.");
+}
+
+export async function updatePasswordAfterRecovery(password: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseUpdatePassword(password);
+    return;
+  }
+  throw new ApiError(501, "Нууц үг солих энэ горимд боломжгүй.");
 }
 
 export async function signOut(): Promise<void> {
