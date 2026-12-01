@@ -15,6 +15,8 @@ export const reports = {
   history: "Хувилбарын түүх",
   evidence: "Нэмэлт нотлох файл",
   emptyBody: "Тайлан бичнэ үү — файл тайланг орлохгүй.",
+  attach: "Файл хавсаргах",
+  removeEvidence: "Салгах",
   kindWork: "Ажлын тайлан",
   kindCompletion: "Төсөл дуусгах",
 } as const;

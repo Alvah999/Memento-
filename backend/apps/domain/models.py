@@ -392,6 +392,14 @@ class WrittenReportDecision(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class WrittenReportAttachment(models.Model):
+    report = models.ForeignKey(WrittenReport, on_delete=models.CASCADE, related_name="attachment_links")
+    attachment = models.ForeignKey(Attachment, on_delete=models.CASCADE, related_name="written_report_links")
+
+    class Meta:
+        unique_together = [("report", "attachment")]
+
+
 class ProjectFinance(models.Model):
     project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="finance")
     contract_amount = models.DecimalField(max_digits=14, decimal_places=0, default=Decimal("0"))

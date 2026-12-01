@@ -77,6 +77,7 @@ from .models import (
     Task,
     Team,
     WrittenReport,
+    WrittenReportAttachment,
     WrittenReportDecision,
     WrittenReportVersion,
 )
@@ -1544,7 +1545,15 @@ def _written_report_payload(report, detailed=False):
                     }
                     for row in report.versions.order_by("-version_number")
                 ],
-                "attachments": [],
+                "attachments": [
+                    {
+                        "attachment_id": str(row.attachment_id),
+                        "name": row.attachment.name,
+                        "kind": row.attachment.kind,
+                        "size": row.attachment.size,
+                    }
+                    for row in report.attachment_links.select_related("attachment").order_by("attachment__name")
+                ],
                 "decisions": [
                     {
                         "id": str(row.id),
@@ -1740,6 +1749,37 @@ class WrittenReportDecideView(APIView):
                 project.completed_at = timezone.now()
                 project.save(update_fields=["status", "completed_at", "updated_at"])
         notify(report.author, "report.approved", f"Тайлан батлагдлаа: {report.title[:80]}", f"/reports?report={report.id}", "")
+        return Response(_written_report_payload(report, detailed=True))
+
+
+class WrittenReportAttachmentView(APIView):
+    @guard
+    def post(self, request, report_id):
+        membership = membership_for(request.user)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if not report:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(400, "invalid_state", "Зөвхөн ноорог/засвар дээр файл холбоно.")
+        attachment = _visible_attachment(membership, request.data.get("attachment_id"))
+        if not attachment or attachment.archived:
+            raise ApiError(404, "not_found", "Файл олдсонгүй.")
+        WrittenReportAttachment.objects.get_or_create(report=report, attachment=attachment)
+        return Response(_written_report_payload(report, detailed=True))
+
+    @guard
+    def delete(self, request, report_id, attachment_id):
+        membership = membership_for(request.user)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if not report:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(400, "invalid_state", "Зөвхөн ноорог/засвар дээр файл салгадаг.")
+        WrittenReportAttachment.objects.filter(report=report, attachment_id=attachment_id).delete()
         return Response(_written_report_payload(report, detailed=True))
 
 

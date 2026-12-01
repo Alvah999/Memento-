@@ -8,15 +8,18 @@ import {
   getReportTable,
   getWorkload,
   getWrittenReport,
+  linkWrittenReportAttachment,
   listProjects,
   listWrittenReports,
   saveWrittenReport,
   submitWrittenReport,
+  unlinkWrittenReportAttachment,
   type ProjectListRow,
   type WrittenReportDetail,
   type WrittenReportKind,
   type WrittenReportListItem,
 } from "../lib/data";
+import { uploadAttachmentWithProgress } from "../components/GoldenRetrieverUploader/uploadApi";
 import { mn } from "../lib/mn";
 import { reports as t } from "../lib/i18n/mn/reports";
 import { catchError, useApp } from "../App";
@@ -80,8 +83,10 @@ export function ReportsPage() {
   const [saving, setSaving] = useState(false);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const saveTimer = useRef<number | null>(null);
   const bootstrapped = useRef(false);
+  const evidenceInput = useRef<HTMLInputElement | null>(null);
 
   // Analytics (legacy tables)
   const reportKinds = finance
@@ -276,6 +281,58 @@ export function ReportsPage() {
     }
   }
 
+  async function ensureDraftId(): Promise<string | null> {
+    if (reportId) return reportId;
+    if (!title.trim()) {
+      toast(t.emptyBody);
+      return null;
+    }
+    const saved = await saveWrittenReport({
+      title,
+      bodyHtml: html,
+      bodyDoc: doc,
+      kind: composeKind,
+      projectId: projectId || null,
+    });
+    setReportId(saved.id);
+    setActiveId(saved.id);
+    return saved.id;
+  }
+
+  async function onEvidenceSelected(files: FileList | null) {
+    if (!files?.length || !editable) return;
+    setUploadingEvidence(true);
+    try {
+      const id = await ensureDraftId();
+      if (!id) return;
+      for (const file of Array.from(files)) {
+        const uploaded = await uploadAttachmentWithProgress(file, {
+          name: file.name,
+          projectId: projectId || null,
+          onProgress: () => undefined,
+        });
+        await linkWrittenReportAttachment(id, uploaded.id);
+      }
+      setDetail(await getWrittenReport(id));
+      toast(mn.toast.uploaded);
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setUploadingEvidence(false);
+      if (evidenceInput.current) evidenceInput.current.value = "";
+    }
+  }
+
+  async function onUnlinkEvidence(attachmentId: string) {
+    if (!reportId || !editable) return;
+    try {
+      await unlinkWrittenReportAttachment(reportId, attachmentId);
+      setDetail(await getWrittenReport(reportId));
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
+
   const listForTab = tab === "inbox" ? inbox : tab === "management" ? management : mine;
   const editable = composing && (!detail || detail.author_id === me?.id || me?.role === "super_admin")
     && (!detail || detail.status === "draft" || detail.status === "revision");
@@ -435,7 +492,47 @@ export function ReportsPage() {
                   </details>
                 )}
 
-                <p className="muted" style={{ marginTop: 12 }}>{t.evidence}: {t.emptyBody}</p>
+                <div className="report-evidence" style={{ marginTop: 16 }}>
+                  <div className="toolbar" style={{ marginBottom: 8 }}>
+                    <strong>{t.evidence}</strong>
+                    <span className="muted">{t.emptyBody}</span>
+                    {editable && (
+                      <>
+                        <input
+                          ref={evidenceInput}
+                          type="file"
+                          multiple
+                          hidden
+                          onChange={(event) => void onEvidenceSelected(event.target.files)}
+                        />
+                        <button
+                          className="btn ghost"
+                          type="button"
+                          disabled={uploadingEvidence}
+                          onClick={() => evidenceInput.current?.click()}
+                        >
+                          {uploadingEvidence ? "…" : t.attach}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {(detail?.attachments?.length || 0) === 0 ? (
+                    <p className="muted">—</p>
+                  ) : (
+                    <ul className="report-evidence-list">
+                      {detail!.attachments.map((file) => (
+                        <li key={file.attachment_id}>
+                          <span>{file.name || file.attachment_id}</span>
+                          {editable && (
+                            <button className="btn ghost" type="button" onClick={() => void onUnlinkEvidence(file.attachment_id)}>
+                              {t.removeEvidence}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </>
             ) : (
               <div className="empty">{canWrite ? t.newWork : mn.empty.reports}</div>

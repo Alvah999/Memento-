@@ -70,9 +70,11 @@ import {
 import {
   supabaseDecideWrittenReport,
   supabaseGetWrittenReport,
+  supabaseLinkReportAttachment,
   supabaseListWrittenReports,
   supabaseSaveWrittenReport,
   supabaseSubmitWrittenReport,
+  supabaseUnlinkReportAttachment,
   type WrittenReportDetail,
   type WrittenReportKind,
   type WrittenReportListItem,
@@ -417,6 +419,31 @@ export async function decideWrittenReport(
     method: "POST",
     body: { action, reason },
   });
+}
+
+export async function linkWrittenReportAttachment(
+  reportId: string,
+  attachmentId: string,
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseLinkReportAttachment(reportId, attachmentId);
+    return;
+  }
+  await api(`/written-reports/${reportId}/attachments/`, {
+    method: "POST",
+    body: { attachment_id: attachmentId },
+  });
+}
+
+export async function unlinkWrittenReportAttachment(
+  reportId: string,
+  attachmentId: string,
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseUnlinkReportAttachment(reportId, attachmentId);
+    return;
+  }
+  await api(`/written-reports/${reportId}/attachments/${attachmentId}/`, { method: "DELETE" });
 }
 
 export async function listAttachments(): Promise<AttachmentListRow[]> {

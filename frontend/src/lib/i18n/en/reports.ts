@@ -15,6 +15,8 @@ export const reports = {
   history: "Version history",
   evidence: "Supporting files",
   emptyBody: "Write the report — files cannot replace it.",
+  attach: "Attach file",
+  removeEvidence: "Remove",
   kindWork: "Work report",
   kindCompletion: "Project completion",
 } as const;

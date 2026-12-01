@@ -71,7 +71,14 @@ export function ReportEditor({
             className={editor.isActive("bulletList") ? "active" : undefined}
             onClick={() => editor.chain().focus().toggleBulletList().run()}
           >
-            List
+            •
+          </button>
+          <button
+            type="button"
+            className={editor.isActive("orderedList") ? "active" : undefined}
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+          >
+            1.
           </button>
           <button
             type="button"

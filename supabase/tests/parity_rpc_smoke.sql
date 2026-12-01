@@ -29,7 +29,10 @@ select has_function_privilege('authenticated', 'public.rpc_report_submit(uuid)',
 select has_function_privilege('authenticated', 'public.rpc_report_decide(uuid, text, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_report_list(text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_report_get(uuid)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_report_link_attachment(uuid, uuid)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_report_unlink_attachment(uuid, uuid)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_report_decide(uuid, text, text)', 'execute');
+select not has_function_privilege('anon', 'public.rpc_report_link_attachment(uuid, uuid)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_create_attachment(text, text, bigint, text, uuid, uuid, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_create_external_link(text, text, uuid, uuid, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_share_attachment(uuid, uuid)', 'execute');

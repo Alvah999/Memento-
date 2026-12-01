@@ -39,7 +39,7 @@ export type WrittenReportDetail = WrittenReportListItem & {
     created_by_id: string;
     created_at: string;
   }[];
-  attachments: { attachment_id: string }[];
+  attachments: { attachment_id: string; name?: string; kind?: string; size?: number }[];
   decisions: {
     id: string;
     action: string;
@@ -99,5 +99,25 @@ export async function supabaseDecideWrittenReport(
     p_report_id: reportId,
     p_action: action,
     p_reason: reason,
+  });
+}
+
+export async function supabaseLinkReportAttachment(
+  reportId: string,
+  attachmentId: string,
+): Promise<{ report_id: string; attachment_id: string; name: string }> {
+  return rpc("rpc_report_link_attachment", {
+    p_report_id: reportId,
+    p_attachment_id: attachmentId,
+  });
+}
+
+export async function supabaseUnlinkReportAttachment(
+  reportId: string,
+  attachmentId: string,
+): Promise<void> {
+  await rpc("rpc_report_unlink_attachment", {
+    p_report_id: reportId,
+    p_attachment_id: attachmentId,
   });
 }

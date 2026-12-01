@@ -447,6 +447,9 @@ button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cur
 .report-editor-content .ProseMirror th{background:var(--mementos-soft);text-align:left}
 .report-history{margin-top:16px}
 .report-history ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.report-evidence-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.report-evidence-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--mementos-surface)}
+.report-editor-content .ProseMirror ol{padding-left:1.2rem}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
