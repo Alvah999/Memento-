@@ -57,6 +57,8 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # CORS before CommonMiddleware so preflight never hits APPEND_SLASH without ACAO.
     "config.cors.SimpleCorsMiddleware",
+    # Block cross-origin /admin/ before session/CSRF (SPA must not drive ModelAdmin).
+    "config.admin_boundary.AdminBoundaryMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "config.csrf.SpaCsrfViewMiddleware",
