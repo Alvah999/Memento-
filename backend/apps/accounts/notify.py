@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import date
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.mail import send_mail
 
 logger = logging.getLogger(__name__)
@@ -53,8 +55,8 @@ def notify_admin(*, subject: str, body: str) -> bool:
         return False
 
 
-def notify_signup_request(*, email: str, name: str, request_id: str | None = None) -> None:
-    notify_admin(
+def notify_signup_request(*, email: str, name: str, request_id: str | None = None) -> bool:
+    return notify_admin(
         subject=f"[MEMENTO] Signup request — {email}",
         body=(
             "A new signup request needs Super Admin review.\n\n"
@@ -67,13 +69,23 @@ def notify_signup_request(*, email: str, name: str, request_id: str | None = Non
     )
 
 
-def notify_login_request(*, email: str, reason: str) -> None:
-    notify_admin(
-        subject=f"[MEMENTO] Login request — {email}",
+def notify_login_request(*, email: str, reason: str) -> bool:
+    """Daily-dedupe gated login alerts so one pending account cannot flood SMTP."""
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return False
+    key = f"admin_notify:login_request:{normalized}:{date.today().isoformat()}"
+    if cache.get(key):
+        return False
+    sent = notify_admin(
+        subject=f"[MEMENTO] Login request — {normalized}",
         body=(
             "A gated login attempt was recorded.\n\n"
-            f"Email: {email}\n"
+            f"Email: {normalized}\n"
             f"Reason: {reason}\n\n"
             "SPA control: https://memento-os-omega.vercel.app/control\n"
         ),
     )
+    if sent:
+        cache.set(key, "1", timeout=60 * 60 * 24)
+    return sent

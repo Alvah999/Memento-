@@ -70,15 +70,20 @@ class RegisterView(APIView):
         user.set_password(password)
         user.save()
         request_row = RegistrationRequest.objects.create(user=user, organization=org, status="pending")
-        notify_signup_request(
+        emailed = notify_signup_request(
             email=email,
             name=user.full_name,
             request_id=str(request_row.id),
         )
+        message = (
+            "Хүсэлт илгээгдлээ. Super Admin имэйл рүү мэдэгдэл илгээгдлээ. Зөвшөөрсний дараа нэвтэрнэ."
+            if emailed
+            else "Хүсэлт илгээгдлээ. Super Admin зөвшөөрсний дараа нэвтэрнэ."
+        )
         return Response(
             {
                 "status": "pending",
-                "message": "Хүсэлт илгээгдлээ. Super Admin имэйл рүү мэдэгдэл илгээгдлээ. Зөвшөөрсний дараа нэвтэрнэ.",
+                "message": message,
             },
             status=201,
         )
