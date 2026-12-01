@@ -30,6 +30,16 @@ function scrub(value: unknown, max = 160): string {
     .slice(0, max);
 }
 
+/** Escape untrusted signup metadata before interpolating into Resend HTML. */
+function escapeHtml(value: unknown, max = 160): string {
+  return scrub(value, max)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function timingSafeEqual(a: string, b: string): boolean {
   if (!a || !b || a.length !== b.length) return false;
   let out = 0;
@@ -52,23 +62,24 @@ function reviewUrl(requestId: string): string {
 }
 
 function htmlFor(body: NotifyBody): string {
-  const type = scrub(body.type, 40) || "signup_request";
-  const email = scrub(body.email, 120) || "—";
-  const name = scrub(body.name, 120) || "—";
-  const created = scrub(body.created_at, 40) || new Date().toISOString();
+  const type = escapeHtml(body.type, 40) || "signup_request";
+  const email = escapeHtml(body.email, 120) || "—";
+  const name = escapeHtml(body.name, 120) || "—";
+  const created = escapeHtml(body.created_at, 40) || escapeHtml(new Date().toISOString(), 40);
   const requestId = scrub(body.request_id, 80);
 
   if (type === "applicant_decision") {
-    const status = scrub(body.status, 20) || "update";
+    const status = escapeHtml(body.status, 20) || "update";
+    const role = escapeHtml(body.role, 40) || "—";
     return `<p>Your registration was <strong>${status}</strong>.</p>
-      <p>Name: ${name}<br/>Email: ${email}<br/>Role: ${scrub(body.role, 40) || "—"}</p>`;
+      <p>Name: ${name}<br/>Email: ${email}<br/>Role: ${role}</p>`;
   }
 
   if (type === "password_reset_request") {
     return `<p>A Super Admin queued a password reset for ${email}.</p>`;
   }
 
-  const url = reviewUrl(requestId);
+  const url = escapeHtml(reviewUrl(requestId), 240);
   return `
     <p>New registration request</p>
     <p>Name: <strong>${name}</strong><br/>Email: <strong>${email}</strong><br/>Date: ${created}</p>
