@@ -11,6 +11,7 @@ as $$
 declare
   org uuid := public.current_org_id();
 begin
+  perform public.require_privileged_mfa();
   if coalesce(public.current_role(), '') is distinct from 'super_admin' then
     raise exception 'forbidden' using errcode = '42501';
   end if;
@@ -88,6 +89,7 @@ declare
   org uuid := public.current_org_id();
   target public.memberships%rowtype;
 begin
+  perform public.require_privileged_mfa();
   if coalesce(public.current_role(), '') is distinct from 'super_admin' then
     raise exception 'forbidden' using errcode = '42501';
   end if;

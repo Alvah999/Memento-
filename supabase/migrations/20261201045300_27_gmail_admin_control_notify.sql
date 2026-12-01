@@ -205,7 +205,9 @@ as $$
 declare
   org uuid := public.current_org_id();
 begin
-  if public.current_role() <> 'super_admin' then
+  -- Null-safe + MFA: pending/rejected JWTs must not pass; require aal2 for super_admin.
+  perform public.require_privileged_mfa();
+  if coalesce(public.current_role(), '') is distinct from 'super_admin' then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -282,7 +284,8 @@ declare
   org uuid := public.current_org_id();
   target public.memberships%rowtype;
 begin
-  if public.current_role() <> 'super_admin' then
+  perform public.require_privileged_mfa();
+  if coalesce(public.current_role(), '') is distinct from 'super_admin' then
     raise exception 'forbidden' using errcode = '42501';
   end if;
   if p_role not in ('super_admin', 'ceo', 'manager', 'employee', 'client') then
