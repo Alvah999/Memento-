@@ -12,6 +12,7 @@ import {
   supabaseListNotifications,
   supabaseMarkChatRead,
   supabaseMarkNotificationsRead,
+  supabaseAttachmentSignedUrl,
   supabaseDownloadAttachment,
   supabaseOrganizationSettings,
   supabasePortalFeedback,
@@ -61,6 +62,10 @@ import {
   supabaseUpdateCalendarEvent,
   supabaseRegistrationDecide,
   supabaseSearch,
+  supabaseDeleteAttachment,
+  supabaseLinkProjectCompletionFiles,
+  supabaseListDeliverableSubmissions,
+  supabaseRenameAttachment,
   supabaseShareAttachment,
   supabaseTaskStart,
   supabaseTaskSubmitReview,
@@ -466,12 +471,19 @@ export async function listChatMessages(conversationId: string): Promise<{
   return api(`/chats/${conversationId}/messages/`);
 }
 
-export async function sendChatMessage(conversationId: string, body: string): Promise<void> {
+export async function sendChatMessage(
+  conversationId: string,
+  body: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseSendMessage(conversationId, body);
+    await supabaseSendMessage(conversationId, body, attachmentIds);
     return;
   }
-  await api(`/chats/${conversationId}/messages/`, { method: "POST", body: { body } });
+  await api(`/chats/${conversationId}/messages/`, {
+    method: "POST",
+    body: { body, attachment_ids: attachmentIds },
+  });
 }
 
 export async function markChatRead(conversationId: string): Promise<void> {
@@ -531,6 +543,20 @@ export async function downloadAttachment(attachmentId: string, filename: string)
     return;
   }
   await download(`/attachments/${attachmentId}/download/`, filename);
+}
+
+export async function previewAttachment(attachmentId: string): Promise<{
+  url: string;
+  name: string;
+  kind: string;
+  mime?: string;
+}> {
+  if (dataBackend() === "supabase") return supabaseAttachmentSignedUrl(attachmentId);
+  return {
+    url: `/api/v1/attachments/${attachmentId}/download/`,
+    name: attachmentId,
+    kind: "file",
+  };
 }
 
 export async function listBrands(): Promise<{
@@ -595,12 +621,83 @@ export async function startTask(taskId: string): Promise<void> {
   await api(`/tasks/${taskId}/start/`, { method: "POST", body: {} });
 }
 
-export async function submitTaskReview(taskId: string, comment = ""): Promise<void> {
+export async function submitTaskReview(
+  taskId: string,
+  comment = "",
+  attachmentIds: string[] = [],
+): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseTaskSubmitReview(taskId, comment);
+    await supabaseTaskSubmitReview(taskId, comment, attachmentIds);
     return;
   }
-  await api(`/tasks/${taskId}/submit-review/`, { method: "POST", body: { comment } });
+  await api(`/tasks/${taskId}/submit-review/`, {
+    method: "POST",
+    body: { comment, attachment_ids: attachmentIds },
+  });
+}
+
+export async function linkProjectCompletionFiles(
+  projectId: string,
+  attachmentIds: string[],
+  note = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseLinkProjectCompletionFiles(projectId, attachmentIds, note);
+    return;
+  }
+  await api(`/projects/${projectId}/completion-files/`, {
+    method: "POST",
+    body: { attachment_ids: attachmentIds, note },
+  });
+}
+
+export async function listDeliverableSubmissions(opts?: {
+  projectId?: string | null;
+  taskId?: string | null;
+}): Promise<
+  {
+    id: string;
+    kind: string;
+    project_id: string;
+    task_id: string | null;
+    approval_id: string | null;
+    version_number: number;
+    note: string;
+    created_at: string;
+    attachments: {
+      attachment_id: string;
+      name: string;
+      kind: string;
+      mime: string;
+      size: number;
+      version: number;
+    }[];
+  }[]
+> {
+  if (dataBackend() === "supabase") return supabaseListDeliverableSubmissions(opts);
+  const query = new URLSearchParams();
+  if (opts?.projectId) query.set("project_id", opts.projectId);
+  if (opts?.taskId) query.set("task_id", opts.taskId);
+  const data = await api<{ results: Awaited<ReturnType<typeof listDeliverableSubmissions>> }>(
+    `/deliverable-submissions/?${query.toString()}`,
+  );
+  return data.results || [];
+}
+
+export async function renameAttachment(attachmentId: string, name: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseRenameAttachment(attachmentId, name);
+    return;
+  }
+  await api(`/attachments/${attachmentId}/`, { method: "PATCH", body: { name } });
+}
+
+export async function deleteAttachment(attachmentId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDeleteAttachment(attachmentId);
+    return;
+  }
+  await api(`/attachments/${attachmentId}/`, { method: "DELETE" });
 }
 
 export async function runProjectAction(
