@@ -23,6 +23,13 @@ select not has_function_privilege('anon', 'public.rpc_project_approve(uuid)', 'e
 select not has_function_privilege('anon', 'public.rpc_delete_calendar_event(uuid)', 'execute');
 select not has_table_privilege('authenticated', 'public.recurrence_rules', 'insert');
 select not has_table_privilege('authenticated', 'public.recurrence_rules', 'select');
+
+select has_function_privilege('authenticated', 'public.rpc_report_save(text, text, jsonb, text, uuid, uuid, uuid)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_report_submit(uuid)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_report_decide(uuid, text, text)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_report_list(text)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_report_get(uuid)', 'execute');
+select not has_function_privilege('anon', 'public.rpc_report_decide(uuid, text, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_create_attachment(text, text, bigint, text, uuid, uuid, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_create_external_link(text, text, uuid, uuid, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_share_attachment(uuid, uuid)', 'execute');

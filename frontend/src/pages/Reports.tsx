@@ -1,11 +1,34 @@
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { download } from "../api";
 import { useBrand } from "../brand";
 import { dataBackend } from "../lib/supabase/client";
-import { getReportTable, getWorkload, listProjects } from "../lib/data";
+import {
+  decideWrittenReport,
+  getReportTable,
+  getWorkload,
+  getWrittenReport,
+  listProjects,
+  listWrittenReports,
+  saveWrittenReport,
+  submitWrittenReport,
+  type ProjectListRow,
+  type WrittenReportDetail,
+  type WrittenReportKind,
+  type WrittenReportListItem,
+} from "../lib/data";
 import { mn } from "../lib/mn";
+import { reports as t } from "../lib/i18n/mn/reports";
 import { catchError, useApp } from "../App";
-import { can, canSeeReports } from "../lib/authz";
+import {
+  canApproveCompletionReport,
+  canApproveWorkReport,
+  canSeeReports,
+  canUpdateSchedule,
+  canWriteReport,
+} from "../lib/authz";
+import { ReportEditor } from "../components/ReportEditor";
+import { Field, Modal, Status } from "../ui";
 
 const kinds = [
   ["projects", mn.nav.projects],
@@ -17,14 +40,53 @@ const kinds = [
   ["workload", mn.nav.workload],
 ] as const;
 
+const statusMap: Record<string, string> = {
+  draft: t.draft,
+  submitted: t.submitted,
+  revision: t.revision,
+  approved: t.approved,
+};
+
+type Tab = "written" | "inbox" | "management" | "analytics";
+
 export function ReportsPage() {
   const { me, toast } = useApp();
-  const finance = Boolean(me?.permissions.finance);
-  const canWrite = canSeeReports(me);
   const { brand, isAll, matches } = useBrand();
+  const [params, setParams] = useSearchParams();
+  const finance = Boolean(me?.permissions.finance);
+  const canWrite = canWriteReport(me);
+  const canReview = canApproveWorkReport(me) || canApproveCompletionReport(me);
+  const [tab, setTab] = useState<Tab>(() => {
+    if (params.get("report")) return "written";
+    if (params.get("tab") === "inbox") return "inbox";
+    if (params.get("tab") === "management") return "management";
+    if (params.get("tab") === "analytics") return "analytics";
+    return "written";
+  });
+
+  const [mine, setMine] = useState<WrittenReportListItem[]>([]);
+  const [inbox, setInbox] = useState<WrittenReportListItem[]>([]);
+  const [management, setManagement] = useState<WrittenReportListItem[]>([]);
+  const [projects, setProjects] = useState<ProjectListRow[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(params.get("report"));
+  const [detail, setDetail] = useState<WrittenReportDetail | null>(null);
+  const [composing, setComposing] = useState(false);
+  const [composeKind, setComposeKind] = useState<WrittenReportKind>("work");
+  const [title, setTitle] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [html, setHtml] = useState("<p></p>");
+  const [doc, setDoc] = useState<unknown>({ type: "doc", content: [{ type: "paragraph" }] });
+  const [reportId, setReportId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [reasonFor, setReasonFor] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const saveTimer = useRef<number | null>(null);
+  const bootstrapped = useRef(false);
+
+  // Analytics (legacy tables)
   const reportKinds = finance
     ? [...kinds, ["personal", mn.label.personal] as [string, string]]
-    : canWrite
+    : canSeeReports(me)
       ? ([["projects", mn.nav.projects], ["tasks", mn.nav.tasks], ["personal", mn.label.personal]] as [string, string][])
       : [["personal", mn.label.personal] as [string, string]];
   const [kind, setKind] = useState(finance ? "finance" : "personal");
@@ -32,15 +94,45 @@ export function ReportsPage() {
   const [rows, setRows] = useState<string[][]>([]);
   const [projectNames, setProjectNames] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    listProjects()
-      .then((rows) => {
-        setProjectNames(new Set(rows.filter((row) => matches(row.brand.name)).map((row) => row.name)));
-      })
-      .catch((error) => catchError(error, toast));
-  }, [matches, toast]);
+  const reloadLists = useCallback(async () => {
+    const [m, i, mg, p] = await Promise.all([
+      listWrittenReports("mine"),
+      canReview ? listWrittenReports("inbox") : Promise.resolve([]),
+      canReview || canSeeReports(me) ? listWrittenReports("management") : Promise.resolve([]),
+      listProjects(),
+    ]);
+    setMine(m);
+    setInbox(i);
+    setManagement(mg);
+    setProjects(p.filter((row) => matches(row.brand.name)));
+    setProjectNames(new Set(p.filter((row) => matches(row.brand.name)).map((row) => row.name)));
+  }, [canReview, me, matches]);
 
   useEffect(() => {
+    reloadLists().catch((error) => catchError(error, toast));
+  }, [reloadLists, toast]);
+
+  useEffect(() => {
+    if (!activeId) {
+      setDetail(null);
+      return;
+    }
+    getWrittenReport(activeId)
+      .then((row) => {
+        setDetail(row);
+        setReportId(row.id);
+        setTitle(row.title);
+        setHtml(row.body_html || "<p></p>");
+        setDoc(row.body_doc || {});
+        setProjectId(row.project_id || "");
+        setComposeKind(row.kind);
+        setComposing(row.status === "draft" || row.status === "revision");
+      })
+      .catch((error) => catchError(error, toast));
+  }, [activeId, toast]);
+
+  useEffect(() => {
+    if (tab !== "analytics") return;
     let cancelled = false;
     (async () => {
       try {
@@ -49,13 +141,13 @@ export function ReportsPage() {
           const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
           const data = await getWorkload({ granularity: "month", anchor, brand: isAll ? null : brand });
           if (cancelled) return;
-          const rows = (data.rows as {
+          const load = (data.rows as {
             person: { name: string };
             totals: { projects: number; tasks: number; effort_hours: string; workload_percent: number | null };
           }[] | undefined) || [];
           setHeader(["Хүн", mn.nav.projects, mn.nav.tasks, "Цаг", "%"]);
           setRows(
-            rows.map((row) => [
+            load.map((row) => [
               row.person.name,
               String(row.totals.projects),
               String(row.totals.tasks),
@@ -69,75 +161,353 @@ export function ReportsPage() {
         if (cancelled) return;
         setHeader(data.header);
         setRows(data.rows);
-      } catch (error) { if (!cancelled) catchError(error, toast); }
+      } catch (error) {
+        if (!cancelled) catchError(error, toast);
+      }
     })();
     return () => { cancelled = true; };
-  }, [kind, matches, toast, isAll, brand]);
+  }, [tab, kind, matches, toast, isAll, brand]);
 
-  const visible = useMemo(() => {
+  const visibleAnalytics = useMemo(() => {
     if (isAll || kind === "workload" || kind === "personal") return rows;
     const brandIndex = header.findIndex((cell) => cell === "Брэнд");
     if (brandIndex >= 0) {
       return rows.filter((row) => String(row[brandIndex] || "").trim().toLowerCase() === brand.toLowerCase());
     }
-    if (kind === "projects" || kind === "finance") {
-      return rows.filter((row) => projectNames.has(String(row[0] || "")));
-    }
-    if (kind === "tasks") {
-      return rows.filter((row) => projectNames.has(String(row[1] || "")));
-    }
+    if (kind === "projects" || kind === "finance") return rows.filter((row) => projectNames.has(String(row[0] || "")));
+    if (kind === "tasks") return rows.filter((row) => projectNames.has(String(row[1] || "")));
     if (kind === "combined") {
       return rows.filter((row) => String(row[3] || "").trim().toLowerCase() === brand.toLowerCase() || projectNames.has(String(row[1] || "")));
     }
     return rows;
   }, [rows, header, isAll, brand, kind, projectNames]);
 
-  function exportVisible(format: "xlsx" | "csv") {
-    const supabaseMode = dataBackend() === "supabase";
-    const useClientCsv = supabaseMode || !isAll || kind === "workload" || kind === "personal";
-    if (!useClientCsv) {
-      download(`/reports/${kind}/?format=${format === "xlsx" ? "xlsx" : "pdf"}`, `memento-${kind}.${format === "xlsx" ? "xlsx" : "pdf"}`).catch((error) => catchError(error, toast));
-      return;
-    }
-    const lines = [header, ...visible].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","));
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `memento-${kind}-${isAll ? "all" : brand}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+  function scheduleSave(next: { title?: string; html?: string; doc?: unknown; projectId?: string }) {
+    if (!canWrite) return;
+    const nextTitle = next.title ?? title;
+    const nextHtml = next.html ?? html;
+    const nextDoc = next.doc ?? doc;
+    const nextProject = next.projectId ?? projectId;
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(async () => {
+      try {
+        setSaving(true);
+        const saved = await saveWrittenReport({
+          reportId,
+          title: nextTitle,
+          bodyHtml: nextHtml,
+          bodyDoc: nextDoc,
+          kind: composeKind,
+          projectId: nextProject || null,
+        });
+        setReportId(saved.id);
+        if (!bootstrapped.current) {
+          bootstrapped.current = true;
+          setActiveId(saved.id);
+          setParams({ report: saved.id, tab: "written" });
+        }
+        toast(t.autosaved);
+        reloadLists().catch(() => undefined);
+      } catch (error) {
+        catchError(error, toast);
+      } finally {
+        setSaving(false);
+      }
+    }, 900);
   }
 
-  const supabaseMode = dataBackend() === "supabase";
+  function startCompose(kindValue: WrittenReportKind) {
+    setComposing(true);
+    setComposeKind(kindValue);
+    setReportId(null);
+    setActiveId(null);
+    setDetail(null);
+    setTitle("");
+    setHtml("<p></p>");
+    setDoc({ type: "doc", content: [{ type: "paragraph" }] });
+    setProjectId("");
+    bootstrapped.current = false;
+    setTab("written");
+  }
+
+  async function onSubmit() {
+    try {
+      let id = reportId;
+      if (!id) {
+        const saved = await saveWrittenReport({
+          title,
+          bodyHtml: html,
+          bodyDoc: doc,
+          kind: composeKind,
+          projectId: projectId || null,
+        });
+        id = saved.id;
+        setReportId(id);
+      } else {
+        await saveWrittenReport({
+          reportId: id,
+          title,
+          bodyHtml: html,
+          bodyDoc: doc,
+          kind: composeKind,
+          projectId: projectId || null,
+        });
+      }
+      await submitWrittenReport(id);
+      toast(mn.toast.saved);
+      setComposing(false);
+      setActiveId(id);
+      await reloadLists();
+      const row = await getWrittenReport(id);
+      setDetail(row);
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
+
+  async function onApprove(id: string) {
+    try {
+      await decideWrittenReport(id, "approve");
+      toast(mn.toast.saved);
+      await reloadLists();
+      if (activeId === id) setDetail(await getWrittenReport(id));
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
+
+  const listForTab = tab === "inbox" ? inbox : tab === "management" ? management : mine;
+  const editable = composing && (!detail || detail.author_id === me?.id || me?.role === "super_admin")
+    && (!detail || detail.status === "draft" || detail.status === "revision");
+
+  function openRow(row: WrittenReportListItem) {
+    setActiveId(row.id);
+    setComposing(row.status === "draft" || row.status === "revision");
+    setParams({ report: row.id, tab });
+  }
 
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{mn.nav.reports}{isAll ? "" : ` · ${brand}`}</h1>
+        <h1>{t.title}{isAll ? "" : ` · ${brand}`}</h1>
         <div className="toolbar">
-          <button className="btn ghost" onClick={() => exportVisible("xlsx")}>{!supabaseMode && isAll && kind !== "workload" && kind !== "personal" ? "Excel" : "CSV"}</button>
-          {!supabaseMode && isAll && kind !== "workload" && kind !== "personal" && (
-            <button className="btn ghost" onClick={() => download(`/reports/${kind}/?format=pdf`, `memento-${kind}.pdf`).catch((error) => catchError(error, toast))}>PDF</button>
+          {canWrite && (
+            <button className="btn copper" type="button" onClick={() => startCompose("work")}>{t.newWork}</button>
+          )}
+          {canWrite && canUpdateSchedule(me) && (
+            <button className="btn" type="button" onClick={() => startCompose("project_completion")}>{t.newCompletion}</button>
           )}
         </div>
       </div>
-      <div className="toolbar">
-        {reportKinds.map(([value, label]) => (
-          <button key={value} className={`btn ${kind === value ? "" : "ghost"}`} onClick={() => setKind(value)}>{label}</button>
+
+      <div className="toolbar mementos-report-tabs" role="tablist">
+        {([
+          ["written", t.written],
+          ...(canReview ? [["inbox", t.inbox] as const] : []),
+          ...(canReview || canSeeReports(me) ? [["management", t.management] as const] : []),
+          ["analytics", t.analytics],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            className={`btn ${tab === id ? "" : "ghost"}`}
+            aria-selected={tab === id}
+            onClick={() => {
+              setTab(id);
+              setParams(id === "written" && activeId ? { tab: id, report: activeId } : { tab: id });
+            }}
+          >
+            {label}
+          </button>
         ))}
       </div>
-      <div className="card table-wrap table-scroll report-body">
-        {visible.length === 0 ? <div className="empty">{mn.empty.reports}</div> : (
-          <table className="table" style={{ minWidth: 640 }}>
-            <thead><tr>{header.map((cell) => <th key={cell}>{cell}</th>)}</tr></thead>
-            <tbody>{visible.map((row, index) => (
-              <tr key={index}>{row.map((cell, cellIndex) => (
-                <td key={cellIndex} title={String(cell)}>{cell}</td>
-              ))}</tr>
-            ))}</tbody>
-          </table>
-        )}
-      </div>
+
+      {tab !== "analytics" && (
+        <div className="report-workspace">
+          <aside className="report-list card">
+            {listForTab.length === 0 && <p className="empty muted">{mn.empty.reports}</p>}
+            <ul>
+              {listForTab.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className={activeId === row.id ? "active" : undefined}
+                    onClick={() => openRow(row)}
+                  >
+                    <strong className="truncate-1">{row.title || "Гарчиггүй"}</strong>
+                    <span className="muted">
+                      {row.kind === "project_completion" ? t.kindCompletion : t.kindWork}
+                      {" · "}
+                      {statusMap[row.status] || row.status}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+
+          <section className="report-pane card">
+            {(composing || detail) ? (
+              <>
+                <div className="report-pane-head">
+                  {editable ? (
+                    <input
+                      className="report-title-input"
+                      value={title}
+                      placeholder="Гарчиг"
+                      onChange={(event) => {
+                        setTitle(event.target.value);
+                        scheduleSave({ title: event.target.value });
+                      }}
+                    />
+                  ) : (
+                    <h2>{detail?.title || title}</h2>
+                  )}
+                  <Status value={detail?.status || "draft"} map={statusMap} />
+                </div>
+
+                {editable && (
+                  <div className="toolbar" style={{ marginBottom: 10 }}>
+                    <Field label={mn.field.project}>
+                      <select
+                        value={projectId}
+                        onChange={(event) => {
+                          setProjectId(event.target.value);
+                          scheduleSave({ projectId: event.target.value });
+                        }}
+                        required={composeKind === "project_completion"}
+                      >
+                        <option value="">—</option>
+                        {projects.map((project) => (
+                          <option key={project.id} value={project.id}>{project.name}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <span className="muted">{composeKind === "project_completion" ? t.kindCompletion : t.kindWork}</span>
+                    {saving && <span className="muted">{t.autosaved}</span>}
+                  </div>
+                )}
+
+                {detail?.status === "revision" && detail.revision_reason && (
+                  <p className="conflict-banner" role="status">{detail.revision_reason}</p>
+                )}
+
+                <ReportEditor
+                  key={reportId || "new"}
+                  initialHtml={html}
+                  initialDoc={doc}
+                  editable={editable}
+                  onChange={({ html: nextHtml, json }) => {
+                    setHtml(nextHtml);
+                    setDoc(json);
+                    scheduleSave({ html: nextHtml, doc: json });
+                  }}
+                />
+
+                <div className="toolbar" style={{ marginTop: 14 }}>
+                  {editable && (
+                    <button className="btn pine" type="button" onClick={onSubmit}>{t.submit}</button>
+                  )}
+                  {detail && detail.status === "submitted" && detail.author_id !== me?.id && (
+                    <>
+                      {(detail.kind === "project_completion" ? canApproveCompletionReport(me) : canApproveWorkReport(me)) && (
+                        <>
+                          <button className="btn pine" type="button" onClick={() => onApprove(detail.id)}>{mn.action.approve}</button>
+                          <button className="btn danger" type="button" onClick={() => { setReasonFor(detail.id); setReason(""); }}>{mn.action.requestRevision}</button>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {detail && detail.versions?.length > 0 && (
+                  <details className="report-history">
+                    <summary>{t.history}</summary>
+                    <ul>
+                      {detail.versions.map((version) => (
+                        <li key={version.id}>
+                          <strong>v{version.version_number}</strong>
+                          <span className="muted"> · {statusMap[version.status] || version.status} · {version.note || "—"}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+
+                <p className="muted" style={{ marginTop: 12 }}>{t.evidence}: {t.emptyBody}</p>
+              </>
+            ) : (
+              <div className="empty">{canWrite ? t.newWork : mn.empty.reports}</div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === "analytics" && (
+        <>
+          <div className="toolbar">
+            {reportKinds.map(([value, label]) => (
+              <button key={value} className={`btn ${kind === value ? "" : "ghost"}`} onClick={() => setKind(value)}>{label}</button>
+            ))}
+            <button
+              className="btn ghost"
+              onClick={() => {
+                const supabaseMode = dataBackend() === "supabase";
+                const useClientCsv = supabaseMode || !isAll || kind === "workload" || kind === "personal";
+                if (!useClientCsv) {
+                  download(`/reports/${kind}/?format=xlsx`, `memento-${kind}.xlsx`).catch((error) => catchError(error, toast));
+                  return;
+                }
+                const lines = [header, ...visibleAnalytics].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","));
+                const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.download = `memento-${kind}-${isAll ? "all" : brand}.csv`;
+                link.click();
+                URL.revokeObjectURL(link.href);
+              }}
+            >
+              CSV
+            </button>
+          </div>
+          <div className="card table-wrap table-scroll report-body">
+            {visibleAnalytics.length === 0 ? <div className="empty">{mn.empty.reports}</div> : (
+              <table className="table" style={{ minWidth: 640 }}>
+                <thead><tr>{header.map((cell) => <th key={cell}>{cell}</th>)}</tr></thead>
+                <tbody>{visibleAnalytics.map((row, index) => (
+                  <tr key={index}>{row.map((cell, cellIndex) => (
+                    <td key={cellIndex} title={String(cell)}>{cell}</td>
+                  ))}</tr>
+                ))}</tbody>
+              </table>
+            )}
+          </div>
+        </>
+      )}
+
+      {reasonFor && (
+        <Modal title={mn.action.requestRevision} onClose={() => setReasonFor(null)}>
+          <form
+            onSubmit={async (event: FormEvent) => {
+              event.preventDefault();
+              try {
+                await decideWrittenReport(reasonFor, "request_revision", reason);
+                setReasonFor(null);
+                toast(mn.toast.saved);
+                await reloadLists();
+                if (activeId === reasonFor) setDetail(await getWrittenReport(reasonFor));
+              } catch (error) {
+                catchError(error, toast);
+              }
+            }}
+            style={{ display: "grid", gap: 10 }}
+          >
+            <Field label={mn.field.reason}><textarea value={reason} onChange={(event) => setReason(event.target.value)} required /></Field>
+            <button className="btn danger" type="submit">{mn.action.requestRevision}</button>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

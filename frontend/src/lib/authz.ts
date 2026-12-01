@@ -105,6 +105,18 @@ export function canDecideApprovals(me: Me | null | undefined): boolean {
   return canAny(me, ["report.approve", "project.approve"]);
 }
 
+export function canApproveWorkReport(me: Me | null | undefined): boolean {
+  return can(me, "report.approve");
+}
+
+export function canApproveCompletionReport(me: Me | null | undefined): boolean {
+  return can(me, "project.approve");
+}
+
+export function canWriteReport(me: Me | null | undefined): boolean {
+  return can(me, "report.write");
+}
+
 export function canManageRecurrence(me: Me | null | undefined): boolean {
   return can(me, "project.recurrence.manage");
 }

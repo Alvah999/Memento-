@@ -337,6 +337,61 @@ class Notification(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class WrittenReport(models.Model):
+    KINDS = [("work", "Work"), ("project_completion", "Project completion")]
+    STATUSES = [
+        ("draft", "Draft"),
+        ("submitted", "Submitted"),
+        ("revision", "Revisions required"),
+        ("approved", "Approved"),
+    ]
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="written_reports")
+    kind = models.CharField(max_length=32, choices=KINDS, default="work")
+    status = models.CharField(max_length=20, choices=STATUSES, default="draft")
+    title = models.CharField(max_length=240, blank=True)
+    body_html = models.TextField(blank=True)
+    body_doc = models.JSONField(default=dict, blank=True)
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="written_reports")
+    task = models.ForeignKey(Task, null=True, blank=True, on_delete=models.SET_NULL, related_name="written_reports")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="written_reports")
+    current_version = models.PositiveIntegerField(default=1)
+    revision_reason = models.TextField(blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    published_to_management = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class WrittenReportVersion(models.Model):
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    report = models.ForeignKey(WrittenReport, on_delete=models.CASCADE, related_name="versions")
+    version_number = models.PositiveIntegerField()
+    title = models.CharField(max_length=240, blank=True)
+    body_html = models.TextField(blank=True)
+    body_doc = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=20)
+    note = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("report", "version_number")]
+
+
+class WrittenReportDecision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    report = models.ForeignKey(WrittenReport, on_delete=models.CASCADE, related_name="decisions")
+    action = models.CharField(max_length=32)
+    reason = models.TextField(blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class ProjectFinance(models.Model):
     project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="finance")
     contract_amount = models.DecimalField(max_digits=14, decimal_places=0, default=Decimal("0"))

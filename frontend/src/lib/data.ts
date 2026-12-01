@@ -68,6 +68,17 @@ import {
   supabaseWorkload,
 } from "./supabase/mutations";
 import {
+  supabaseDecideWrittenReport,
+  supabaseGetWrittenReport,
+  supabaseListWrittenReports,
+  supabaseSaveWrittenReport,
+  supabaseSubmitWrittenReport,
+  type WrittenReportDetail,
+  type WrittenReportKind,
+  type WrittenReportListItem,
+  type WrittenReportStatus,
+} from "./supabase/reports";
+import {
   supabaseDashboardSummary,
   supabaseListApprovals,
   supabaseListAttachments,
@@ -344,6 +355,68 @@ export async function updateProjectSchedule(
 export async function getReportTable(kind: string): Promise<{ header: string[]; rows: string[][] }> {
   if (dataBackend() === "supabase") return supabaseReportTable(kind);
   return api(`/reports/${kind}/`);
+}
+
+export type { WrittenReportDetail, WrittenReportKind, WrittenReportListItem, WrittenReportStatus };
+
+export async function listWrittenReports(
+  scope: "mine" | "inbox" | "management" | "all" = "mine",
+): Promise<WrittenReportListItem[]> {
+  if (dataBackend() === "supabase") return supabaseListWrittenReports(scope);
+  const data = await api<{ results: WrittenReportListItem[] }>(`/written-reports/?scope=${scope}`);
+  return data.results;
+}
+
+export async function getWrittenReport(reportId: string): Promise<WrittenReportDetail> {
+  if (dataBackend() === "supabase") return supabaseGetWrittenReport(reportId);
+  return api(`/written-reports/${reportId}/`);
+}
+
+export async function saveWrittenReport(input: {
+  reportId?: string | null;
+  title: string;
+  bodyHtml: string;
+  bodyDoc?: unknown;
+  kind?: WrittenReportKind;
+  projectId?: string | null;
+  taskId?: string | null;
+}): Promise<{ id: string; status: WrittenReportStatus; current_version: number; updated_at: string }> {
+  if (dataBackend() === "supabase") return supabaseSaveWrittenReport(input);
+  return api("/written-reports/", {
+    method: input.reportId ? "PATCH" : "POST",
+    body: {
+      id: input.reportId,
+      title: input.title,
+      body_html: input.bodyHtml,
+      body_doc: input.bodyDoc || {},
+      kind: input.kind || "work",
+      project_id: input.projectId || null,
+      task_id: input.taskId || null,
+    },
+  });
+}
+
+export async function submitWrittenReport(reportId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSubmitWrittenReport(reportId);
+    return;
+  }
+  await api(`/written-reports/${reportId}/submit/`, { method: "POST", body: {} });
+}
+
+export async function decideWrittenReport(
+  reportId: string,
+  action: "approve" | "request_revision",
+  reason = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDecideWrittenReport(reportId, action, reason);
+    return;
+  }
+  await api(`/written-reports/${reportId}/decide/`, {
+    method: "POST",
+    body: { action, reason },
+  });
 }
 
 export async function listAttachments(): Promise<AttachmentListRow[]> {
