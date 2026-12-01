@@ -131,7 +131,8 @@ export function AdminControlPage() {
         <div>
           <h1>Admin Control</h1>
           <p className="muted">
-            Full org control for {me.email}. Signup and gated login alerts also go to aaminkhuslen@gmail.com.
+            Full org control for {me.email}. MFA (aal2) is required. Signup and gated login alerts also go to
+            aaminkhuslen@gmail.com.
           </p>
         </div>
         <div className="row gap">
