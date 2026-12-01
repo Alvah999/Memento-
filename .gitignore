@@ -30,3 +30,4 @@ __pycache__/
 # Supabase CLI local metadata (never commit)
 supabase/.temp/
 .venv/
+backend/supabase/.temp/
