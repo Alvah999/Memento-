@@ -29,6 +29,8 @@ export const taskStatus: Record<string, string> = {
 export const projectStatus: Record<string, string> = {
   planned: i18nMn.projects.status.planned,
   in_progress: i18nMn.projects.status.in_progress,
+  review: i18nMn.projects.status.review,
+  revision: i18nMn.projects.status.revision,
   done: i18nMn.projects.status.done,
   published: i18nMn.projects.status.published,
 };

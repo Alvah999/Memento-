@@ -53,7 +53,12 @@ import {
   supabaseCreateBrand,
   supabaseCreateExternalLink,
   supabaseCreateTask,
+  supabaseDeleteCalendarEvent,
+  supabaseEditProjectOccurrence,
   supabaseProjectAction,
+  supabaseSetCalendarRecurrence,
+  supabaseSetProjectRecurrence,
+  supabaseUpdateCalendarEvent,
   supabaseRegistrationDecide,
   supabaseSearch,
   supabaseShareAttachment,
@@ -226,19 +231,103 @@ export async function createCalendarEvent(input: {
   startsAt: string;
   endsAt: string;
   projectId?: string | null;
-}): Promise<void> {
+  description?: string;
+  recurrence?: RecurrenceInput | null;
+}): Promise<{ id?: string }> {
   if (dataBackend() === "supabase") {
-    await supabaseCreateCalendarEvent(input);
-    return;
+    const created = await supabaseCreateCalendarEvent(input);
+    if (created.id && input.recurrence && input.recurrence.frequency !== "none") {
+      await supabaseSetCalendarRecurrence(created.id, input.recurrence);
+    }
+    return created;
   }
-  await api("/calendar/events/", {
+  const created = await api<{ id: string }>("/calendar/events/", {
     method: "POST",
     body: {
       title: input.title,
       project_id: input.projectId || null,
       starts_at: input.startsAt,
       ends_at: input.endsAt,
+      description: input.description || "",
     },
+  });
+  return created;
+}
+
+export async function updateCalendarEvent(
+  eventId: string,
+  input: {
+    title?: string;
+    startsAt?: string;
+    endsAt?: string;
+    projectId?: string | null;
+    description?: string;
+  },
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseUpdateCalendarEvent(eventId, input);
+    return;
+  }
+  await api(`/calendar/events/${eventId}/`, {
+    method: "PATCH",
+    body: {
+      title: input.title,
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+      project_id: input.projectId,
+      description: input.description,
+    },
+  });
+}
+
+export async function deleteCalendarEvent(eventId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDeleteCalendarEvent(eventId);
+    return;
+  }
+  await api(`/calendar/events/${eventId}/`, { method: "DELETE" });
+}
+
+export type RecurrenceInput = {
+  frequency: "none" | "daily" | "weekly" | "monthly" | "yearly";
+  interval?: number;
+  byweekday?: number[] | null;
+  endsOn?: string | null;
+  countLimit?: number | null;
+};
+
+export async function setProjectRecurrence(projectId: string, input: RecurrenceInput): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSetProjectRecurrence(projectId, input);
+  }
+}
+
+export async function setCalendarRecurrence(eventId: string, input: RecurrenceInput): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSetCalendarRecurrence(eventId, input);
+  }
+}
+
+export async function updateProjectSchedule(
+  projectId: string,
+  startDate: string,
+  dueDate: string,
+  scope: "this" | "future" | "all" = "this",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    if (scope === "this") {
+      await supabaseProjectAction(projectId, "update-schedule", {
+        start_date: startDate,
+        due_date: dueDate,
+      });
+    } else {
+      await supabaseEditProjectOccurrence(projectId, scope, { startDate, dueDate });
+    }
+    return;
+  }
+  await api(`/projects/${projectId}/update-schedule/`, {
+    method: "POST",
+    body: { start_date: startDate, due_date: dueDate },
   });
 }
 
@@ -406,13 +495,21 @@ export async function submitTaskReview(taskId: string, comment = ""): Promise<vo
 
 export async function runProjectAction(
   projectId: string,
-  action: "start" | "complete" | "archive",
+  action:
+    | "start"
+    | "approve"
+    | "request-completion"
+    | "request-revisions"
+    | "complete"
+    | "archive"
+    | "update-schedule",
+  payload: Record<string, unknown> = {},
 ): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseProjectAction(projectId, action);
+    await supabaseProjectAction(projectId, action, payload);
     return;
   }
-  await api(`/projects/${projectId}/${action}/`, { method: "POST", body: {} });
+  await api(`/projects/${projectId}/${action}/`, { method: "POST", body: payload });
 }
 
 export async function createExternalLink(input: {
@@ -545,9 +642,10 @@ export async function createProject(input: {
   due_date: string;
   contract_amount?: string | number | null;
   description?: string;
+  recurrence?: RecurrenceInput | null;
 }): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseCreateProject({
+    const created = await supabaseCreateProject({
       brandId: input.brand_id,
       name: input.name,
       primaryManagerId: input.primary_manager_id,
@@ -557,6 +655,9 @@ export async function createProject(input: {
       contractAmount: input.contract_amount,
       description: input.description,
     });
+    if (created?.id && input.recurrence && input.recurrence.frequency !== "none") {
+      await supabaseSetProjectRecurrence(created.id, input.recurrence);
+    }
     return;
   }
   await api("/projects/", { method: "POST", body: input });

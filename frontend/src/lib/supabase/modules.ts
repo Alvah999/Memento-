@@ -669,8 +669,8 @@ export async function supabaseCreateCalendarEvent(input: {
   endsAt: string;
   projectId?: string | null;
   description?: string;
-}): Promise<void> {
-  const { error } = await getSupabase().rpc("rpc_create_calendar_event", {
+}): Promise<{ id: string }> {
+  const { data, error } = await getSupabase().rpc("rpc_create_calendar_event", {
     p_title: input.title,
     p_starts_at: input.startsAt,
     p_ends_at: input.endsAt,
@@ -678,6 +678,8 @@ export async function supabaseCreateCalendarEvent(input: {
     p_description: input.description || "",
   });
   if (error) mapSupabaseError(error);
+  const row = data as { id?: string } | null;
+  return { id: String(row?.id || "") };
 }
 
 export type ReportTable = { header: string[]; rows: string[][] };
