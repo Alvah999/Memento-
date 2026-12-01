@@ -6,6 +6,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useParams,
   useSearchParams,
 } from "react-router-dom";
 import {
@@ -95,7 +96,7 @@ export function AdminConsole() {
   }, [isSuperAdmin]);
 
   const title = useMemo(() => {
-    const hit = NAV.find((item) => location.pathname.includes(`/control/${item.path}`));
+    const hit = NAV.find((item) => location.pathname.includes(`/admin/${item.path}`));
     return hit ? t(hit.labelKey) : t("admin.title");
   }, [location.pathname, t]);
 
@@ -116,7 +117,7 @@ export function AdminConsole() {
   return (
     <div className={`sa-console${open ? " is-open" : ""}`}>
       <aside className="sa-rail" aria-label={t("admin.title")}>
-        <NavLink to="/control/overview" className="sa-logo" title="MEMENTOS" aria-label="MEMENTOS">
+        <NavLink to="/admin/overview" className="sa-logo" title="MEMENTOS" aria-label="MEMENTOS">
           <MementosLogo variant="mark" className="mementos-m-logo" />
         </NavLink>
         <nav className="sa-nav">
@@ -125,7 +126,7 @@ export function AdminConsole() {
             return (
               <NavLink
                 key={item.path}
-                to={`/control/${item.path}`}
+                to={`/admin/${item.path}`}
                 title={t(item.labelKey)}
                 aria-label={t(item.labelKey)}
               >
@@ -177,6 +178,10 @@ export function AdminConsole() {
             <Route path="overview" element={<OverviewPanel board={board} t={t} />} />
             <Route
               path="requests"
+              element={<RequestsPanel board={board} reload={load} toast={toast} t={t} />}
+            />
+            <Route
+              path="requests/:id"
               element={<RequestsPanel board={board} reload={load} toast={toast} t={t} />}
             />
             <Route path="users" element={<UsersPanel board={board} reload={load} toast={toast} t={t} />} />
@@ -268,7 +273,8 @@ function RequestsPanel({
   t: (k: string) => string;
 }) {
   const [params] = useSearchParams();
-  const focusId = params.get("id");
+  const route = useParams();
+  const focusId = route.id || params.get("id");
   const [openId, setOpenId] = useState<string | null>(focusId);
   const [role, setRole] = useState("employee");
   const [brandId, setBrandId] = useState("");
@@ -425,6 +431,26 @@ function UsersPanel({
     if (error) mapSupabaseError(error);
   }
 
+  async function authUserOp(userId: string, action: "reset_password" | "revoke_sessions") {
+    const { data: sessionData } = await getSupabase().auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) throw new Error("unauthorized");
+    const base = import.meta.env.VITE_SUPABASE_URL as string;
+    const res = await fetch(`${base}/functions/v1/admin-user-ops`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+          import.meta.env.VITE_SUPABASE_ANON_KEY ||
+          "") as string,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action, user_id: userId }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(payload.error || "auth_op_failed");
+  }
+
   async function run(action: string, row: MemberRow) {
     try {
       if (action === "edit") {
@@ -432,11 +458,16 @@ function UsersPanel({
         setMenuId(null);
         return;
       }
+      if (action === "change_role") {
+        setDrawer(row);
+        setMenuId(null);
+        return;
+      }
       if (action === "suspend") await setMembership(row.user_id, row.role, "suspended");
       if (action === "restore") await setMembership(row.user_id, row.role, "active");
       if (action === "assign_brand") await userAction(row.user_id, "assign_brand");
-      if (action === "reset_password") await userAction(row.user_id, "reset_password");
-      if (action === "revoke_sessions") await userAction(row.user_id, "revoke_sessions");
+      if (action === "reset_password") await authUserOp(row.user_id, "reset_password");
+      if (action === "revoke_sessions") await authUserOp(row.user_id, "revoke_sessions");
       if (action === "delete") await userAction(row.user_id, "deactivate", "DELETE");
       toast(t("admin.toast.saved"));
       setMenuId(null);
@@ -502,6 +533,9 @@ function UsersPanel({
                       <div className="sa-menu-pop">
                         <button type="button" onClick={() => void run("edit", row)}>
                           {t("admin.menu.edit")}
+                        </button>
+                        <button type="button" onClick={() => void run("change_role", row)}>
+                          {t("admin.menu.changeRole")}
                         </button>
                         <button type="button" onClick={() => void run("suspend", row)}>
                           {t("admin.menu.suspend")}
@@ -586,7 +620,11 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
   const [total, setTotal] = useState(0);
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+  const [adding, setAdding] = useState(false);
   const limit = 25;
+  const canWrite = table === "holidays" || table === "brands";
+  const canDelete = table === "holidays" || table === "notifications" || table === "attachments";
 
   async function loadTables() {
     const { data, error } = await getSupabase().rpc("rpc_admin_list_tables");
@@ -650,6 +688,29 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
     }
   }
 
+  async function saveRow(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const row: Record<string, string> = {};
+    form.forEach((value, key) => {
+      row[key] = String(value);
+    });
+    try {
+      const { error } = await getSupabase().rpc("rpc_admin_table_upsert", {
+        p_table: table,
+        p_row: row,
+        p_id: editing?.id ? String(editing.id) : null,
+      });
+      if (error) mapSupabaseError(error);
+      toast(t("admin.toast.saved"));
+      setAdding(false);
+      setEditing(null);
+      await loadRows(offset);
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
+
   const cols = rows[0] ? Object.keys(rows[0]).slice(0, 6) : ["id"];
 
   return (
@@ -671,6 +732,11 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
         <button type="button" className="sa-icon-btn" onClick={() => void loadRows(0)}>
           <FileText size={16} />
         </button>
+        {canWrite && (
+          <button type="button" className="sa-icon-btn" title={t("admin.add")} onClick={() => setAdding(true)}>
+            +
+          </button>
+        )}
         <button type="button" className="sa-icon-btn" onClick={exportCsv} title={t("admin.export")}>
           <FolderOpen size={16} />
         </button>
@@ -715,7 +781,17 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
                     <button type="button" className="sa-act" onClick={() => setDetail(row)} title={t("admin.details")}>
                       <FileText size={14} />
                     </button>
-                    {(table === "holidays" || table === "notifications") && (
+                    {canWrite && (
+                      <button
+                        type="button"
+                        className="sa-act"
+                        onClick={() => setEditing(row)}
+                        title={t("admin.menu.edit")}
+                      >
+                        <MoreHorizontal size={14} />
+                      </button>
+                    )}
+                    {canDelete && (
                       <button
                         type="button"
                         className="sa-act bad"
@@ -739,11 +815,38 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
           </tbody>
         </table>
       </div>
-      {detail && (
+      {(detail || editing || adding) && (
         <>
-          <button type="button" className="sa-drawer-backdrop" aria-label="close" onClick={() => setDetail(null)} />
+          <button
+            type="button"
+            className="sa-drawer-backdrop"
+            aria-label="close"
+            onClick={() => {
+              setDetail(null);
+              setEditing(null);
+              setAdding(false);
+            }}
+          />
           <aside className="sa-drawer">
-            <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.8rem" }}>{JSON.stringify(detail, null, 2)}</pre>
+            {detail && !editing && !adding && (
+              <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.8rem" }}>{JSON.stringify(detail, null, 2)}</pre>
+            )}
+            {(editing || adding) && canWrite && (
+              <form className="stack gap" onSubmit={(e) => void saveRow(e)}>
+                {table === "holidays" && (
+                  <>
+                    <input name="date" type="date" defaultValue={String(editing?.date || "")} required aria-label="date" />
+                    <input name="name" defaultValue={String(editing?.name || "")} required aria-label="name" />
+                  </>
+                )}
+                {table === "brands" && (
+                  <input name="name" defaultValue={String(editing?.name || "")} required aria-label="name" />
+                )}
+                <button className="btn" type="submit">
+                  {t("admin.confirm")}
+                </button>
+              </form>
+            )}
           </aside>
         </>
       )}
@@ -753,22 +856,37 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
 
 function FilesPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void; t: (k: string) => string }) {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+
+  async function load() {
+    const { data, error } = await getSupabase().rpc("rpc_admin_table_rows", {
+      p_table: "attachments",
+      p_limit: 50,
+      p_offset: 0,
+      p_q: "",
+    });
+    if (error) mapSupabaseError(error);
+    setRows(((data as { rows?: Record<string, unknown>[] })?.rows) || []);
+  }
+
   useEffect(() => {
-    void (async () => {
-      try {
-        const { data, error } = await getSupabase().rpc("rpc_admin_table_rows", {
-          p_table: "attachments",
-          p_limit: 50,
-          p_offset: 0,
-          p_q: "",
-        });
-        if (error) mapSupabaseError(error);
-        setRows(((data as { rows?: Record<string, unknown>[] })?.rows) || []);
-      } catch (error) {
-        catchError(error, toast);
-      }
-    })();
+    void load().catch((error) => catchError(error, toast));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toast]);
+
+  async function remove(id: string) {
+    try {
+      const { error } = await getSupabase().rpc("rpc_admin_table_delete", {
+        p_table: "attachments",
+        p_id: id,
+        p_confirm: "DELETE",
+      });
+      if (error) mapSupabaseError(error);
+      toast(t("admin.toast.saved"));
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
 
   return (
     <div className="sa-table-wrap">
@@ -779,6 +897,7 @@ function FilesPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void
             <th>mime</th>
             <th>size</th>
             <th>{t("admin.col.time")}</th>
+            <th />
           </tr>
         </thead>
         <tbody>
@@ -788,11 +907,21 @@ function FilesPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void
               <td>{String(row.mime ?? "—")}</td>
               <td>{String(row.size ?? "—")}</td>
               <td>{row.created_at ? new Date(String(row.created_at)).toLocaleString() : "—"}</td>
+              <td>
+                <button
+                  type="button"
+                  className="sa-act bad"
+                  title={t("admin.menu.delete")}
+                  onClick={() => void remove(String(row.id))}
+                >
+                  <X size={14} />
+                </button>
+              </td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={4} className="sa-empty">
+              <td colSpan={5} className="sa-empty">
                 —
               </td>
             </tr>
@@ -864,7 +993,15 @@ function SettingsPanel({ board, t }: { board: Board; t: (k: string) => string })
           </tr>
           <tr>
             <th>{t("admin.authNote")}</th>
-            <td>MFA /a2</td>
+            <td>MFA aal2</td>
+          </tr>
+          <tr>
+            <th>{t("admin.notifyChannel")}</th>
+            <td>{board.notify?.channel || "—"}</td>
+          </tr>
+          <tr>
+            <th>path</th>
+            <td>/admin</td>
           </tr>
         </tbody>
       </table>

@@ -63,7 +63,7 @@ def notify_signup_request(*, email: str, name: str, request_id: str | None = Non
             f"Name: {name or '—'}\n"
             f"Email: {email}\n"
             f"Request ID: {request_id or '—'}\n\n"
-            "SPA control: https://mementosadmin.vercel.app/control\n"
+            "SPA admin: https://mementosadmin.vercel.app/admin\n"
             "Django admin: https://memento-os-api.vercel.app/admin/\n"
         ),
     )
@@ -83,7 +83,7 @@ def notify_login_request(*, email: str, reason: str) -> bool:
             "A gated login attempt was recorded.\n\n"
             f"Email: {normalized}\n"
             f"Reason: {reason}\n\n"
-            "SPA control: https://mementosadmin.vercel.app/control\n"
+            "SPA admin: https://mementosadmin.vercel.app/admin\n"
         ),
     )
     if sent:

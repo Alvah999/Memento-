@@ -18,7 +18,7 @@ MEMENTO OS ships on **Vercel only**. Cloudflare Workers / Pages are retired for 
 ## API + Admin (`backend`)
 
 - WSGI entry: `config/wsgi.py`
-- Admin dashboard: `/admin/` (Django admin) + SPA `/control` (Super Admin control board)
+- Admin dashboard: Django `/admin/` + SPA `/admin` (Super Admin control center; `/control` redirects)
 - Login: `aaminkhuslen@gmail.com` (staff/superuser on `accounts_user` and Supabase `super_admin`)
 - Signup / gated login alerts go to `aaminkhuslen@gmail.com` (Edge `admin-notify` + optional Django SMTP)
 - Required env: `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `SUPABASE_DB_URL` (or `DATABASE_URL`), `DJANGO_CSRF_TRUSTED_ORIGINS`, optional `DJANGO_CROSS_SITE_COOKIES=1`, optional `ADMIN_NOTIFY_EMAIL` / `EMAIL_HOST*`

@@ -40,6 +40,7 @@ export const admin = {
   },
   menu: {
     edit: "Edit",
+    changeRole: "Change role",
     suspend: "Suspend",
     restore: "Restore",
     assignBrand: "Assign brand",
@@ -47,6 +48,8 @@ export const admin = {
     revokeSessions: "Revoke sessions",
     delete: "Delete",
   },
+  add: "Add",
+  notifyChannel: "Notify",
   toast: {
     approved: "Approved",
     rejected: "Rejected",

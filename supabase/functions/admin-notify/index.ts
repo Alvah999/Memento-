@@ -58,7 +58,17 @@ function subjectFor(body: NotifyBody): string {
 
 function reviewUrl(requestId: string): string {
   const id = scrub(requestId, 80);
-  return id ? `${APP_URL}/control/requests?id=${encodeURIComponent(id)}` : `${APP_URL}/control/requests`;
+  return id ? `${APP_URL}/admin/requests/${encodeURIComponent(id)}` : `${APP_URL}/admin/requests`;
+}
+
+function logoHtml(): string {
+  // Inline MEMENTOS mark — no external asset dependency in mail clients.
+  return `<div style="margin:0 0 16px 0">
+    <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+      <td style="width:36px;height:36px;border-radius:10px;background:#7955BD;color:#fff;font:700 18px Georgia,serif;text-align:center;vertical-align:middle">M</td>
+      <td style="padding-left:10px;font:700 16px Georgia,serif;color:#1b1630;letter-spacing:0.04em">MEMENTOS</td>
+    </tr></table>
+  </div>`;
 }
 
 function htmlFor(body: NotifyBody): string {
@@ -71,19 +81,20 @@ function htmlFor(body: NotifyBody): string {
   if (type === "applicant_decision") {
     const status = escapeHtml(body.status, 20) || "update";
     const role = escapeHtml(body.role, 40) || "—";
-    return `<p>Your registration was <strong>${status}</strong>.</p>
+    return `${logoHtml()}
+      <p>Your registration was <strong>${status}</strong>.</p>
       <p>Name: ${name}<br/>Email: ${email}<br/>Role: ${role}</p>`;
   }
 
   if (type === "password_reset_request") {
-    return `<p>A Super Admin queued a password reset for ${email}.</p>`;
+    return `${logoHtml()}<p>A Super Admin queued a password reset for ${email}.</p>`;
   }
 
   const url = escapeHtml(reviewUrl(requestId), 240);
-  return `
+  return `${logoHtml()}
     <p>New registration request</p>
     <p>Name: <strong>${name}</strong><br/>Email: <strong>${email}</strong><br/>Date: ${created}</p>
-    <p><a href="${url}" style="display:inline-block;padding:10px 14px;border-radius:8px;background:#7955BD;color:#fff;text-decoration:none">Review request</a></p>
+    <p><a href="${url}" style="display:inline-block;padding:10px 14px;border-radius:8px;background:#7955BD;color:#fff;text-decoration:none">Review Request</a></p>
   `;
 }
 
@@ -93,12 +104,12 @@ function textFor(body: NotifyBody): string {
     return `Registration ${scrub(body.status, 20)}\nEmail: ${scrub(body.email)}\n`;
   }
   return [
-    "MEMENTO OS admin alert",
+    "MEMENTOS admin alert",
     `Type: ${type}`,
     `Email: ${scrub(body.email) || "—"}`,
     `Name: ${scrub(body.name) || "—"}`,
     `Request ID: ${scrub(body.request_id) || "—"}`,
-    `Review: ${reviewUrl(scrub(body.request_id))}`,
+    `Review Request: ${reviewUrl(scrub(body.request_id))}`,
   ].join("\n");
 }
 

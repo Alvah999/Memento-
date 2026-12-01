@@ -43,6 +43,7 @@ export type Board = {
   pending_registrations: PendingRow[];
   members: MemberRow[];
   brands?: BrandRow[];
+  notify?: { channel?: string; admin_path?: string };
   recent_login_attempts: { id: string; email: string; success: boolean; created_at: string }[];
   recent_audit?: {
     id: string;

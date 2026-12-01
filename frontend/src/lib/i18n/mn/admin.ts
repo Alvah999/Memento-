@@ -40,6 +40,7 @@ export const admin = {
   },
   menu: {
     edit: "Засах",
+    changeRole: "Эрх солих",
     suspend: "Түдгэлзүүлэх",
     restore: "Сэргээх",
     assignBrand: "Брэнд оноох",
@@ -47,6 +48,8 @@ export const admin = {
     revokeSessions: "Session цуцлах",
     delete: "Устгах",
   },
+  add: "Нэмэх",
+  notifyChannel: "Мэдэгдэл",
   toast: {
     approved: "Зөвшөөрсөн",
     rejected: "Татгалзсан",

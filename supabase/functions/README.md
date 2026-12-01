@@ -9,6 +9,7 @@ supabase functions deploy <name> --project-ref rtlmuclxvwdmoziwnzri
 | Function | Purpose |
 | --- | --- |
 | `admin-notify` | Resend path (`verify_jwt=false`); requires Edge secrets below |
+| `admin-user-ops` | Super Admin password recovery + global session revoke (`verify_jwt=true`) |
 | `registration-decide` | Stub for privileged registration decisions |
 
 Service role stays in function secrets — never in the SPA.  

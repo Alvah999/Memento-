@@ -82,7 +82,7 @@ const WORKSPACE_NAV: NavDef[] = [
 /** Management section — collapsible, permission-aware. */
 const MANAGEMENT_NAV: NavDef[] = [
   {
-    path: "/control/overview",
+    path: "/admin/overview",
     labelKey: "nav.adminControl",
     icon: Shield,
     visible: (me) => me.role === "super_admin",
@@ -156,7 +156,8 @@ export function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
-          <Route path="/control/*" element={<Guard><AdminConsole /></Guard>} />
+          <Route path="/admin/*" element={<Guard><AdminConsole /></Guard>} />
+          <Route path="/control/*" element={<Navigate to="/admin/overview" replace />} />
           <Route path="/*" element={<Guard><Shell /></Guard>} />
         </Routes>
         {note && <div className={`toast ${note.bad ? "bad" : ""}`} role="status">{note.text}</div>}

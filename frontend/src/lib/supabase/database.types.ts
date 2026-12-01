@@ -277,6 +277,10 @@ export type Database = {
         Args: { p_table: string; p_id: string; p_confirm?: string };
         Returns: Json;
       };
+      rpc_admin_table_upsert: {
+        Args: { p_table: string; p_row: Json; p_id?: string | null };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
