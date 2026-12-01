@@ -1377,13 +1377,15 @@ class ReportView(APIView):
     @guard
     def get(self, request, kind):
         membership = membership_for(request.user)
+        # Match SPA: employees with report.write get projects/tasks/personal only.
+        # Finance-bearing and org-wide kinds stay manager-tier.
         if kind == "personal":
             require_roles(membership, INTERNAL)
-        elif kind == "finance":
+        elif kind in {"projects", "tasks"}:
+            require_permission(membership, "report.write")
+        elif kind in {"employees", "brands", "finance", "combined"}:
             require_roles(membership, MANAGERS)
         else:
-            require_permission(membership, "report.write")
-        if kind not in {"projects", "tasks", "employees", "brands", "finance", "combined", "personal"}:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
         date_from = parse_date(request.GET.get("date_from") or "")
         date_to = parse_date(request.GET.get("date_to") or "")
