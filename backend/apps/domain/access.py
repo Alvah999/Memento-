@@ -87,12 +87,36 @@ def person(user):
     }
 
 
-def rbac_matrix_for(role: str) -> dict:
+def rbac_matrix_for(role: str, organization_id=None) -> dict:
     if role == "super_admin":
         return {key: True for key in next(iter(RBAC_DEFAULTS.values()))}
     if role == "client":
         return {key: False for key in next(iter(RBAC_DEFAULTS.values()))}
-    return dict(RBAC_DEFAULTS.get(role, {}))
+    matrix = dict(RBAC_DEFAULTS.get(role, {}))
+    if organization_id is None or role not in RBAC_DEFAULTS:
+        return matrix
+    # Prefer persisted org matrix when the Supabase role_permissions table exists.
+    try:
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                select permission, allowed
+                from public.role_permissions
+                where organization_id = %s and role::text = %s
+                """,
+                [str(organization_id), role],
+            )
+            rows = cursor.fetchall()
+        if rows:
+            for permission, allowed in rows:
+                if permission in matrix:
+                    matrix[permission] = bool(allowed)
+    except Exception:
+        # SQLite / missing table: keep compiled defaults.
+        pass
+    return matrix
 
 
 def has_permission(membership, permission: str) -> bool:
@@ -100,7 +124,8 @@ def has_permission(membership, permission: str) -> bool:
         return True
     if membership.role == "client":
         return False
-    return bool(rbac_matrix_for(membership.role).get(permission, False))
+    matrix = rbac_matrix_for(membership.role, getattr(membership, "organization_id", None))
+    return bool(matrix.get(permission, False))
 
 
 def require_permission(membership, permission: str):
@@ -110,7 +135,7 @@ def require_permission(membership, permission: str):
 
 def me_payload(user, membership):
     role = membership.role
-    matrix = rbac_matrix_for(role)
+    matrix = rbac_matrix_for(role, membership.organization_id)
     manage = any(
         matrix.get(key)
         for key in (
@@ -135,7 +160,7 @@ def me_payload(user, membership):
             "timezone": membership.organization.timezone,
         },
         "permissions": {
-            "finance": role in MANAGERS or matrix.get("report.write", False),
+            "finance": role in MANAGERS,
             "approve": matrix.get("project.approve", False) or matrix.get("report.approve", False),
             "manage": True if role == "super_admin" else manage,
             "org_settings": role in {"super_admin", "ceo"},

@@ -1222,7 +1222,8 @@ class FinanceSummaryView(APIView):
     @guard
     def get(self, request):
         membership = membership_for(request.user)
-        require_permission(membership, "report.write")
+        # Finance ledger remains manager-tier; report.write does not unlock money reads.
+        require_roles(membership, MANAGERS)
         rows = []
         totals = {key: Decimal("0") for key in ("contract_amount", "received", "receivable", "expense", "profit")}
         for project in project_detail_qs(membership).select_related("brand"):
@@ -1237,7 +1238,7 @@ class FinanceMutationView(APIView):
     @guard
     def post(self, request, project_id, kind):
         membership = membership_for(request.user)
-        require_permission(membership, "report.write")
+        require_roles(membership, MANAGERS)
         project = project_detail_qs(membership).filter(id=project_id).first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
@@ -1289,7 +1290,7 @@ class FinanceReverseView(APIView):
     @guard
     def post(self, request, entry_id):
         membership = membership_for(request.user)
-        require_permission(membership, "report.approve")
+        require_roles(membership, MANAGERS)
         reason = (request.data.get("reason") or "").strip()
         if not reason:
             raise ApiError(400, "validation", "Шалтгаан заавал.")
@@ -1378,6 +1379,8 @@ class ReportView(APIView):
         membership = membership_for(request.user)
         if kind == "personal":
             require_roles(membership, INTERNAL)
+        elif kind == "finance":
+            require_roles(membership, MANAGERS)
         else:
             require_permission(membership, "report.write")
         if kind not in {"projects", "tasks", "employees", "brands", "finance", "combined", "personal"}:

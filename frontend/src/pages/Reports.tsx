@@ -19,7 +19,7 @@ const kinds = [
 
 export function ReportsPage() {
   const { me, toast } = useApp();
-  const finance = Boolean(me?.permissions.finance) || can(me, "report.write");
+  const finance = Boolean(me?.permissions.finance);
   const canWrite = canSeeReports(me);
   const { brand, isAll, matches } = useBrand();
   const reportKinds = finance

@@ -22,7 +22,13 @@ Editable permission matrix for CEO / Manager / Employee. Super Admin retains ful
 ## Runtime
 
 - Frontend: `frontend/src/lib/authz.ts` (`can`, helpers)
-- Supabase: `has_permission()`, `rpc_me().permissions.matrix`, write policies + RPCs (migrations 36–37)
-- Django: `apps.domain.access.has_permission` / `require_permission`
+- Supabase: `has_permission()`, `rpc_me().permissions.matrix`, write policies + RPCs (migrations 36–38)
+- Django: `apps.domain.access.has_permission` / `require_permission` (loads `public.role_permissions` when present)
+
+## Hard boundaries
+
+- `report.write` does **not** unlock finance ledger mutations; money movement stays manager-tier + MFA on `rpc_post_ledger`.
+- Free-form PostgREST `projects` UPDATE stays disabled; schedule/status changes go through gated actions/RPCs.
+- `project.approve` does not grant schedule rewrite.
 
 Changes refresh via `rpc_me` (admin Save calls `refresh()`; other sessions refresh on window focus).
