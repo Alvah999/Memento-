@@ -101,6 +101,14 @@ function ganttTicks(min: number, max: number) {
   return ticks;
 }
 
+function sortProjects(list: Project[], sortKey: "due_date" | "name" | "status") {
+  return [...list].sort((a, b) => {
+    if (sortKey === "name") return a.name.localeCompare(b.name);
+    if (sortKey === "status") return a.status.localeCompare(b.status);
+    return String(a.due_date).localeCompare(String(b.due_date));
+  });
+}
+
 function barStyle(row: Project, min: number, max: number) {
   const start = row.start_date ? dayMs(row.start_date) : min;
   const end = row.due_date ? dayMs(row.due_date) : start + 86400000;
@@ -215,21 +223,32 @@ export function ProjectsPage() {
     });
   }, [rows, matches, query, statusFilter, showArchived]);
 
-  const activeRows = useMemo(() => {
-    const list = scoped.filter((row) => ACTIVE_STATUSES.has(row.status));
-    return [...list].sort((a, b) => {
-      if (sortKey === "name") return a.name.localeCompare(b.name);
-      if (sortKey === "status") return a.status.localeCompare(b.status);
-      return String(a.due_date).localeCompare(String(b.due_date));
-    });
-  }, [scoped, sortKey]);
+  const activeRows = useMemo(
+    () => sortProjects(scoped.filter((row) => ACTIVE_STATUSES.has(row.status)), sortKey),
+    [scoped, sortKey],
+  );
 
   const completedRows = useMemo(() => {
-    const list = scoped.filter((row) => row.status === "done");
+    // Ignore statusFilter so the completed toggle/section always has the full completed set.
+    const needle = query.trim().toLowerCase();
+    const list = rows.filter((row) => {
+      if (row.status !== "done") return false;
+      if (!matches(row.brand.name)) return false;
+      if (!showArchived && row.archived) return false;
+      if (!needle) return true;
+      return [row.name, row.brand.name, row.manager?.name || ""].join(" ").toLowerCase().includes(needle);
+    });
     return [...list].sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
-  }, [scoped]);
+  }, [rows, matches, query, showArchived]);
 
-  const visible = showCompleted ? [...activeRows, ...completedRows] : activeRows;
+  // Status=done uses the completed set; otherwise main views stay on active lifecycle rows.
+  // showCompleted only adds completed into non-list views; list keeps a separate section.
+  const visible = useMemo(() => {
+    if (statusFilter === "done") return completedRows;
+    if (statusFilter !== "all") return sortProjects(scoped, sortKey);
+    if (showCompleted && view !== "list") return [...activeRows, ...completedRows];
+    return activeRows;
+  }, [statusFilter, completedRows, scoped, showCompleted, view, activeRows, sortKey]);
   const range = useMemo(() => timelineRange(visible), [visible]);
   const ticks = useMemo(() => ganttTicks(range.min, range.max), [range]);
 
@@ -456,7 +475,7 @@ export function ProjectsPage() {
         </div>
       )}
 
-      {!loading && !loadError && showCompleted && completedRows.length > 0 && view === "list" && (
+      {!loading && !loadError && showCompleted && statusFilter !== "done" && completedRows.length > 0 && view === "list" && (
         <section className="card" style={{ marginTop: 16 }}>
           <h2>{projectsI18n.completed}</h2>
           <ul className="mementos-widget-list">

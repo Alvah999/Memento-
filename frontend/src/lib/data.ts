@@ -237,7 +237,17 @@ export async function createCalendarEvent(input: {
   if (dataBackend() === "supabase") {
     const created = await supabaseCreateCalendarEvent(input);
     if (created.id && input.recurrence && input.recurrence.frequency !== "none") {
-      await supabaseSetCalendarRecurrence(created.id, input.recurrence);
+      try {
+        await supabaseSetCalendarRecurrence(created.id, input.recurrence);
+      } catch (error) {
+        // Roll back the parent event so retry does not create a duplicate series root.
+        try {
+          await supabaseDeleteCalendarEvent(created.id);
+        } catch {
+          /* best-effort */
+        }
+        throw error;
+      }
     }
     return created;
   }
@@ -656,7 +666,16 @@ export async function createProject(input: {
       description: input.description,
     });
     if (created?.id && input.recurrence && input.recurrence.frequency !== "none") {
-      await supabaseSetProjectRecurrence(created.id, input.recurrence);
+      try {
+        await supabaseSetProjectRecurrence(created.id, input.recurrence);
+      } catch (error) {
+        // Retry once; project rows are kept (history) but surface the failure so the user can re-open settings.
+        try {
+          await supabaseSetProjectRecurrence(created.id, input.recurrence);
+        } catch {
+          throw error;
+        }
+      }
     }
     return;
   }

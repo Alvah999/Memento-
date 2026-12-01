@@ -17,6 +17,7 @@ import { canUpdateCalendar, canUpdateSchedule } from "../lib/authz";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
 import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceFields";
 import { Field, Modal } from "../ui";
+import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
 
 type Item = {
   kind: string;
@@ -35,16 +36,6 @@ type Project = {
   start_date?: string | null;
   due_date?: string | null;
 };
-
-function toLocalDateTimeInput(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return { day: iso.slice(0, 10), time: "10:00" };
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return {
-    day: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-    time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
-  };
-}
 
 export function CalendarPage() {
   const { me, toast } = useApp();
@@ -118,11 +109,12 @@ export function CalendarPage() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
+      const day = String(form.get("day") || "");
       await createCalendarEvent({
         title: String(form.get("title") || ""),
         projectId: String(form.get("project_id") || "") || null,
-        startsAt: `${form.get("day")}T${form.get("start")}:00`,
-        endsAt: `${form.get("day")}T${form.get("end")}:00`,
+        startsAt: localWallToIso(day, String(form.get("start") || "10:00")),
+        endsAt: localWallToIso(day, String(form.get("end") || "11:00")),
         recurrence: parseRecurrenceForm(form),
       });
       setOpen(false);
@@ -144,16 +136,16 @@ export function CalendarPage() {
         await updateCalendarEvent(editing.id, {
           title: String(form.get("title") || editing.title),
           projectId: String(form.get("project_id") || "") || null,
-          startsAt: `${day}T${start}:00`,
-          endsAt: `${day}T${end}:00`,
+          startsAt: localWallToIso(day, start || "10:00"),
+          endsAt: localWallToIso(day, end || "11:00"),
         });
       } else if (editing.kind === "project") {
         // Project date changes require project.schedule.update — calendar.update alone is not enough.
         if (!canUpdateSchedule(me)) throw new Error("Төслийн хуваарь засах эрхгүй.");
         const project = projects.find((row) => row.id === editing.id);
-        const spanDays = project?.start_date && project?.due_date
-          ? Math.max(0, Math.round((dayMs(project.due_date) - dayMs(project.start_date)) / 86400000))
-          : Math.max(0, Math.round((dayMs(editing.end.slice(0, 10)) - dayMs(editing.start.slice(0, 10))) / 86400000));
+        const startKey = project?.start_date || toZonedDateTimeInput(editing.start).day;
+        const endKey = project?.due_date || toZonedDateTimeInput(editing.end).day;
+        const spanDays = Math.max(0, Math.round((dayMs(endKey) - dayMs(startKey)) / 86400000));
         const due = shiftDate(day, spanDays);
         await updateProjectSchedule(editing.id, day, due, editScope);
       } else {
@@ -237,8 +229,8 @@ export function CalendarPage() {
     });
   }, [cursor, selectedDay, scopedItems]);
 
-  const editDefaults = editing ? toLocalDateTimeInput(editing.start) : null;
-  const editEnd = editing ? toLocalDateTimeInput(editing.end) : null;
+  const editDefaults = editing ? toZonedDateTimeInput(editing.start) : null;
+  const editEnd = editing ? toZonedDateTimeInput(editing.end) : null;
 
   return (
     <div className="page">
