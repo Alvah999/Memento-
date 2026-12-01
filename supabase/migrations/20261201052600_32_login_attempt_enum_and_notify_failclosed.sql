@@ -159,7 +159,7 @@ begin
     else '[MEMENTO] Signup request — ' || coalesce(nullif(notify_email, ''), nullif(notify_name, ''), 'unknown')
   end;
   message := format(
-    E'MEMENTO OS admin alert\n\nType: %s\nEmail: %s\nName: %s\nRequest ID: %s\nAt: %s\n\nOpen Control: https://mementos-app.vercel.app/control\n',
+    E'MEMENTO OS admin alert\n\nType: %s\nEmail: %s\nName: %s\nRequest ID: %s\nAt: %s\n\nOpen Control: https://mementosadmin.vercel.app/control\n',
     notify_type,
     coalesce(nullif(notify_email, ''), '—'),
     coalesce(nullif(notify_name, ''), '—'),

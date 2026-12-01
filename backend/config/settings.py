@@ -173,13 +173,16 @@ REST_FRAMEWORK = {
 # Production CSRF origins: only MEMENTO SPA/API hosts. Localhost is DEBUG-only.
 # Do NOT trust https://memento-os.vercel.app — that project is an unrelated wallet dapp.
 _csrf_defaults = [
-    "https://memento-os-omega.vercel.app",
+    "https://mementosadmin.vercel.app",
     "https://memento-os-api.vercel.app",
-    "https://memento-os-aaminkhuslen-gmailcoms-projects.vercel.app",
+    "https://mementos-admin-aaminkhuslen-gmailcoms-projects.vercel.app",
     "https://memento-os-api-aaminkhuslen-gmailcoms-projects.vercel.app",
 ]
 _csrf_blocklist = {
     "https://memento-os.vercel.app",
+    "https://memento-os-omega.vercel.app",
+    "https://mementos-app.vercel.app",
+    "https://mementos-admin-app.vercel.app",
 }
 if DEBUG:
     _csrf_defaults = ["http://127.0.0.1:5173", "http://localhost:5173", *_csrf_defaults]
@@ -198,7 +201,7 @@ if not DEBUG:
 # Optional exact CORS extras (comma-separated). Prefer DJANGO_CSRF_TRUSTED_ORIGINS.
 _cors_extra = [o.strip() for o in os.environ.get("DJANGO_CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
 CORS_ALLOWED_ORIGINS = [o for o in _cors_extra if o.rstrip("/") not in _csrf_blocklist]
-# Cross-site SPA (memento-os-omega) → API (memento-os-api) needs SameSite=None on HTTPS.
+# Cross-site SPA (mementos-admin-app) → API (memento-os-api) needs SameSite=None on HTTPS.
 # Opt-in via env (set DJANGO_CROSS_SITE_COOKIES=1 on the dual-host Vercel API).
 _cross_site = os.environ.get("DJANGO_CROSS_SITE_COOKIES", "0") == "1"
 CSRF_COOKIE_SAMESITE = "None" if _cross_site else "Lax"

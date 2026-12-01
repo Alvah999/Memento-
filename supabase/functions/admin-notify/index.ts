@@ -47,7 +47,7 @@ function textFor(body: NotifyBody): string {
     `User ID: ${scrub(body.user_id, 80) || "—"}`,
     `At: ${scrub(body.created_at, 40) || new Date().toISOString()}`,
     "",
-    "Open Control: https://memento-os-omega.vercel.app/control",
+    "Open Control: https://mementosadmin.vercel.app/control",
   ].join("\n");
 }
 
