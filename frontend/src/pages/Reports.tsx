@@ -59,6 +59,7 @@ export function ReportsPage() {
   const finance = Boolean(me?.permissions.finance);
   const canWrite = canWriteReport(me);
   const canReview = canApproveWorkReport(me) || canApproveCompletionReport(me);
+  const canManagementLibrary = canReview;
   const [tab, setTab] = useState<Tab>(() => {
     if (params.get("report")) return "written";
     if (params.get("tab") === "inbox") return "inbox";
@@ -85,7 +86,8 @@ export function ReportsPage() {
   const [reason, setReason] = useState("");
   const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const saveTimer = useRef<number | null>(null);
-  const bootstrapped = useRef(false);
+  const reportIdRef = useRef<string | null>(null);
+  const saveGeneration = useRef(0);
   const evidenceInput = useRef<HTMLInputElement | null>(null);
 
   // Analytics (legacy tables)
@@ -103,7 +105,7 @@ export function ReportsPage() {
     const [m, i, mg, p] = await Promise.all([
       listWrittenReports("mine"),
       canReview ? listWrittenReports("inbox") : Promise.resolve([]),
-      canReview || canSeeReports(me) ? listWrittenReports("management") : Promise.resolve([]),
+      canManagementLibrary ? listWrittenReports("management") : Promise.resolve([]),
       listProjects(),
     ]);
     setMine(m);
@@ -111,21 +113,29 @@ export function ReportsPage() {
     setManagement(mg);
     setProjects(p.filter((row) => matches(row.brand.name)));
     setProjectNames(new Set(p.filter((row) => matches(row.brand.name)).map((row) => row.name)));
-  }, [canReview, me, matches]);
+  }, [canReview, canManagementLibrary, matches]);
 
   useEffect(() => {
     reloadLists().catch((error) => catchError(error, toast));
   }, [reloadLists, toast]);
 
   useEffect(() => {
+    reportIdRef.current = reportId;
+  }, [reportId]);
+
+  useEffect(() => {
     if (!activeId) {
       setDetail(null);
       return;
     }
-    getWrittenReport(activeId)
+    let cancelled = false;
+    const loadId = activeId;
+    getWrittenReport(loadId)
       .then((row) => {
+        if (cancelled) return;
         setDetail(row);
         setReportId(row.id);
+        reportIdRef.current = row.id;
         setTitle(row.title);
         setHtml(row.body_html || "<p></p>");
         setDoc(row.body_doc || {});
@@ -133,7 +143,10 @@ export function ReportsPage() {
         setComposeKind(row.kind);
         setComposing(row.status === "draft" || row.status === "revision");
       })
-      .catch((error) => catchError(error, toast));
+      .catch((error) => {
+        if (!cancelled) catchError(error, toast);
+      });
+    return () => { cancelled = true; };
   }, [activeId, toast]);
 
   useEffect(() => {
@@ -187,57 +200,72 @@ export function ReportsPage() {
     return rows;
   }, [rows, header, isAll, brand, kind, projectNames]);
 
+  function clearSaveTimer() {
+    if (saveTimer.current) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    saveGeneration.current += 1;
+  }
+
   function scheduleSave(next: { title?: string; html?: string; doc?: unknown; projectId?: string }) {
     if (!canWrite) return;
     const nextTitle = next.title ?? title;
     const nextHtml = next.html ?? html;
     const nextDoc = next.doc ?? doc;
     const nextProject = next.projectId ?? projectId;
+    const kindAtSchedule = composeKind;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    const generation = saveGeneration.current;
     saveTimer.current = window.setTimeout(async () => {
+      if (generation !== saveGeneration.current) return;
       try {
         setSaving(true);
+        const existingId = reportIdRef.current;
         const saved = await saveWrittenReport({
-          reportId,
+          reportId: existingId,
           title: nextTitle,
           bodyHtml: nextHtml,
           bodyDoc: nextDoc,
-          kind: composeKind,
+          kind: kindAtSchedule,
           projectId: nextProject || null,
         });
+        if (generation !== saveGeneration.current) return;
         setReportId(saved.id);
-        if (!bootstrapped.current) {
-          bootstrapped.current = true;
+        reportIdRef.current = saved.id;
+        if (!existingId) {
           setActiveId(saved.id);
           setParams({ report: saved.id, tab: "written" });
         }
         toast(t.autosaved);
         reloadLists().catch(() => undefined);
       } catch (error) {
-        catchError(error, toast);
+        if (generation === saveGeneration.current) catchError(error, toast);
       } finally {
-        setSaving(false);
+        if (generation === saveGeneration.current) setSaving(false);
       }
     }, 900);
   }
 
   function startCompose(kindValue: WrittenReportKind) {
+    clearSaveTimer();
     setComposing(true);
     setComposeKind(kindValue);
     setReportId(null);
+    reportIdRef.current = null;
     setActiveId(null);
     setDetail(null);
     setTitle("");
     setHtml("<p></p>");
     setDoc({ type: "doc", content: [{ type: "paragraph" }] });
     setProjectId("");
-    bootstrapped.current = false;
     setTab("written");
   }
 
   async function onSubmit() {
+    clearSaveTimer();
     try {
-      let id = reportId;
+      let id = reportIdRef.current;
       if (!id) {
         const saved = await saveWrittenReport({
           title,
@@ -248,6 +276,7 @@ export function ReportsPage() {
         });
         id = saved.id;
         setReportId(id);
+        reportIdRef.current = id;
       } else {
         await saveWrittenReport({
           reportId: id,
@@ -282,11 +311,12 @@ export function ReportsPage() {
   }
 
   async function ensureDraftId(): Promise<string | null> {
-    if (reportId) return reportId;
+    if (reportIdRef.current) return reportIdRef.current;
     if (!title.trim()) {
       toast(t.emptyBody);
       return null;
     }
+    clearSaveTimer();
     const saved = await saveWrittenReport({
       title,
       bodyHtml: html,
@@ -295,6 +325,7 @@ export function ReportsPage() {
       projectId: projectId || null,
     });
     setReportId(saved.id);
+    reportIdRef.current = saved.id;
     setActiveId(saved.id);
     return saved.id;
   }
@@ -338,6 +369,7 @@ export function ReportsPage() {
     && (!detail || detail.status === "draft" || detail.status === "revision");
 
   function openRow(row: WrittenReportListItem) {
+    clearSaveTimer();
     setActiveId(row.id);
     setComposing(row.status === "draft" || row.status === "revision");
     setParams({ report: row.id, tab });
@@ -361,7 +393,7 @@ export function ReportsPage() {
         {([
           ["written", t.written],
           ...(canReview ? [["inbox", t.inbox] as const] : []),
-          ...(canReview || canSeeReports(me) ? [["management", t.management] as const] : []),
+          ...(canManagementLibrary ? [["management", t.management] as const] : []),
           ["analytics", t.analytics],
         ] as const).map(([id, label]) => (
           <button

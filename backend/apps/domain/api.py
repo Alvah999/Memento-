@@ -1729,6 +1729,11 @@ class WrittenReportDecideView(APIView):
                 report=report, action="request_revision", reason=reason[:500], actor=request.user
             )
             audit(membership, "report.request_revision", "written_report", report.id, reason[:200])
+            if report.kind == "project_completion" and report.project_id:
+                project = report.project
+                if project and project.status == "review" and not project.archived:
+                    project.status = "revision"
+                    project.save(update_fields=["status", "updated_at"])
             notify(report.author, "report.revision", f"Тайланд засвар шаардлагатай: {report.title[:80]}", f"/reports?report={report.id}", "")
             return Response(_written_report_payload(report, detailed=True))
         if action != "approve":
