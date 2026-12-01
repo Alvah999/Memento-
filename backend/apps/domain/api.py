@@ -1489,7 +1489,11 @@ def _written_report_visible_qs(membership):
         return qs
     if membership.role == "manager":
         projects = project_detail_qs(membership)
-        return qs.filter(Q(author=membership.user) | Q(project__in=projects) | (Q(project__isnull=True) & ~Q(status="draft")))
+        # Drafts are author-private; managers only see non-draft reports in scope.
+        scoped = Q(author=membership.user) | (Q(project__in=projects) & ~Q(status="draft"))
+        if has_permission(membership, "report.approve"):
+            scoped = scoped | (Q(project__isnull=True) & ~Q(status="draft"))
+        return qs.filter(scoped)
     return qs.filter(author=membership.user)
 
 
