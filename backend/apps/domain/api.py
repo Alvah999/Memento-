@@ -1742,15 +1742,6 @@ class WrittenReportDecideView(APIView):
             return Response(_written_report_payload(report, detailed=True))
         if action != "approve":
             raise ApiError(400, "validation", "Үйлдэл буруу.")
-        report.status = "approved"
-        report.approved_at = timezone.now()
-        report.approved_by = request.user
-        report.published_to_management = True
-        report.current_version += 1
-        report.save()
-        _snapshot_written_report(report, request.user, "approved")
-        WrittenReportDecision.objects.create(report=report, action="approve", reason="", actor=request.user)
-        audit(membership, "report.approve", "written_report", report.id, report.title)
         if report.kind == "project_completion" and report.project_id:
             project = report.project
             if project is None or project.archived:
@@ -1762,6 +1753,15 @@ class WrittenReportDecideView(APIView):
             project.status = "done"
             project.completed_at = timezone.now()
             project.save(update_fields=["status", "completed_at", "updated_at"])
+        report.status = "approved"
+        report.approved_at = timezone.now()
+        report.approved_by = request.user
+        report.published_to_management = True
+        report.current_version += 1
+        report.save()
+        _snapshot_written_report(report, request.user, "approved")
+        WrittenReportDecision.objects.create(report=report, action="approve", reason="", actor=request.user)
+        audit(membership, "report.approve", "written_report", report.id, report.title)
         notify(report.author, "report.approved", f"Тайлан батлагдлаа: {report.title[:80]}", f"/reports?report={report.id}", "")
         return Response(_written_report_payload(report, detailed=True))
 
