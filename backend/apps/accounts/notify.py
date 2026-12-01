@@ -11,14 +11,31 @@ from django.core.mail import send_mail
 logger = logging.getLogger(__name__)
 
 DEFAULT_ADMIN_EMAIL = "aaminkhuslen@gmail.com"
+_UNSAFE_SINKS = {
+    "django.core.mail.backends.console.EmailBackend",
+    "django.core.mail.backends.dummy.EmailBackend",
+    "django.core.mail.backends.locmem.EmailBackend",
+}
 
 
 def admin_notify_email() -> str:
     return (os.environ.get("ADMIN_NOTIFY_EMAIL") or DEFAULT_ADMIN_EMAIL).strip().lower()
 
 
+def mail_delivery_enabled() -> bool:
+    """Skip notify when SMTP is unset so production logs never hold request PII."""
+    backend = getattr(settings, "EMAIL_BACKEND", "")
+    if backend in _UNSAFE_SINKS and not settings.DEBUG:
+        return False
+    if backend == "django.core.mail.backends.dummy.EmailBackend":
+        return False
+    return True
+
+
 def notify_admin(*, subject: str, body: str) -> bool:
     """Best-effort email to the Super Admin. Never raises to callers."""
+    if not mail_delivery_enabled():
+        return False
     to = admin_notify_email()
     if not to:
         return False

@@ -231,9 +231,10 @@ EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
 if EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+elif os.environ.get("EMAIL_BACKEND"):
+    EMAIL_BACKEND = os.environ["EMAIL_BACKEND"]
+elif DEBUG:
+    # Local-only sink. Never default to console in production (Vercel logs are shared).
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 else:
-    # Safe default: log outbound admin alerts until SMTP / Resend is configured.
-    EMAIL_BACKEND = os.environ.get(
-        "EMAIL_BACKEND",
-        "django.core.mail.backends.console.EmailBackend",
-    )
+    EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"

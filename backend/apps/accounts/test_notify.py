@@ -1,0 +1,18 @@
+from django.test import SimpleTestCase, override_settings
+
+from apps.accounts.notify import mail_delivery_enabled, notify_admin
+
+
+class AdminNotifyTests(SimpleTestCase):
+    @override_settings(DEBUG=False, EMAIL_BACKEND="django.core.mail.backends.dummy.EmailBackend")
+    def test_prod_dummy_backend_skips_delivery(self):
+        self.assertFalse(mail_delivery_enabled())
+        self.assertFalse(notify_admin(subject="x", body="y"))
+
+    @override_settings(DEBUG=False, EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_prod_console_backend_skips_delivery(self):
+        self.assertFalse(mail_delivery_enabled())
+
+    @override_settings(DEBUG=True, EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend")
+    def test_debug_console_backend_allowed(self):
+        self.assertTrue(mail_delivery_enabled())
