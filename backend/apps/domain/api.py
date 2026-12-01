@@ -1492,8 +1492,18 @@ def _written_report_visible_qs(membership):
         # Drafts are author-private; managers only see non-draft reports in scope.
         scoped = Q(author=membership.user) | (Q(project__in=projects) & ~Q(status="draft"))
         if has_permission(membership, "report.approve"):
-            scoped = scoped | (Q(project__isnull=True) & ~Q(status="draft"))
-        return qs.filter(scoped)
+            managed = managed_brand_qs(membership)
+            # Unscoped work reports stay brand-isolated via the author's brand/project links.
+            scoped = scoped | (
+                Q(project__isnull=True)
+                & ~Q(status="draft")
+                & (
+                    Q(author__projectmember__project__brand__in=managed)
+                    | Q(author__brandmember__brand__in=managed)
+                    | Q(author__managed_brands__in=managed)
+                )
+            )
+        return qs.filter(scoped).distinct()
     return qs.filter(author=membership.user)
 
 
