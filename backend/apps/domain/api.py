@@ -1220,14 +1220,22 @@ class EventCreateView(APIView):
         return Response({"id": str(event.id), "title": event.title}, status=201)
 
 
+def _visible_calendar_event(membership, event_id):
+    """Org + brand isolation: project-linked events must be in project_detail_qs."""
+    event = CalendarEvent.objects.filter(id=event_id, organization=membership.organization).first()
+    if event is None:
+        raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+    if event.project_id and not project_detail_qs(membership).filter(id=event.project_id).exists():
+        raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+    return event
+
+
 class EventDetailView(APIView):
     @guard
     def patch(self, request, event_id):
         membership = membership_for(request.user)
         require_permission(membership, "calendar.update")
-        event = CalendarEvent.objects.filter(id=event_id, organization=membership.organization).first()
-        if event is None:
-            raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+        event = _visible_calendar_event(membership, event_id)
         if "title" in request.data:
             title = (request.data.get("title") or "").strip()
             if not title:
@@ -1262,9 +1270,7 @@ class EventDetailView(APIView):
     def delete(self, request, event_id):
         membership = membership_for(request.user)
         require_permission(membership, "calendar.update")
-        event = CalendarEvent.objects.filter(id=event_id, organization=membership.organization).first()
-        if event is None:
-            raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+        event = _visible_calendar_event(membership, event_id)
         audit(membership, "calendar.delete", "calendar_event", event.id, event.title)
         event.delete()
         return Response({"id": str(event_id), "deleted": True})
