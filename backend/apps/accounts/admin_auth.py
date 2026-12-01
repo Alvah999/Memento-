@@ -16,10 +16,13 @@ class LockedAdminAuthenticationForm(AdminAuthenticationForm):
         try:
             cleaned = super().clean()
         except ValidationError:
-            if email:
+            # Only count credential failures (password was submitted).
+            if email and self.cleaned_data.get("password"):
                 record_attempt(email, success=False)
             raise
 
-        if email:
+        # AdminAuthenticationForm skips authenticate when password is blank.
+        user = self.get_user()
+        if email and user is not None:
             record_attempt(email, success=True)
         return cleaned

@@ -49,3 +49,11 @@ class AdminLoginLockoutTests(TestCase):
         self.assertEqual(still_locked.status_code, 200)
         self.assertContains(still_locked, LOCKOUT_MESSAGE)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_blank_password_does_not_record_success(self):
+        response = self.client.post(
+            "/admin/login/",
+            {"username": "admin@memento.mn", "password": "", "next": "/admin/"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(LoginAttempt.objects.count(), 0)
