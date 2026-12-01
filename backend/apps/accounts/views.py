@@ -14,6 +14,7 @@ from config.authentication import SpaSessionAuthentication
 
 from .lockout import LOCKOUT_MESSAGE, is_locked, normalize_email, record_attempt
 from .models import User
+from .notify import notify_login_request, notify_signup_request
 
 
 def ensure_csrf(request):
@@ -68,11 +69,16 @@ class RegisterView(APIView):
         user.email_verified = True
         user.set_password(password)
         user.save()
-        RegistrationRequest.objects.create(user=user, organization=org, status="pending")
+        request_row = RegistrationRequest.objects.create(user=user, organization=org, status="pending")
+        notify_signup_request(
+            email=email,
+            name=user.full_name,
+            request_id=str(request_row.id),
+        )
         return Response(
             {
                 "status": "pending",
-                "message": "Хүсэлт илгээгдлээ. Имэйл үйлчилгээ холбогдоогүй тул баталгаажуулалтыг бүртгэсэн. Super Admin зөвшөөрсний дараа нэвтэрнэ.",
+                "message": "Хүсэлт илгээгдлээ. Super Admin имэйл рүү мэдэгдэл илгээгдлээ. Зөвшөөрсний дараа нэвтэрнэ.",
             },
             status=201,
         )
@@ -97,11 +103,15 @@ class LoginView(APIView):
         if membership is None or membership.status != "active":
             record_attempt(email, success=False)
             if request_row and request_row.status == "pending":
+                notify_login_request(email=email, reason="pending_registration")
                 return error(403, "pending", "Бүртгэл Super Admin-ийн зөвшөөрөл хүлээж байна.")
             if request_row and request_row.status == "rejected":
+                notify_login_request(email=email, reason="rejected_registration")
                 return error(403, "rejected", request_row.reason or "Бүртгэлийг татгалзсан.")
             if membership and membership.status == "suspended":
+                notify_login_request(email=email, reason="suspended")
                 return error(403, "suspended", "Бүртгэл түдгэлзсэн.")
+            notify_login_request(email=email, reason="inactive")
             return error(403, "inactive", "Идэвхтэй бүртгэл алга.")
         login(request, user)
         record_attempt(email, success=True)

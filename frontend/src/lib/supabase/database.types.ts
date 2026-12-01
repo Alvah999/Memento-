@@ -240,6 +240,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      rpc_record_login_attempt: {
+        Args: { p_email: string; p_success?: boolean };
+        Returns: Json;
+      };
+      rpc_admin_control_board: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_admin_set_membership: {
+        Args: { p_user_id: string; p_role: string; p_status: string };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

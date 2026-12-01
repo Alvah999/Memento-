@@ -13,6 +13,7 @@ import {
   PanelLeftOpen,
   Bell,
   Settings as SettingsIcon,
+  Shield,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -44,6 +45,7 @@ import { PeoplePage } from "./pages/People";
 import { FinancePage } from "./pages/Finance";
 import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
+import { AdminControlPage } from "./pages/AdminControl";
 import { NotificationsPage } from "./pages/Notifications";
 import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
@@ -79,6 +81,12 @@ const WORKSPACE_NAV: NavDef[] = [
 
 /** Management section — collapsible, permission-aware. */
 const MANAGEMENT_NAV: NavDef[] = [
+  {
+    path: "/control",
+    labelKey: "nav.adminControl",
+    icon: Shield,
+    visible: (me) => me.role === "super_admin",
+  },
   {
     path: "/people",
     labelKey: "nav.teamMembers",
@@ -432,6 +440,7 @@ function Shell() {
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/control" element={<AdminControlPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </section>
