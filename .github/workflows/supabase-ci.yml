@@ -83,14 +83,21 @@ jobs:
             -H "apikey: $ANON_KEY" \
             -H "Content-Type: application/json" \
             -d '{"email":"ci-super@example.com","password":"CiTestPassphrase-12"}')
-          echo "$LOGIN" | grep -q access_token
+          if ! echo "$LOGIN" | grep -q access_token; then
+            echo "LOGIN_FAILED=$LOGIN"
+            exit 1
+          fi
           TOKEN=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<<"$LOGIN")
-          # rpc_me as authenticated role
+          # rpc_me as authenticated role (VOLATILE — may seed role_permissions)
           ME=$(curl -sS -X POST "$API_URL/rest/v1/rpc/rpc_me" \
             -H "apikey: $ANON_KEY" \
             -H "Authorization: Bearer $TOKEN" \
-            -H "Content-Type: application/json")
-          echo "$ME" | grep -q super_admin
+            -H "Content-Type: application/json" \
+            -d '{}')
+          if ! echo "$ME" | grep -q super_admin; then
+            echo "RPC_ME_FAILED=$ME"
+            exit 1
+          fi
           # Storage: signed upload path metadata check (bucket private already asserted)
           curl -sS -o /dev/null -w "%{http_code}" \
             -H "apikey: $ANON_KEY" \
