@@ -1753,10 +1753,15 @@ class WrittenReportDecideView(APIView):
         audit(membership, "report.approve", "written_report", report.id, report.title)
         if report.kind == "project_completion" and report.project_id:
             project = report.project
-            if project and not project.archived and project.status != "done":
-                project.status = "done"
-                project.completed_at = timezone.now()
-                project.save(update_fields=["status", "completed_at", "updated_at"])
+            if project is None or project.archived:
+                raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+            if project.status != "review":
+                raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
+            if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
+            project.status = "done"
+            project.completed_at = timezone.now()
+            project.save(update_fields=["status", "completed_at", "updated_at"])
         notify(report.author, "report.approved", f"Тайлан батлагдлаа: {report.title[:80]}", f"/reports?report={report.id}", "")
         return Response(_written_report_payload(report, detailed=True))
 
