@@ -101,13 +101,14 @@ export async function supabaseShareAttachment(attachmentId: string, userId: stri
 export async function supabaseRegistrationDecide(
   requestId: string,
   action: "approve" | "reject",
-  opts?: { role?: string; reason?: string },
+  opts?: { role?: string; reason?: string; brandId?: string },
 ): Promise<void> {
   await rpc("rpc_registration_decide", {
     p_request_id: requestId,
     p_action: action,
     p_role: opts?.role || "employee",
     p_reason: opts?.reason || "",
+    p_brand_id: opts?.brandId || null,
   });
 }
 

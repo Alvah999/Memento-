@@ -449,7 +449,7 @@ export async function shareAttachment(attachmentId: string, userId: string): Pro
 export async function decideRegistration(
   requestId: string,
   action: "approve" | "reject",
-  opts?: { role?: string; reason?: string },
+  opts?: { role?: string; reason?: string; brandId?: string },
 ): Promise<void> {
   if (dataBackend() === "supabase") {
     await supabaseRegistrationDecide(requestId, action, opts);

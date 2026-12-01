@@ -1,11 +1,15 @@
-// Optional Resend mailer for Super Admin alerts.
-// JWT verification is off; callers must present ADMIN_NOTIFY_SECRET from Edge secrets.
-// There is intentionally no hardcoded secret fallback.
+// Resend mailer for Super Admin + applicant alerts.
+// JWT verification is off; callers must present ADMIN_NOTIFY_SECRET.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-const ADMIN_EMAIL = Deno.env.get("ADMIN_NOTIFY_EMAIL") || "aaminkhuslen@gmail.com";
+const ADMIN_EMAIL =
+  Deno.env.get("ADMIN_NOTIFICATION_EMAIL") ||
+  Deno.env.get("ADMIN_NOTIFY_EMAIL") ||
+  "";
 const SHARED_SECRET = Deno.env.get("ADMIN_NOTIFY_SECRET") || "";
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
+const EMAIL_FROM = Deno.env.get("EMAIL_FROM") || "MEMENTO OS <onboarding@resend.dev>";
+const APP_URL = (Deno.env.get("APP_URL") || "https://mementosadmin.vercel.app").replace(/\/$/, "");
 
 type NotifyBody = {
   type?: string;
@@ -14,6 +18,9 @@ type NotifyBody = {
   request_id?: string;
   user_id?: string;
   created_at?: string;
+  status?: string;
+  role?: string;
+  reason?: string;
 };
 
 function scrub(value: unknown, max = 160): string {
@@ -32,27 +39,60 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 function subjectFor(body: NotifyBody): string {
   const email = scrub(body.email, 120) || scrub(body.name, 80) || "unknown";
-  if (scrub(body.type, 40) === "login_request") return `[MEMENTO] Login request — ${email}`;
+  const type = scrub(body.type, 40);
+  if (type === "login_request") return `[MEMENTO] Login request — ${email}`;
+  if (type === "applicant_decision") return `[MEMENTO] Registration ${scrub(body.status, 20) || "update"}`;
+  if (type === "password_reset_request") return `[MEMENTO] Password reset — ${email}`;
   return `[MEMENTO] Signup request — ${email}`;
 }
 
+function reviewUrl(requestId: string): string {
+  const id = scrub(requestId, 80);
+  return id ? `${APP_URL}/control/requests?id=${encodeURIComponent(id)}` : `${APP_URL}/control/requests`;
+}
+
+function htmlFor(body: NotifyBody): string {
+  const type = scrub(body.type, 40) || "signup_request";
+  const email = scrub(body.email, 120) || "—";
+  const name = scrub(body.name, 120) || "—";
+  const created = scrub(body.created_at, 40) || new Date().toISOString();
+  const requestId = scrub(body.request_id, 80);
+
+  if (type === "applicant_decision") {
+    const status = scrub(body.status, 20) || "update";
+    return `<p>Your registration was <strong>${status}</strong>.</p>
+      <p>Name: ${name}<br/>Email: ${email}<br/>Role: ${scrub(body.role, 40) || "—"}</p>`;
+  }
+
+  if (type === "password_reset_request") {
+    return `<p>A Super Admin queued a password reset for ${email}.</p>`;
+  }
+
+  const url = reviewUrl(requestId);
+  return `
+    <p>New registration request</p>
+    <p>Name: <strong>${name}</strong><br/>Email: <strong>${email}</strong><br/>Date: ${created}</p>
+    <p><a href="${url}" style="display:inline-block;padding:10px 14px;border-radius:8px;background:#7955BD;color:#fff;text-decoration:none">Review request</a></p>
+  `;
+}
+
 function textFor(body: NotifyBody): string {
+  const type = scrub(body.type, 40) || "signup_request";
+  if (type === "applicant_decision") {
+    return `Registration ${scrub(body.status, 20)}\nEmail: ${scrub(body.email)}\n`;
+  }
   return [
     "MEMENTO OS admin alert",
-    "",
-    `Type: ${scrub(body.type, 40) || "unknown"}`,
-    `Email: ${scrub(body.email, 120) || "—"}`,
-    `Name: ${scrub(body.name, 120) || "—"}`,
-    `Request ID: ${scrub(body.request_id, 80) || "—"}`,
-    `User ID: ${scrub(body.user_id, 80) || "—"}`,
-    `At: ${scrub(body.created_at, 40) || new Date().toISOString()}`,
-    "",
-    "Open Control: https://mementosadmin.vercel.app/control",
+    `Type: ${type}`,
+    `Email: ${scrub(body.email) || "—"}`,
+    `Name: ${scrub(body.name) || "—"}`,
+    `Request ID: ${scrub(body.request_id) || "—"}`,
+    `Review: ${reviewUrl(scrub(body.request_id))}`,
   ].join("\n");
 }
 
-async function sendViaResend(subject: string, text: string): Promise<boolean> {
-  if (!RESEND_API_KEY) return false;
+async function sendViaResend(to: string, subject: string, text: string, html: string): Promise<boolean> {
+  if (!RESEND_API_KEY || !to) return false;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -60,10 +100,11 @@ async function sendViaResend(subject: string, text: string): Promise<boolean> {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: "MEMENTO OS <onboarding@resend.dev>",
-      to: [ADMIN_EMAIL],
+      from: EMAIL_FROM,
+      to: [to],
       subject,
       text,
+      html,
     }),
   });
   return res.ok;
@@ -73,12 +114,9 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "method_not_allowed" }), { status: 405 });
   }
-
-  // Fail closed: never accept a committed/default secret.
   if (!SHARED_SECRET) {
     return new Response(JSON.stringify({ error: "misconfigured" }), { status: 503 });
   }
-
   const provided = req.headers.get("X-Memento-Notify-Secret") || "";
   if (!timingSafeEqual(provided, SHARED_SECRET)) {
     return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
@@ -91,15 +129,22 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ error: "invalid_json" }), { status: 400 });
   }
 
-  const subject = subjectFor(body);
-  const text = textFor(body);
-  if (!(await sendViaResend(subject, text))) {
-    // FormSubmit is handled directly from Postgres (no shared secret). This Edge
-    // path is Resend-only and stays dark until ADMIN_NOTIFY_SECRET + RESEND_API_KEY exist.
-    return new Response(JSON.stringify({ error: "send_failed" }), { status: 502 });
+  const type = scrub(body.type, 40);
+  const to =
+    type === "applicant_decision"
+      ? scrub(body.email, 120)
+      : ADMIN_EMAIL;
+  if (!to) {
+    return new Response(JSON.stringify({ error: "missing_recipient" }), { status: 400 });
   }
 
-  return new Response(JSON.stringify({ ok: true, channel: "resend", to: ADMIN_EMAIL }), {
+  const subject = subjectFor(body);
+  const text = textFor(body);
+  const html = htmlFor(body);
+  if (!(await sendViaResend(to, subject, text, html))) {
+    return new Response(JSON.stringify({ error: "send_failed" }), { status: 502 });
+  }
+  return new Response(JSON.stringify({ ok: true, channel: "resend", to }), {
     headers: { "Content-Type": "application/json" },
   });
 });

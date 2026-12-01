@@ -249,6 +249,34 @@ export type Database = {
         Args: { p_user_id: string; p_role: string; p_status: string };
         Returns: Json;
       };
+      rpc_registration_decide: {
+        Args: {
+          p_request_id: string;
+          p_action: string;
+          p_role?: string;
+          p_reason?: string;
+          p_brand_id?: string | null;
+        };
+        Returns: Json;
+      };
+      rpc_admin_user_action: {
+        Args: {
+          p_user_id: string;
+          p_action: string;
+          p_brand_id?: string | null;
+          p_confirm?: string;
+        };
+        Returns: Json;
+      };
+      rpc_admin_list_tables: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_admin_table_rows: {
+        Args: { p_table: string; p_limit?: number; p_offset?: number; p_q?: string };
+        Returns: Json;
+      };
+      rpc_admin_table_delete: {
+        Args: { p_table: string; p_id: string; p_confirm?: string };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
