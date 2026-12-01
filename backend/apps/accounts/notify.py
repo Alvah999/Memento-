@@ -7,8 +7,8 @@ import os
 from datetime import date
 
 from django.conf import settings
-from django.core.cache import cache
 from django.core.mail import send_mail
+from django.db import IntegrityError, transaction
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +69,28 @@ def notify_signup_request(*, email: str, name: str, request_id: str | None = Non
     )
 
 
+def _claim_login_notify_slot(key: str) -> bool:
+    """Persist daily dedupe in Postgres so Vercel instances share the cooldown."""
+    from apps.accounts.models import AdminNotifyDedupe
+
+    try:
+        with transaction.atomic():
+            AdminNotifyDedupe.objects.create(key=key)
+        return True
+    except IntegrityError:
+        return False
+    except Exception:
+        logger.exception("admin notify dedupe claim failed")
+        return False
+
+
 def notify_login_request(*, email: str, reason: str) -> bool:
     """Daily-dedupe gated login alerts so one pending account cannot flood SMTP."""
     normalized = (email or "").strip().lower()
     if not normalized:
         return False
     key = f"admin_notify:login_request:{normalized}:{date.today().isoformat()}"
-    if cache.get(key):
+    if not _claim_login_notify_slot(key):
         return False
     sent = notify_admin(
         subject=f"[MEMENTO] Login request — {normalized}",
@@ -86,6 +101,4 @@ def notify_login_request(*, email: str, reason: str) -> bool:
             "SPA admin: https://mementosadmin.vercel.app/admin\n"
         ),
     )
-    if sent:
-        cache.set(key, "1", timeout=60 * 60 * 24)
     return sent

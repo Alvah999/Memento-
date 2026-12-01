@@ -1,13 +1,11 @@
-from django.core.cache import cache
-from django.test import SimpleTestCase, override_settings
+from django.core import mail
+from django.test import TestCase, override_settings
 
+from apps.accounts.models import AdminNotifyDedupe
 from apps.accounts.notify import mail_delivery_enabled, notify_admin, notify_login_request
 
 
-class AdminNotifyTests(SimpleTestCase):
-    def setUp(self):
-        cache.clear()
-
+class AdminNotifyTests(TestCase):
     @override_settings(DEBUG=False, EMAIL_BACKEND="django.core.mail.backends.dummy.EmailBackend")
     def test_prod_dummy_backend_skips_delivery(self):
         self.assertFalse(mail_delivery_enabled())
@@ -23,9 +21,8 @@ class AdminNotifyTests(SimpleTestCase):
 
     @override_settings(DEBUG=True, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_login_request_daily_dedupe(self):
-        from django.core import mail
-
         self.assertTrue(notify_login_request(email="pending@example.com", reason="pending_registration"))
         self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(AdminNotifyDedupe.objects.count(), 1)
         self.assertFalse(notify_login_request(email="pending@example.com", reason="pending_registration"))
         self.assertEqual(len(mail.outbox), 1)
