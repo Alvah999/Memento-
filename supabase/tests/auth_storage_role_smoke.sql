@@ -49,7 +49,7 @@ begin
   if to_regprocedure('public.rpc_registration_status()') is null then
     raise exception 'rpc_registration_status missing';
   end if;
-  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text)') is null then
+  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid)') is null then
     raise exception 'rpc_registration_decide missing';
   end if;
 
