@@ -34,6 +34,7 @@ from .access import (
     finance_numbers,
     has_permission,
     is_overdue,
+    managed_brand_qs,
     membership_for,
     money,
     notify,
@@ -1253,7 +1254,18 @@ class EventDetailView(APIView):
             event.ends_at = end
         if "project_id" in request.data:
             project_id = request.data.get("project_id")
-            event.project = None if not project_id else _linked_project(membership, project_id)
+            next_project = None if not project_id else _linked_project(membership, project_id)
+            if (next_project.id if next_project else None) != event.project_id:
+                managed = managed_brand_qs(membership)
+                privileged = membership.role in {"super_admin", "ceo"}
+                if event.project_id and not privileged and not managed.filter(id=event.project.brand_id).exists():
+                    raise ApiError(403, "forbidden", "Төсөл холбоосыг солих эрхгүй.")
+                if next_project is not None and not privileged and not managed.filter(id=next_project.brand_id).exists():
+                    raise ApiError(403, "forbidden", "Төсөл холбоосыг солих эрхгүй.")
+                if next_project is None and not privileged:
+                    if event.project_id is None or not managed.filter(id=event.project.brand_id).exists():
+                        raise ApiError(403, "forbidden", "Төсөл салгах эрхгүй.")
+            event.project = next_project
         event.save()
         audit(membership, "calendar.update", "calendar_event", event.id, event.title)
         return Response(
