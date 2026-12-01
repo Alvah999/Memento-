@@ -10,6 +10,7 @@ import {
 } from "../lib/data";
 import { mn, monthYearLabel, weekdaysShort } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { canUpdateCalendar } from "../lib/authz";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
 import { Field, Modal } from "../ui";
 
@@ -17,7 +18,7 @@ type Item = { kind: string; id: string; title: string; start: string; end: strin
 type Project = { id: string; name: string; brand: { name: string } };
 
 export function CalendarPage() {
-  const { toast } = useApp();
+  const { me, toast } = useApp();
   const { matches, isAll } = useBrand();
   const [items, setItems] = useState<Item[]>([]);
   const [holidays, setHolidays] = useState<{ date: string; name: string }[]>([]);
@@ -160,10 +161,12 @@ export function CalendarPage() {
                 else if (view === "week") navigateBy(7);
                 else navigateMonth(1);
               }}>→</button>
-              <button className="btn" onClick={() => {
-                setPickerProjects(projects.filter((row) => matches(row.brand.name)));
-                setOpen(true);
-              }}>+ Үйл явдал</button>
+              {canUpdateCalendar(me) && (
+                <button className="btn" onClick={() => {
+                  setPickerProjects(projects.filter((row) => matches(row.brand.name)));
+                  setOpen(true);
+                }}>+ Үйл явдал</button>
+              )}
             </>
           )}
         </div>

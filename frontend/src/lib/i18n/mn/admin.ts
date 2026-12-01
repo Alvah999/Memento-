@@ -50,6 +50,9 @@ export const admin = {
   },
   add: "Нэмэх",
   notifyChannel: "Мэдэгдэл",
+  access: "Эрх",
+  save: "Хадгалах",
+  reset: "Сэргээх",
   toast: {
     approved: "Зөвшөөрсөн",
     rejected: "Татгалзсан",

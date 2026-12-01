@@ -5,6 +5,7 @@ import { dataBackend } from "../lib/supabase/client";
 import { getReportTable, getWorkload, listProjects } from "../lib/data";
 import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { can, canSeeReports } from "../lib/authz";
 
 const kinds = [
   ["projects", mn.nav.projects],
@@ -18,11 +19,14 @@ const kinds = [
 
 export function ReportsPage() {
   const { me, toast } = useApp();
-  const finance = Boolean(me?.permissions.finance);
+  const finance = Boolean(me?.permissions.finance) || can(me, "report.write");
+  const canWrite = canSeeReports(me);
   const { brand, isAll, matches } = useBrand();
   const reportKinds = finance
     ? [...kinds, ["personal", mn.label.personal] as [string, string]]
-    : [["personal", mn.label.personal] as [string, string]];
+    : canWrite
+      ? ([["projects", mn.nav.projects], ["tasks", mn.nav.tasks], ["personal", mn.label.personal]] as [string, string][])
+      : [["personal", mn.label.personal] as [string, string]];
   const [kind, setKind] = useState(finance ? "finance" : "personal");
   const [header, setHeader] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);

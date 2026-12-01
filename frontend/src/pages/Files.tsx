@@ -13,6 +13,7 @@ import {
 } from "../lib/data";
 import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { canManage } from "../lib/authz";
 import { GoldenRetrieverUploader } from "../components/GoldenRetrieverUploader";
 import { Field, Modal } from "../ui";
 
@@ -247,7 +248,7 @@ export function FilesPage() {
                   <td className="truncate-1" title={row.uploader.name}>{row.uploader.name}</td>
                   <td>
                     {row.shared.map((user) => user.name).join(", ") || "—"}
-                    {me?.permissions.manage &&
+                    {canManage(me) &&
                       clients.some((client) => row.brand_id && client.brand_ids.includes(row.brand_id)) && (
                         <>
                           <select

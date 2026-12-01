@@ -27,6 +27,5 @@ Static admin assets are served via WhiteNoise (`STATIC_ROOT=staticfiles`).
 
 ## Do not use
 
-- Root `wrangler.toml` / `workers/` Cloudflare Worker SPA
-- `npm run cf:build`
-- Cloudflare Workers Builds check as a required gate (Vercel + GitHub Actions are required)
+- Cloudflare Workers / Pages / wrangler (removed from this repository)
+- Any non-Vercel SPA host for production MEMENTOS

@@ -281,6 +281,9 @@ export type Database = {
         Args: { p_table: string; p_row: Json; p_id?: string | null };
         Returns: Json;
       };
+      rpc_admin_get_role_permissions: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_admin_set_role_permissions: { Args: { p_matrix: Json }; Returns: Json };
+      rpc_admin_reset_role_permissions: { Args: Record<PropertyKey, never>; Returns: Json };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

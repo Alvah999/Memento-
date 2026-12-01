@@ -96,6 +96,7 @@ export function AdminConsole() {
   }, [isSuperAdmin]);
 
   const title = useMemo(() => {
+    if (location.pathname.includes("/admin/settings/access")) return t("admin.access");
     const hit = NAV.find((item) => location.pathname.includes(`/admin/${item.path}`));
     return hit ? t(hit.labelKey) : t("admin.title");
   }, [location.pathname, t]);
@@ -189,6 +190,7 @@ export function AdminConsole() {
             <Route path="files" element={<FilesPanel toast={toast} t={t} />} />
             <Route path="activity" element={<ActivityPanel board={board} t={t} />} />
             <Route path="settings" element={<SettingsPanel board={board} t={t} />} />
+            <Route path="settings/access" element={<AccessPanel toast={toast} t={t} />} />
             <Route path="*" element={<Navigate to="overview" replace />} />
           </Routes>
         )}
@@ -975,6 +977,7 @@ function ActivityPanel({ board, t }: { board: Board; t: (k: string) => string })
 }
 
 function SettingsPanel({ board, t }: { board: Board; t: (k: string) => string }) {
+  const navigate = useNavigate();
   return (
     <div className="sa-table-wrap">
       <table className="sa-table">
@@ -1000,6 +1003,14 @@ function SettingsPanel({ board, t }: { board: Board; t: (k: string) => string })
             <td>{board.notify?.channel || "—"}</td>
           </tr>
           <tr>
+            <th>RBAC</th>
+            <td>
+              <button type="button" className="sa-act" onClick={() => navigate("/admin/settings/access")}>
+                {t("admin.access")}
+              </button>
+            </td>
+          </tr>
+          <tr>
             <th>path</th>
             <td>/admin</td>
           </tr>
@@ -1010,5 +1021,116 @@ function SettingsPanel({ board, t }: { board: Board; t: (k: string) => string })
         <AppearanceSwitcher />
       </div>
     </div>
+  );
+}
+
+function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void; t: (k: string) => string }) {
+  const { refresh } = useApp();
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [roles, setRoles] = useState<string[]>(["ceo", "manager", "employee"]);
+  const [matrix, setMatrix] = useState<Record<string, Record<string, boolean>>>({});
+  const [loading, setLoading] = useState(true);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const { data, error } = await getSupabase().rpc("rpc_admin_get_role_permissions");
+      if (error) mapSupabaseError(error);
+      const payload = data as {
+        permissions?: string[];
+        roles?: string[];
+        matrix?: Record<string, Record<string, boolean>>;
+      };
+      setPermissions(payload.permissions || []);
+      setRoles(payload.roles || ["ceo", "manager", "employee"]);
+      setMatrix(payload.matrix || {});
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function toggle(role: string, permission: string) {
+    setMatrix((prev) => ({
+      ...prev,
+      [role]: {
+        ...(prev[role] || {}),
+        [permission]: !prev[role]?.[permission],
+      },
+    }));
+  }
+
+  async function save() {
+    try {
+      const { error } = await getSupabase().rpc("rpc_admin_set_role_permissions", { p_matrix: matrix });
+      if (error) mapSupabaseError(error);
+      toast(t("admin.toast.saved"));
+      await refresh();
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
+
+  async function reset() {
+    try {
+      const { error } = await getSupabase().rpc("rpc_admin_reset_role_permissions");
+      if (error) mapSupabaseError(error);
+      toast(t("admin.toast.saved"));
+      await refresh();
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
+
+  if (loading) return <div className="sa-empty">…</div>;
+
+  return (
+    <>
+      <div className="sa-toolbar">
+        <button type="button" className="btn" onClick={() => void save()}>
+          {t("admin.save")}
+        </button>
+        <button type="button" className="btn ghost" onClick={() => void reset()}>
+          {t("admin.reset")}
+        </button>
+      </div>
+      <div className="sa-table-wrap">
+        <table className="sa-table">
+          <thead>
+            <tr>
+              <th />
+              {roles.map((role) => (
+                <th key={role}>{role}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {permissions.map((permission) => (
+              <tr key={permission}>
+                <td>{permission}</td>
+                {roles.map((role) => (
+                  <td key={`${role}-${permission}`}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(matrix[role]?.[permission])}
+                      onChange={() => toggle(role, permission)}
+                      aria-label={`${role} ${permission}`}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

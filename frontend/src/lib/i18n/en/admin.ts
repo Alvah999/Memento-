@@ -50,6 +50,9 @@ export const admin = {
   },
   add: "Add",
   notifyChannel: "Notify",
+  access: "Access",
+  save: "Save",
+  reset: "Reset",
   toast: {
     approved: "Approved",
     rejected: "Rejected",

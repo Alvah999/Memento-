@@ -15,6 +15,7 @@ import {
 } from "../lib/data";
 import { conflictKind, mn, payLabel, projectStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { canApproveProject, canCreateProject, canManage, canUpdateSchedule } from "../lib/authz";
 import { Field, Modal, Status } from "../ui";
 
 type Project = {
@@ -238,7 +239,7 @@ export function ProjectsPage() {
           <div className="mementos-secondary-actions">
             <Link to="/brands" className="btn ghost">Брэндүүд</Link>
           </div>
-          {me?.permissions.manage && (
+          {canCreateProject(me) && (
             <button
               className="btn copper"
               onClick={async () => {
@@ -450,8 +451,8 @@ export function ProjectDetailPage() {
   }
 
   useEffect(() => {
-    if (me?.permissions.manage) listDirectoryPeople().then(setPeople);
-  }, [me?.permissions.manage]);
+    if (canManage(me)) listDirectoryPeople().then(setPeople);
+  }, [me]);
   useEffect(() => { load(); }, [id]);
 
   if (loadError) return <div className="page" role="alert">{loadError}</div>;
@@ -525,8 +526,8 @@ export function ProjectDetailPage() {
                 <h2>Тойм</h2>
                 <p>{project.description || "Тайлбар байхгүй."}</p>
                 <div className="toolbar" style={{ marginTop: 12 }}>
-                  {me?.permissions.manage && project.status === "planned" && <button className="btn" onClick={() => act("start")}>{mn.action.start}</button>}
-                  {me?.permissions.manage && project.status === "in_progress" && <button className="btn pine" onClick={() => act("complete")}>{mn.action.complete}</button>}
+                  {canUpdateSchedule(me) && project.status === "planned" && <button className="btn" onClick={() => act("start")}>{mn.action.start}</button>}
+                  {(canUpdateSchedule(me) || canApproveProject(me)) && project.status === "in_progress" && <button className="btn pine" onClick={() => act("complete")}>{mn.action.complete}</button>}
                   {me?.role === "super_admin" || me?.role === "ceo" ? <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button> : null}
                 </div>
               </article>
@@ -593,7 +594,7 @@ export function ProjectDetailPage() {
               <h2>{mn.label.members}</h2>
               {(project.members || []).map((member) => <p key={member.id}>{member.name}</p>)}
               {(project.members || []).length === 0 && <p className="muted">Гишүүн байхгүй.</p>}
-              {me?.permissions.manage && people.some((person) => !(project.members || []).some((member) => member.id === person.id)) && (
+              {canManage(me) && people.some((person) => !(project.members || []).some((member) => member.id === person.id)) && (
                 <form className="composer" onSubmit={async (event) => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);

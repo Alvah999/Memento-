@@ -7,7 +7,7 @@ Creative agency workspace for MEMENTO VIVERE. React + Vite SPA on **Vercel**, Si
 **Deploy:** Vercel only (`memento-os` SPA + `memento-os-api` Django). See [`docs/VERCEL_ONLY.md`](docs/VERCEL_ONLY.md).  
 **Primary SPA data:** Singapore Supabase `rtlmuclxvwdmoziwnzri` (`ap-southeast-1`).  
 **Admin:** SPA `/admin` Super Admin console + Django `/admin/` on `memento-os-api` (staff: `aaminkhuslen@gmail.com`).  
-Seoul project is left untouched. Cloudflare Workers/Pages are retired.
+Seoul project is left untouched. Hosting is Vercel-only (Cloudflare removed).
 
 - Vercel: [`docs/VERCEL_ONLY.md`](docs/VERCEL_ONLY.md)
 - Audit: [`docs/SINGAPORE_PRODUCTION_AUDIT.md`](docs/SINGAPORE_PRODUCTION_AUDIT.md)

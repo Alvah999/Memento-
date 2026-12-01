@@ -306,6 +306,9 @@ export async function supabaseCreateProject(input: {
   const me = await supabaseMe();
   const organizationId = me.organization?.id;
   if (!organizationId) throw new ApiError(400, "Байгууллага олдсонгүй.");
+  if (!(me.role === "super_admin" || me.permissions.matrix?.["project.create"] === true)) {
+    throw new ApiError(403, "Энэ үйлдэлд эрхгүй.");
+  }
 
   const { data, error } = await from("projects")
     .insert({

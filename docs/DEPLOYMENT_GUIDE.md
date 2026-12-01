@@ -5,20 +5,16 @@
 | Env | Supabase | Host | Notes |
 |-----|----------|------|-------|
 | Local | Singapore publishable keys / CLI | `npm run dev` | SQLite or Singapore pooler for Django |
-| Staging / Preview | Separate project or empty seed — **not** prod Singapore writes from PR bots | Vercel Preview / CF Pages preview | Never point Preview at prod without read-only keys + approval |
-| Production | `rtlmuclxvwdmoziwnzri` (Singapore) | Cloudflare Pages Free (target) / `memento-os-omega` until cutover | Explicit approval for migrations |
+| Staging / Preview | Separate project or empty seed — **not** prod Singapore writes from PR bots | Vercel Preview | Never point Preview at prod without read-only keys + approval |
+| Production | `rtlmuclxvwdmoziwnzri` (Singapore) | Vercel (`mementosadmin` / `memento-os`) | Explicit approval for migrations |
 
 Seoul (`njblvebphfsahfhsupfo`) is **not** an active deploy target.
 
 ## Frontend
 
-### Cloudflare Pages (target) — see `CLOUDFLARE_PAGES.md`
+### Vercel (SPA host)
 
 - Root: `frontend` · Build: `npm ci && npm run build` · Output: `dist`
-- Redirects: `frontend/public/_redirects`
-
-### Vercel (current SPA)
-
 - Rewrites: `frontend/vercel.json` (SPA + `/api` bridge)
 
 ### Required env

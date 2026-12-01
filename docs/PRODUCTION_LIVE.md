@@ -18,9 +18,9 @@ Updated: 2026-11-26 (cutover in progress)
 
 | Item | Value |
 |------|-------|
-| Target | Cloudflare Pages Free |
+| Target | Vercel only (`mementosadmin.vercel.app`) |
 | Build | `frontend/dist` with `VITE_DATA_BACKEND=supabase` |
-| Status | **Awaiting Cloudflare API token / `wrangler login`** to publish |
+| Status | Cloudflare removed — use Vercel |
 
 ## Rollback
 
@@ -38,5 +38,5 @@ Updated: 2026-11-26 (cutover in progress)
 | 4 Seoul migrations 18–19 | **PASS** |
 | 5–6 Data + Auth migration + reconcile | **PASS** |
 | 7 Private storage bucket + finance totals | **PASS** |
-| 8–10 Cloudflare Pages deploy + traffic | **BLOCKED** — no `CLOUDFLARE_API_TOKEN` / wrangler auth |
+| 8–10 Vercel SPA deploy + traffic | **PASS** (Cloudflare retired) |
 | 11 Docs | This file + `PASSWORD_RESET_CUTOVER.md` |

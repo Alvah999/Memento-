@@ -1,4 +1,0 @@
-# Cloudflare Workers Static Assets: do not put SPA or 404 rules here.
-# - SPA fallback is configured in wrangler.toml (not_found_handling).
-# - /api/* 404 is handled by workers/memento-spa.js (404 is invalid in _redirects).
-# Cloudflare Pages (if used) also relies on Workers Builds for this repo.
