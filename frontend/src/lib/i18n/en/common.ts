@@ -36,7 +36,8 @@ export const theme = {
   system: "System",
   light: "Light",
   language: "Language",
-  colorMode: "Color mode",
+  colorMode: "Theme",
+  accent: "Accent color",
 } as const;
 
 export const label = {
@@ -88,6 +89,7 @@ export const action = {
   readAll: "Mark all read",
   submitReview: "Submit for review",
   chooseFile: "Choose file",
+  preview: "Preview",
 } as const;
 
 export const field = {
@@ -113,4 +115,5 @@ export const field = {
   comment: "Comment",
   message: "Message",
   url: "URL",
+  address: "Address",
 } as const;
