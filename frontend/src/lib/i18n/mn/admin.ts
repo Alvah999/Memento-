@@ -58,4 +58,5 @@ export const admin = {
     rejected: "Татгалзсан",
     saved: "Хадгаллаа",
   },
+  mfaRequired: "MFA шаардлагатай. Тохиргоо → MFA хэсэгт бүртгээд дахин оролдоно уу.",
 } as const;

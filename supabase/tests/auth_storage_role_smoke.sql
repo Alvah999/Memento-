@@ -52,6 +52,12 @@ begin
   if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid)') is null then
     raise exception 'rpc_registration_decide missing';
   end if;
+  if to_regprocedure('public.admin_require_super()') is null then
+    raise exception 'admin_require_super missing';
+  end if;
+  if to_regprocedure('public.admin_require_super_mfa()') is null then
+    raise exception 'admin_require_super_mfa missing';
+  end if;
 
   -- Profiles cascade from auth.users (identity model)
   if not exists (
