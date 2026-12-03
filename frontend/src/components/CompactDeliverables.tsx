@@ -28,6 +28,7 @@ type Props = {
   taskId?: string | null;
   value: DeliverableRef[];
   onChange: (next: DeliverableRef[]) => void;
+  onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
   allowExisting?: boolean;
   label?: string;
@@ -43,11 +44,13 @@ export function CompactDeliverables({
   taskId = null,
   value,
   onChange,
+  onBusyChange,
   disabled = false,
   allowExisting = true,
   label = "Хавсралт",
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const valueRef = useRef(value);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -55,7 +58,13 @@ export function CompactDeliverables({
   const [existingQuery, setExistingQuery] = useState("");
   const busy = queue.some((item) => item.status === "uploading" || item.status === "queued");
 
+  valueRef.current = value;
+
   const selectedIds = useMemo(() => new Set(value.map((row) => row.id)), [value]);
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -72,12 +81,16 @@ export function CompactDeliverables({
   }, [pickerOpen, projectId]);
 
   function upsertValue(row: DeliverableRef) {
-    if (selectedIds.has(row.id)) return;
-    onChange([...value, row]);
+    if (valueRef.current.some((item) => item.id === row.id)) return;
+    const next = [...valueRef.current, row];
+    valueRef.current = next;
+    onChange(next);
   }
 
   function removeValue(id: string) {
-    onChange(value.filter((row) => row.id !== id));
+    const next = valueRef.current.filter((row) => row.id !== id);
+    valueRef.current = next;
+    onChange(next);
   }
 
   async function runUpload(item: QueueItem) {

@@ -409,14 +409,40 @@ export async function supabaseUploadAttachment(
   }
 
   const client = getSupabase();
-  const { error } = await client.storage.from("materials").upload(meta.storage_path, file, {
+  const signal = options.signal;
+  const uploadPromise = client.storage.from("materials").upload(meta.storage_path, file, {
     upsert: false,
     contentType: file.type || undefined,
   });
-  if (error) {
+  let abortWait: Promise<never> | null = null;
+  if (signal) {
+    abortWait = new Promise((_, reject) => {
+      if (signal.aborted) {
+        reject(new DOMException("Aborted", "AbortError"));
+        return;
+      }
+      signal.addEventListener(
+        "abort",
+        () => reject(new DOMException("Aborted", "AbortError")),
+        { once: true },
+      );
+    });
+  }
+  let result: Awaited<typeof uploadPromise>;
+  try {
+    result = abortWait ? await Promise.race([uploadPromise, abortWait]) : await uploadPromise;
+  } catch (error) {
+    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    throw error;
+  }
+  if (signal?.aborted) {
+    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    throw new DOMException("Aborted", "AbortError");
+  }
+  if (result.error) {
     // Best-effort soft delete so a failed upload does not orphan ACL rows forever.
     await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
-    throw new ApiError(400, error.message || "Файл байршуулахад алдаа гарлаа.");
+    throw new ApiError(400, result.error.message || "Файл байршуулахад алдаа гарлаа.");
   }
   options.onProgress(100);
   return meta;

@@ -1179,11 +1179,18 @@ class ChatListView(APIView):
         rows = []
         conversations = Conversation.objects.filter(project__in=project_detail_qs(membership)).select_related("project__brand")
         for conversation in conversations:
-            last = conversation.messages.order_by("-created_at").first()
+            last = conversation.messages.prefetch_related("attachment_links__attachment").order_by("-created_at").first()
             cursor = ReadCursor.objects.filter(conversation=conversation, user=request.user).first()
             unread = conversation.messages.exclude(sender=request.user)
             if cursor and cursor.last_read_at:
                 unread = unread.filter(created_at__gt=cursor.last_read_at)
+            last_message = ""
+            if last:
+                if last.body.strip():
+                    last_message = last.body
+                else:
+                    names = [link.attachment.name for link in last.attachment_links.all()]
+                    last_message = names[0] if len(names) == 1 else ("файл илгээлээ" if names else "")
             rows.append(
                 {
                     "id": str(conversation.id),
@@ -1193,7 +1200,7 @@ class ChatListView(APIView):
                         "brand": conversation.project.brand.name,
                     },
                     "read_only": conversation.project.archived or conversation.project.status == "done",
-                    "last_message": last.body if last else "",
+                    "last_message": last_message,
                     "unread": unread.count(),
                 }
             )
