@@ -68,11 +68,13 @@ export function AdminConsole() {
   });
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(true);
+  const [boardError, setBoardError] = useState<string | null>(null);
   const supabaseMode = dataBackend() === "supabase";
   const isSuperAdmin = Boolean(me && me.role === "super_admin");
 
   async function load() {
     setLoading(true);
+    setBoardError(null);
     try {
       if (!supabaseMode) {
         toast(t("admin.needSupabase"), true);
@@ -83,6 +85,9 @@ export function AdminConsole() {
       if (error) mapSupabaseError(error);
       setBoard((data as Board) || { pending_registrations: [], members: [], recent_login_attempts: [] });
     } catch (error) {
+      const message = error instanceof Error ? error.message : t("admin.needSupabase");
+      setBoardError(message);
+      setBoard({ pending_registrations: [], members: [], recent_login_attempts: [] });
       catchError(error, toast);
     } finally {
       setLoading(false);
@@ -173,6 +178,15 @@ export function AdminConsole() {
         </div>
 
         {loading && <div className="sa-empty" role="status">…</div>}
+        {!loading && boardError && (
+          <div className="sa-empty" role="alert" style={{ marginBottom: 12 }}>
+            <p>{boardError}</p>
+            <button type="button" className="sa-icon-btn" onClick={() => navigate("/settings")}>
+              <SettingsIcon size={16} />
+              <span className="label">{t("admin.nav.settings")}</span>
+            </button>
+          </div>
+        )}
         {!loading && board && (
           <Routes>
             <Route index element={<Navigate to="overview" replace />} />

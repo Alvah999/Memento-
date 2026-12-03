@@ -63,6 +63,20 @@ export function SettingsPage() {
       if (supabaseMode) {
         void (async () => {
           try {
+            // Prefer SECURITY DEFINER board RPC so pending applicants are visible
+            // even when profiles RLS blocks nested PostgREST embeds.
+            const { data: board, error: boardError } = await getSupabase().rpc("rpc_admin_control_board");
+            if (!boardError && board) {
+              const pending = ((board as { pending_registrations?: { id: string; status: string; name?: string; email?: string }[] })
+                .pending_registrations || []).map((row) => ({
+                id: row.id,
+                status: row.status || "pending",
+                name: (row.name || "").trim() || "—",
+                email: row.email || "",
+              }));
+              if (!cancelled) setRequests(pending);
+              return;
+            }
             const { data, error } = await getSupabase()
               .from("registration_requests")
               .select("id, status, profiles(first_name, last_name, email)")

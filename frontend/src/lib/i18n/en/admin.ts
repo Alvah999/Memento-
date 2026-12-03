@@ -58,4 +58,5 @@ export const admin = {
     rejected: "Rejected",
     saved: "Saved",
   },
+  mfaRequired: "MFA required. Enroll under Settings → MFA, then retry.",
 } as const;
