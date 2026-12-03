@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Grid3X3, List, Search } from "lucide-react";
 import { useBrand } from "../brand";
@@ -58,19 +58,29 @@ export function FilesPage() {
     mime?: string;
     revoke?: () => void;
   } | null>(null);
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const previewRequest = useRef(0);
 
   function closePreview() {
-    preview?.revoke?.();
+    previewRequest.current += 1;
+    previewRef.current?.revoke?.();
     setPreview(null);
   }
 
   async function openPreview(row: FileRow) {
+    if (row.kind === "link") {
+      window.open(row.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const request = ++previewRequest.current;
     try {
-      if (row.kind === "link") {
-        window.open(row.url, "_blank", "noopener,noreferrer");
+      const signed = await previewAttachment(row.id);
+      if (request !== previewRequest.current) {
+        signed.revoke?.();
         return;
       }
-      const signed = await previewAttachment(row.id);
+      previewRef.current?.revoke?.();
       setPreview({
         id: row.id,
         name: row.name,
@@ -79,9 +89,17 @@ export function FilesPage() {
         revoke: signed.revoke,
       });
     } catch (err) {
+      if (request !== previewRequest.current) return;
       catchError(err, toast);
     }
   }
+
+  useEffect(() => {
+    return () => {
+      previewRequest.current += 1;
+      previewRef.current?.revoke?.();
+    };
+  }, []);
 
   async function load() {
     setLoading(true);

@@ -28,21 +28,27 @@ export function ChatsPage() {
   const [body, setBody] = useState("");
   const visible = useMemo(() => chats.filter((row) => matches(row.project.brand)), [chats, matches]);
 
-  async function loadChats() {
-    setLoading(true);
-    setError("");
+  async function loadChats(initial = false) {
+    if (initial) {
+      setLoading(true);
+      setError("");
+    }
     try {
       setChats(await listChats());
     } catch (reason) {
+      if (!initial) {
+        catchError(reason, toast);
+        return;
+      }
       setError(reason instanceof Error ? reason.message : mn.toast.error);
       setChats([]);
     } finally {
-      setLoading(false);
+      if (initial) setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadChats();
+    void loadChats(true);
   }, []);
 
   useEffect(() => {
