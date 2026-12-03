@@ -4,8 +4,13 @@
 
 -- Authenticated may execute lifecycle RPCs; anon must not.
 select has_function_privilege('authenticated', 'public.rpc_task_start(uuid)', 'execute');
-select has_function_privilege('authenticated', 'public.rpc_task_submit_review(uuid, text)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_task_submit_review(uuid, text, uuid[])', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_create_task(uuid, text, date, uuid, text, text, date, numeric)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_link_project_completion_files(uuid, uuid[], text)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_list_deliverable_submissions(uuid, uuid)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_send_chat_message(uuid, text, uuid[])', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_rename_attachment(uuid, text)', 'execute');
+select has_function_privilege('authenticated', 'public.can_view_deliverable_submission(uuid)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_project_start(uuid)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_project_approve(uuid)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_project_request_completion(uuid)', 'execute');
@@ -43,6 +48,10 @@ select has_function_privilege('authenticated', 'public.rpc_notification_summary(
 select has_function_privilege('authenticated', 'public.rpc_workload(text, date, text)', 'execute');
 
 select not has_function_privilege('anon', 'public.rpc_task_start(uuid)', 'execute');
+select not has_function_privilege('anon', 'public.rpc_task_submit_review(uuid, text, uuid[])', 'execute');
+select not has_function_privilege('anon', 'public.rpc_link_project_completion_files(uuid, uuid[], text)', 'execute');
+select not has_function_privilege('anon', 'public.rpc_send_chat_message(uuid, text, uuid[])', 'execute');
+select not has_function_privilege('anon', 'public.rpc_rename_attachment(uuid, text)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_create_attachment(text, text, bigint, text, uuid, uuid, text)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_registration_decide(uuid, text, text, text, uuid)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_workload(text, date, text)', 'execute');
