@@ -76,6 +76,19 @@ begin
   ) then
     raise exception 'rpc_admin_control_board must stay readable without MFA step-up';
   end if;
+  if exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in (
+        'rpc_admin_table_rows',
+        'rpc_admin_list_tables',
+        'rpc_admin_get_role_permissions'
+      )
+      and p.prosrc not like '%admin_require_super_mfa%'
+  ) then
+    raise exception 'admin PII-read RPCs must require MFA step-up';
+  end if;
 
   -- Profiles cascade from auth.users (identity model)
   if not exists (
