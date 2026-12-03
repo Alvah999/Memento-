@@ -1,8 +1,9 @@
 # MEMENTOS pilot readiness
 
 **Deadline:** 2026-12-03 18:00 (Asia/Ulaanbaatar)  
-**QA / integration lead update:** 2026-12-03 02:11 UTC  
-**Git SHA tested:** `91a8e18` (`main`) + local suite on `cursor/pilot-readiness-qa-cc9a`  
+**QA / integration lead update:** 2026-12-03 03:22 UTC  
+**Git SHA tested (docs/QA harness):** `24eb048` (`cursor/pilot-readiness-qa-cc9a`)  
+**Integrated preview SHA:** `f770fe5` (`cursor/pilot-integrate-01-03-cc9a` = Agent 01 `#43` + Agent 03 `#44`)  
 **Release decision:** **NO-GO — do not deploy / do not promote**
 
 Classification key: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
@@ -11,15 +12,45 @@ Classification key: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
 
 ## Executive verdict
 
-Pilot is **not ready**. Critical production defects block authenticated use:
+Pilot remains **NO-GO**. Agent 01 + Agent 03 were integrated on a preview-only branch (**PR #46**) and retested on the Vercel `mementos-admin` preview. UI theme work largely lands; **TC-001 registration fails on Singapore Auth** because a misconfigured Auth Hook calls `rpc_admin_set_role_permissions`. MFA gates for registration decide / admin PII reads are present in Singapore SQL, but authenticated MFA/approval E2E and multi-brand Manager E2E stay **BLOCKED** (no manager seed; no Super Admin session credentials for this agent).
 
-1. **Django API down:** `https://memento-os-api.vercel.app/api/v1/auth/login/` → HTTP 500. Runtime: SQLite `unable to open database file` because production env has **no** `SUPABASE_DB_URL` / `DATABASE_URL`.
-2. **Legacy SPA blocked:** `https://memento-os-omega.vercel.app` → HTTP 403 (`x-vercel-mitigated: deny`) even with Vercel share link.
-3. **Singapore data not pilot-ready:** brands/projects wiped (`domain_brand=0`, `domain_project=0`, `projects=0`). Active membership: `aaminkhuslen@gmail.com` (`super_admin`). Demo five-role set is gone / suspended.
-4. **CEO project-approval gate** required by TC-004 exists only on unmerged stack (`rpc_project_approve` on Singapore; PR #38). **Not on `main` Django API.**
-5. **Agent PR stack #28→#40 not merged** (and must not be force-merged before fixes). PR #28 author still marks production NO-GO pending authenticated acceptance.
+Critical production blockers from the prior pass still stand:
 
-Local Django regression + dedicated TC harness on SQLite: **PASS** (API contract). That does **not** clear production pilot.
+1. **Django API down:** `https://memento-os-api.vercel.app/api/v1/auth/login/` → HTTP 500 (SQLite / missing `SUPABASE_DB_URL`).
+2. **Legacy SPA blocked:** `https://memento-os-omega.vercel.app` → HTTP 403 WAF.
+3. **Singapore Auth signup FAIL:** `POST /auth/v1/signup` → 500 `Error running hook URI: pg-functions://postgres/public/rpc_admin_set_role_permissions` (wrong function for an Auth Hook; requires dashboard/Auth config fix — **not applied**; no production change without approval).
+4. **Seed gap:** `projects=0`, active `manager` memberships=`0`. Brands restored (Blush, Mogul, Mogul+, Nirgegen) but only `aaminkhuslen@gmail.com` (`super_admin`) holds brand_members.
+5. **CEO project-approval gate** still only on unmerged stack vs `main` Django.
+
+**No production promotion performed.**
+
+---
+
+## Agent 01 + Agent 03 integration (2026-12-03)
+
+| Item | Detail |
+|------|--------|
+| Agent 01 | PR `#43` `cursor/auth-superadmin-security-8b40` — MFA split (`admin_require_super` vs `admin_require_super_mfa`); migrations 58–60 applied on Singapore |
+| Agent 03 | PR `#44` `cursor/mementos-pilot-ui-0619` — four themes (White/Pink/Purple/Dark), mobile shell, chat/files usability |
+| Integration branch | `cursor/pilot-integrate-01-03-cc9a` @ `f770fe5` (cherry-pick `c378d4d` onto `76a750c`) |
+| Integration PR | [#46](https://github.com/Alvah999/Memento-/pull/46) → base `cursor/mementos-admin-gmail-bf44` (**HOLD** — preview only) |
+| Vercel SPA preview | `https://mementos-admin-hm9xczowk-aaminkhuslen-gmailcoms-projects.vercel.app` (`dpl_9FNskaPPeAviCMF2y76P2XVDjYkm`, READY) |
+| Vercel API preview | `https://memento-os-mzzp4is3j-aaminkhuslen-gmailcoms-projects.vercel.app` (READY; not used for native signup) |
+| Frontend build (integrate) | **PASS** — `tsc` + `vite build` OK after `npm install` |
+| Artifacts | `/opt/cursor/artifacts/integrate-preview-qa-demo.mp4`, `integrate-dark-theme.png`, `integrate-tc001-fail-desktop.png`, `integrate-tc001-fail-mobile.png`, `tc001_signup.json` |
+
+### Retest matrix (integrated Vercel preview)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Preview load / login shell | **PASS** | Share link HTTP 200; login shell renders MN; theme flash script present in HTML |
+| Dark theme (login/register) | **PASS** | Four theme controls; dark → `html.dark` / `data-theme=dark`; body bg ≈ `rgb(11,12,18)`; persists to `/register` |
+| Mobile cards / responsive shell | **PARTIAL / BLOCKED (authed)** | Logged-out 390×844: login/register no horizontal overflow. **FAIL UX:** after TC-001 error, mobile register card clips fields/error. Bottom nav / list cards **BLOCKED** (login wall; no session) |
+| MFA (Agent 01) | **PASS (SQL gate)** / **BLOCKED (UI E2E)** | Singapore: `rpc_registration_decide`, `rpc_admin_table_rows`, `rpc_admin_list_tables`, `rpc_admin_get_role_permissions`, `rpc_admin_set_membership` call `admin_require_super_mfa`; `rpc_admin_control_board` remains **without** MFA (triage). UI enroll/aal2 **BLOCKED** — no Super Admin password for this agent |
+| Registration approval (TC-002) | **PASS (SQL gate)** / **BLOCKED (E2E)** | Decide requires `admin_require_super_mfa()` and supports `p_brand_ids uuid[]`. Live approve UI **BLOCKED** (auth). Pending rows exist (`pending_regs=1`) but signup path currently broken for new applicants |
+| Multi-brand Manager permissions | **BLOCKED** | Brands=4; active managers=0; brand_members only on super_admin. Cannot exercise manager brand scope live. Code path for multi-brand on approve present in `rpc_registration_decide` |
+| TC-001 Registration (preview + Singapore Auth) | **FAIL** | Preview `/register` + direct `POST …/auth/v1/signup` → HTTP 500 hook URI `pg-functions://postgres/public/rpc_admin_set_role_permissions`. On-screen error matches. **Root cause:** Auth Hook mispoints at admin RBAC RPC (expects `jsonb` matrix + MFA super_admin), not a Before User Created / hook-compatible function |
+| TC-002 on integrated preview | **BLOCKED** | Depends on working TC-001 + Super Admin MFA session |
 
 ---
 
@@ -27,33 +58,33 @@ Local Django regression + dedicated TC harness on SQLite: **PASS** (API contract
 
 | Candidate | Status | Notes |
 |-----------|--------|-------|
-| `https://memento.aaminkhuslen.workers.dev` | **Candidate SPA (HTTP 200)** | Cloudflare Worker `memento`; bundle embeds Singapore + supabase mode. **Auth/E2E UNTESTED** (no pilot credentials; empty project data). |
+| Integrated Vercel preview (PR #46) | **Preview only** | SPA READY; Auth signup **FAIL** (hook). Not pilot-stable. |
+| `https://memento.aaminkhuslen.workers.dev` | Candidate SPA (HTTP 200) | Workers; not re-validated this pass after integrate |
 | `https://memento-os-omega.vercel.app` | **FAIL** | WAF deny 403 |
 | `https://memento-os-api.vercel.app` | **FAIL** | Login 500 (SQLite fallback) |
-| `https://mementos-admin.vercel.app` | Separate Next admin | Login page 200; not the agency workspace SPA |
-| PR #28 preview `memento-os-git-cursor-me-…vercel.app` | Preview only | HTTP 200 shell; not a stable pilot |
+| `https://mementos-admin.vercel.app` | Production alias of SPA project | Do **not** promote integrate branch |
 
-**Pilot URL recommendation:** treat `https://memento.aaminkhuslen.workers.dev` as the only reachable MEMENTO SPA, but **do not call it pilot-stable** until (a) Auth login works for all five roles, (b) seed data restored, (c) API or native supabase path verified end-to-end, (d) owner approval.
+**Pilot URL recommendation:** unchanged — no stable authenticated pilot URL. Fix Auth Hook + seed roles before any GO.
 
 ---
 
 ## TC-001 … TC-011
 
-Evidence scopes: **L** = local Django SQLite suite (`apps.domain.test_pilot_tc` + regression). **P** = production/live.
+Evidence scopes: **L** = local Django SQLite suite. **P** = production/live Singapore + previews.
 
 | ID | Flow | Result | Evidence |
 |----|------|--------|----------|
-| TC-001 | Registration | **PASS (L)** / **BLOCKED (P)** | L: register 201, pending login 403. P: API login/DB path broken; Singapore Auth not exercised for new hire. |
-| TC-002 | Registration approval | **PASS (L)** / **BLOCKED (P)** | L: super_admin approve → employee login. CEO denied 403. P: blocked by API/DB. |
-| TC-003 | Project creation | **PASS (L)** / **BLOCKED (P)** | L: manager creates `planned` project. P: zero brands/projects in Singapore; API 500. |
-| TC-004 | CEO approval (project start/complete gate) | **FAIL (L main)** / **UNTESTED (P native)** | L/`main`: manager can `start` without CEO queue — **missing product gate**. Singapore has `rpc_project_approve` / `rpc_project_request_completion` (PR #38 stack) but **live E2E not run**. |
-| TC-005 | Task assignment | **PASS (L)** / **BLOCKED (P)** | L: manager assigns employee. P: blocked. |
-| TC-006 | Submission | **PASS (L)** / **BLOCKED (P)** | L: submit-review → `in_review` + pending approval. P: blocked. |
-| TC-007 | Revision | **PASS (L)** / **BLOCKED (P)** | L: CEO `request-revision` → `revision`. P: blocked. |
-| TC-008 | Resubmission | **PASS (L)** / **BLOCKED (P)** | L: start + submit again → one pending approval. P: blocked. |
-| TC-009 | Task approval | **PASS (L)** / **BLOCKED (P)** | L: CEO approve → task `done`. P: blocked. |
-| TC-010 | Report submission | **PASS (L partial)** / **UNTESTED (P)** | L: personal report lists assignee work; finance report manager-only; employee finance 403. Native `rpc_report_submit` on Singapore **not E2E tested**. Written-report submit UI lives on unmerged #39. |
-| TC-011 | Project completion | **PASS (L)** / **BLOCKED (P)** | L: manager `complete` → `done` when tasks done. P: blocked. CEO completion gate (stack) **UNTESTED**. |
+| TC-001 | Registration | **PASS (L prior)** / **FAIL (P integrate)** | Integrate preview + Singapore Auth signup 500 (hook). Artifacts: `integrate-tc001-fail-*.png`, `tc001_signup.json` |
+| TC-002 | Registration approval | **PASS (L prior)** / **BLOCKED (P)** | MFA gate present on decide; E2E blocked (no session; signup broken) |
+| TC-003 | Project creation | **PASS (L)** / **BLOCKED (P)** | `projects=0`; no manager |
+| TC-004 | CEO approval (project start/complete gate) | **FAIL (L main)** / **UNTESTED (P native)** | Gate on stack only |
+| TC-005 | Task assignment | **PASS (L)** / **BLOCKED (P)** | |
+| TC-006 | Submission | **PASS (L)** / **BLOCKED (P)** | |
+| TC-007 | Revision | **PASS (L)** / **BLOCKED (P)** | |
+| TC-008 | Resubmission | **PASS (L)** / **BLOCKED (P)** | |
+| TC-009 | Task approval | **PASS (L)** / **BLOCKED (P)** | |
+| TC-010 | Report submission | **PASS (L partial)** / **UNTESTED (P)** | |
+| TC-011 | Project completion | **PASS (L)** / **BLOCKED (P)** | |
 
 **Never mark untested production paths as completed.** Local PASS ≠ pilot PASS.
 
@@ -61,13 +92,13 @@ Evidence scopes: **L** = local Django SQLite suite (`apps.domain.test_pilot_tc` 
 
 ## Five roles
 
-| Role | Local login + scope | Production |
-|------|---------------------|------------|
-| Super Admin | **PASS** | **BLOCKED** — API 500; Singapore membership only for `aaminkhuslen@gmail.com` |
-| CEO | **PASS** (task approve/revise) | **BLOCKED** — no active CEO seed |
-| Manager | **PASS** | **BLOCKED** |
-| Employee | **PASS** | **BLOCKED** — `admin@memento.mn` present as suspended employee only |
-| Client | **PASS** (portal isolation in regression) | **BLOCKED** — no client seed |
+| Role | Local login + scope | Production / integrate preview |
+|------|---------------------|--------------------------------|
+| Super Admin | **PASS** (L) | Membership active for `aaminkhuslen@gmail.com`; session E2E **BLOCKED** (no agent credentials) |
+| CEO | **PASS** (L) | **BLOCKED** — no active CEO seed |
+| Manager | **PASS** (L) | **BLOCKED** — managers=0 |
+| Employee | **PASS** (L) | **BLOCKED** — `admin@memento.mn` suspended only |
+| Client | **PASS** (L) | **BLOCKED** — no client seed |
 
 ---
 
@@ -75,11 +106,12 @@ Evidence scopes: **L** = local Django SQLite suite (`apps.domain.test_pilot_tc` 
 
 | Check | Result | Evidence |
 |-------|--------|----------|
-| Anonymous → `/api/v1/projects/` | **PASS (L)** / **PASS (P header)** | L: 401/403. P: 403 (no session). |
-| Client → staff projects/chats/finance | **PASS (L)** | 403 / isolation tests in `apps.domain.tests` |
-| Employee → finance / registration approve | **PASS (L)** | 403 |
-| CEO → registration approve | **PASS (L)** | 403 |
-| Production deep ACL matrix (RLS live as each role) | **UNTESTED** | No working multi-role sessions |
+| Anonymous → `/api/v1/projects/` | **PASS (L)** / **PASS (P header)** | Prior: P 403 |
+| Client → staff projects/chats/finance | **PASS (L)** | |
+| Employee → finance / registration approve | **PASS (L)** | |
+| CEO → registration approve | **PASS (L)** | |
+| Production deep ACL matrix (RLS live as each role) | **UNTESTED** | No multi-role sessions |
+| Authed routes without session (`/settings`, `/admin`, `/admin/requests`) | **PASS** | Redirect to `/login` on integrate preview |
 
 ---
 
@@ -87,40 +119,28 @@ Evidence scopes: **L** = local Django SQLite suite (`apps.domain.test_pilot_tc` 
 
 | Check | Result |
 |-------|--------|
-| `manage.py test apps.domain config` (incl. pilot TC) | **PASS** — 35 tests OK |
-| `manage.py test config.test_origins` | **PASS** — 2 OK |
-| `npm run build` (`frontend`) | **PASS** |
-| docs-guard required files | **PASS** (plus this file) |
-| GitHub Actions on `main` `91a8e18` | frontend **success**, docs-guard **success**, supabase-ci **success** (prior), Cloudflare Workers Builds **failure** on check run |
-| Local Supabase Docker CI | **BLOCKED** — Docker not available on this agent |
-| Production integrated E2E TC-001…011 | **BLOCKED** |
-| PR #42 CI (head `fc832f2`) | GitHub `frontend`/`docs-guard` **PASS**; **FAIL** Workers Builds + Vercel `memento-os-api` (root causes below; fixes in follow-up commit) |
-
-### CI failure root causes (PR #42)
-
-| Check | Root cause | Remediation |
-|-------|------------|-------------|
-| Vercel – memento-os-api | `collectstatic` → `STATIC_ROOT` unset | Set `STATIC_ROOT = BASE_DIR / "staticfiles"` in `backend/config/settings.py` |
-| Workers Builds: memento | Preview trigger `build_command` empty → `wrangler preview` without `frontend/dist` | Set preview trigger + `previews_base_config.build_command` to `npm run cf:build` (Cloudflare Builds API) |
-
-Artifacts: `/opt/cursor/artifacts/django_regression.log`, `pilot_tc.log`, `frontend_build.log`, `prod_login_error.json`.
+| `npm run build` on integrate branch | **PASS** |
+| Django `test_pilot_tc` on integrate tip | **N/A** — harness lives on QA branch only |
+| Vercel `mementos-admin` integrate deploy | **PASS** READY |
+| Vercel `memento-os-api` integrate deploy | **PASS** READY |
+| Local Supabase Docker CI | **BLOCKED** — Docker unavailable here |
+| Production integrated E2E TC-001…011 | **FAIL/BLOCKED** — see matrix |
 
 ---
 
 ## Agent change review (merge gate)
 
-Stacked open work (do **not** merge without Amka approval):
-
 | PR | Branch | Base | Review | Merge decision |
 |----|--------|------|--------|----------------|
-| #28 | `cursor/mementos-ui-integration-bf44` | `main` | Automation later APPROVED; author **NO-GO** until auth acceptance | **HOLD** |
-| #33…#36 | theme / admin / Vercel wipe stack | stacked | Not re-validated this pass | **HOLD** |
-| #38 | project/calendar + CEO lifecycle | stack | `mergeable_state=unstable`; claims SG migrations 43/44 | **HOLD** — CEO gate needed for TC-004 but stack incomplete |
-| #39 | native reports | stack | Report submit RPCs present in SG | **HOLD** |
-| #40 | files/deliverables | stack top | `unstable` | **HOLD** |
+| #28…#40 | UI / theme / admin / deliverables stack | stacked | Prior hold | **HOLD** |
+| #41 | functionality | files stack | Not in this integrate | **HOLD** |
+| #42 | QA readiness | `main` | Docs + harness | **HOLD** (docs only) |
+| #43 | Agent 01 security | admin-gmail | MFA gates on SG | **HOLD** — do not merge/promote alone |
+| #44 | Agent 03 UI | theme-accent | Themes/mobile | **HOLD** |
+| #46 | QA integrate 01+03 | admin-gmail | Preview tested | **HOLD** — preview only; **no prod promote** |
 
-**Merge action taken this cycle:** none (cannot/should not merge; production already diverged).  
-**Deploy action taken:** none (explicit: do not deploy without approval).
+**Merge action taken this cycle:** none to `main` / production.  
+**Deploy action taken:** preview deploys only (automatic on push). **No production promote.**
 
 ---
 
@@ -132,27 +152,29 @@ Follow [`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md):
 
 1. Dashboard backup timestamp for `rtlmuclxvwdmoziwnzri`.
 2. Encrypted `pg_dump` (custom format) off-repo; record SHA-256 of ciphertext.
-3. Note Auth user count (currently 3) and that Django `domain_*` business rows are empty after wipe.
+3. Note Auth users and that `projects` remain empty; brands restored to 4.
 
 ### Rollback
 
 | Layer | Action |
 |-------|--------|
-| SPA | Point traffic to last known good Worker version **or** Vercel alias only after WAF allow; set `VITE_DATA_BACKEND=django` only if Django API is restored with Postgres. |
-| Django API | Restore `SUPABASE_DB_URL` (Singapore session pooler) on `memento-os-api`; redeploy; confirm login ≠ SQLite. |
-| Supabase | Restore from encrypted dump onto an isolated target first; **never** blind-restore over Singapore without owner ACK. |
-| Unmerged features | Keep stack off `main` until TC matrix green on a reachable URL. |
+| SPA | Keep traffic off integrate preview; do not alias production to `#46` |
+| Auth Hook | Remove/replace misconfigured Auth Hook pointing at `rpc_admin_set_role_permissions` (dashboard) after owner ACK |
+| Django API | Restore `SUPABASE_DB_URL` on `memento-os-api`; redeploy |
+| Supabase | Restore from encrypted dump onto isolated target first |
+| Unmerged features | Keep stack off `main` until TC matrix green |
 
 ---
 
 ## Release blockers (must clear before GO)
 
-1. Fix `memento-os-api` DB config (`SUPABASE_DB_URL`) — stop SQLite on Vercel.  
-2. Restore or re-seed five-role pilot users + brands/projects (or document new credentials).  
-3. Unblock or replace `memento-os-omega` (WAF) **or** formally adopt Workers URL after E2E.  
-4. Land/test CEO project approval (TC-004) on the pilot backend in use.  
-5. Authenticated browser pass of TC-001…011 on the chosen URL.  
-6. Explicit Amka approval to merge stack and/or deploy.
+1. **Fix Singapore Auth Hook** that invokes `rpc_admin_set_role_permissions` on signup (TC-001 FAIL).  
+2. Fix `memento-os-api` DB config (`SUPABASE_DB_URL`) — stop SQLite on Vercel.  
+3. Restore / seed five-role pilot users + projects (or document credentials for Super Admin MFA E2E).  
+4. Unblock or replace `memento-os-omega` (WAF) **or** formally adopt Workers/preview URL after E2E.  
+5. Land/test CEO project approval (TC-004) on the pilot backend in use.  
+6. Authenticated browser pass of TC-001…011 + multi-brand Manager on the chosen URL.  
+7. Explicit Amka approval to merge stack and/or deploy.
 
 ---
 
@@ -160,5 +182,5 @@ Follow [`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md):
 
 | Role | Status |
 |------|--------|
-| QA / integration lead | **NO-GO** |
+| QA / integration lead | **NO-GO** (integrate retest recorded; TC-001 **FAIL**; MFA/TC-002/multi-brand Manager **BLOCKED**) |
 | Owner deploy approval | **Required — not granted this cycle** |
