@@ -48,11 +48,12 @@ import { NotificationsPage } from "./pages/Notifications";
 import { PortalPage } from "./pages/Portal";
 import { CrmPage } from "./pages/Crm";
 
-type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean };
+type NavItem = { path: string; label: string; shortLabel?: string; icon: LucideIcon; end?: boolean };
 
 type NavDef = {
   path: string;
   labelKey: string;
+  shortLabelKey?: string;
   icon: LucideIcon;
   end?: boolean;
   visible?: (me: Me) => boolean;
@@ -71,10 +72,11 @@ function canSeeReports(me: Me) {
 }
 
 /** Workspace primaries — Materials stay inside projects, not the sidebar. */
+
 const WORKSPACE_NAV: NavDef[] = [
-  { path: "/", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
-  { path: "/projects", labelKey: "nav.projects", icon: Briefcase },
-  { path: "/chats", labelKey: "nav.chats", icon: MessageSquare },
+  { path: "/", labelKey: "nav.dashboard", shortLabelKey: "nav.home", icon: LayoutDashboard, end: true },
+  { path: "/projects", labelKey: "nav.projects", shortLabelKey: "nav.projectsShort", icon: Briefcase },
+  { path: "/chats", labelKey: "nav.chats", shortLabelKey: "nav.chat", icon: MessageSquare },
 ];
 
 /** Management section — collapsible, permission-aware. */
@@ -170,6 +172,7 @@ function mapNav(defs: NavDef[], me: Me, t: (key: string) => string): NavItem[] {
     .map((item) => ({
       path: item.path,
       label: t(item.labelKey),
+      shortLabel: item.shortLabelKey ? t(item.shortLabelKey) : undefined,
       icon: item.icon,
       end: item.end,
     }));
@@ -193,7 +196,7 @@ function Shell() {
       if (saved === "0") return false;
       if (saved === "1") return true;
     } catch { /* Private session. */ }
-    return true;
+    return false;
   });
 
   function toggleCollapsed() {
@@ -261,9 +264,11 @@ function Shell() {
     );
   }
 
-  const bottomItems = [
+  const bottomItems: NavItem[] = [
     ...workspace,
-    ...(management.length ? [{ path: management[0].path, label: t("nav.management"), icon: Building2 }] : []),
+    ...(management.length
+      ? [{ path: management[0].path, label: t("nav.management"), shortLabel: t("nav.management"), icon: Building2 }]
+      : []),
   ];
 
   return (
@@ -453,7 +458,7 @@ function Shell() {
               aria-label={item.label}
             >
               <Icon size={20} strokeWidth={1.9} aria-hidden="true" />
-              <span>{item.label}</span>
+              <span>{item.shortLabel || item.label}</span>
             </NavLink>
           );
         })}

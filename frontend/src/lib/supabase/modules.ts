@@ -442,7 +442,12 @@ export async function supabasePortalSummary(): Promise<PortalSummary> {
   return { brands, materials, feedback_count: count || 0 };
 }
 
-export async function supabaseDownloadAttachment(attachmentId: string, filename: string): Promise<void> {
+export async function supabaseAttachmentSignedUrl(attachmentId: string): Promise<{
+  url: string;
+  name: string;
+  kind: string;
+  mime?: string;
+}> {
   const { data, error } = await from("attachments")
     .select("id, name, kind, external_url, storage_path")
     .eq("id", attachmentId)
@@ -455,24 +460,49 @@ export async function supabaseDownloadAttachment(attachmentId: string, filename:
     storage_path?: string | null;
   } | null;
   if (!row) throw mapSupabaseError({ message: "not_found", code: "P0002" });
-
+  const mime = guessMimeFromName(row.name || "");
   if (row.kind === "link" && row.external_url) {
-    window.open(row.external_url, "_blank", "noopener,noreferrer");
-    return;
+    return { url: row.external_url, name: row.name || "link", kind: "link", mime };
   }
   if (!row.storage_path) mapSupabaseError({ message: "file_missing", code: "P0002" });
-
   const { data: signed, error: signError } = await getSupabase()
     .storage.from("materials")
-    .createSignedUrl(row.storage_path!, 60);
+    .createSignedUrl(row.storage_path!, 120);
   if (signError || !signed?.signedUrl) mapSupabaseError(signError || { message: "signed_url_failed" });
+  return {
+    url: signed!.signedUrl,
+    name: row.name || "file",
+    kind: row.kind || "file",
+    mime,
+  };
+}
 
-  const response = await fetch(signed.signedUrl);
+function guessMimeFromName(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|svg|bmp)$/.test(lower)) {
+    if (lower.endsWith(".svg")) return "image/svg+xml";
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    if (lower.endsWith(".gif")) return "image/gif";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".bmp")) return "image/bmp";
+    return "image/png";
+  }
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return undefined;
+}
+
+export async function supabaseDownloadAttachment(attachmentId: string, filename: string): Promise<void> {
+  const signed = await supabaseAttachmentSignedUrl(attachmentId);
+  if (signed.kind === "link") {
+    window.open(signed.url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const response = await fetch(signed.url);
   if (!response.ok) mapSupabaseError({ message: "download_failed" });
   const blob = await response.blob();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = filename || row.name || "file";
+  link.download = filename || signed.name || "file";
   link.click();
   URL.revokeObjectURL(link.href);
 }

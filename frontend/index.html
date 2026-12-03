@@ -10,14 +10,15 @@
       (function () {
         try {
           var root = document.documentElement;
-          var raw = localStorage.getItem("mementos.appearance.theme") || "light";
-          var mode = raw;
-          if (raw === "white" || raw === "pink" || raw === "purple" || raw === "lavender" || raw === "memento_light" || raw === "pure_white") mode = "light";
-          if (raw === "midnight") mode = "dark";
+          var raw = localStorage.getItem("mementos.appearance.theme") || "purple";
+          var map = { light: "purple", pure_white: "white", midnight: "dark", lavender: "purple", memento_light: "purple" };
+          var theme = map[raw] || raw;
           var resolved = "purple";
-          if (mode === "dark") resolved = "dark";
-          else if (mode === "system") {
+          if (theme === "white" || theme === "pink" || theme === "purple" || theme === "dark") resolved = theme;
+          else if (theme === "system") {
             resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "purple";
+          } else if (theme === "dark") {
+            resolved = "dark";
           }
           var dark = resolved === "dark";
           root.dataset.mementosTheme = resolved;

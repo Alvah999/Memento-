@@ -1,4 +1,4 @@
-import { api, download, type Me } from "../api";
+import { ApiError, api, apiUrl, download, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
 import {
   supabaseCalendarFeed,
@@ -12,6 +12,7 @@ import {
   supabaseListNotifications,
   supabaseMarkChatRead,
   supabaseMarkNotificationsRead,
+  supabaseAttachmentSignedUrl,
   supabaseDownloadAttachment,
   supabaseOrganizationSettings,
   supabasePortalFeedback,
@@ -332,6 +333,34 @@ export async function downloadAttachment(attachmentId: string, filename: string)
     return;
   }
   await download(`/attachments/${attachmentId}/download/`, filename);
+}
+
+/** Signed/object URL for in-app preview (images/PDF). Caller must revoke blob URLs. */
+export async function previewAttachment(attachmentId: string): Promise<{
+  url: string;
+  name: string;
+  kind: string;
+  mime?: string;
+  revoke?: () => void;
+}> {
+  if (dataBackend() === "supabase") return supabaseAttachmentSignedUrl(attachmentId);
+  const response = await fetch(apiUrl(`/attachments/${attachmentId}/download/`), { credentials: "include" });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(
+      response.status,
+      (data as { error?: { message?: string } }).error?.message || "Preview failed",
+    );
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  return {
+    url,
+    name: attachmentId,
+    kind: "file",
+    mime: blob.type || undefined,
+    revoke: () => URL.revokeObjectURL(url),
+  };
 }
 
 export async function listBrands(): Promise<{
