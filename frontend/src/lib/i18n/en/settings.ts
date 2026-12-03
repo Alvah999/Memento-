@@ -3,5 +3,7 @@ export const settings = {
   appearance: "Appearance",
   language: "Language",
   notifications: "Notifications",
-  colorModeHint: "Theme and colors are saved on this device.",
+  organization: "Organization",
+  orgReadOnly: "Only management can edit.",
+  colorModeHint: "White, Pink, Purple, and Dark themes plus accent color are saved on this device.",
 } as const;

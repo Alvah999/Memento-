@@ -497,8 +497,9 @@ export async function supabaseAttachmentSignedUrl(attachmentId: string): Promise
     storage_path?: string | null;
   } | null;
   if (!row) throw mapSupabaseError({ message: "not_found", code: "P0002" });
+  const mime = row.mime || guessMimeFromName(row.name || "") || undefined;
   if (row.kind === "link" && row.external_url) {
-    return { url: row.external_url, name: row.name || "link", kind: "link", mime: row.mime || undefined };
+    return { url: row.external_url, name: row.name || "link", kind: "link", mime };
   }
   if (!row.storage_path) mapSupabaseError({ message: "file_missing", code: "P0002" });
   const { data: signed, error: signError } = await getSupabase()
@@ -509,8 +510,22 @@ export async function supabaseAttachmentSignedUrl(attachmentId: string): Promise
     url: signed!.signedUrl,
     name: row.name || "file",
     kind: row.kind || "file",
-    mime: row.mime || undefined,
+    mime,
   };
+}
+
+function guessMimeFromName(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|svg|bmp)$/.test(lower)) {
+    if (lower.endsWith(".svg")) return "image/svg+xml";
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    if (lower.endsWith(".gif")) return "image/gif";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".bmp")) return "image/bmp";
+    return "image/png";
+  }
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return undefined;
 }
 
 export async function supabaseDownloadAttachment(attachmentId: string, filename: string): Promise<void> {

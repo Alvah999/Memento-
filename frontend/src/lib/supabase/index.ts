@@ -34,6 +34,7 @@ export {
   supabasePortalFeedback,
   supabaseSendPortalFeedback,
   supabaseDownloadAttachment,
+  supabaseAttachmentSignedUrl,
 } from "./modules";
 export { mapSupabaseError } from "./errors";
 export {

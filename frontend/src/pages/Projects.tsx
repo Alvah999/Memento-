@@ -20,6 +20,7 @@ import {
   type AttachmentListRow,
 } from "../lib/data";
 import { conflictKind, mn, payLabel, projectStatus } from "../lib/mn";
+import { useT } from "../lib/i18n";
 import { catchError, useApp } from "../App";
 import {
   canApproveProject,
@@ -174,6 +175,7 @@ function ProjectCalendarView({ rows }: { rows: Project[] }) {
 
 export function ProjectsPage() {
   const { me, toast } = useApp();
+  const t = useT();
   const { matches, brand, isAll } = useBrand();
   const [rows, setRows] = useState<Project[]>([]);
   const [open, setOpen] = useState(false);
@@ -283,7 +285,7 @@ export function ProjectsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{mn.nav.projects}</h1>
+        <h1>{t("nav.projects")}</h1>
         <div className="mementos-page-actions">
           <div className="mementos-view-toggle" role="group" aria-label="Харах хэлбэр">
             {([

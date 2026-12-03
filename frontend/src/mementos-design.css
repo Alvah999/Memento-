@@ -375,6 +375,15 @@ button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cur
 .mementos-accent-dot:hover{transform:scale(1.06)}
 .mementos-accent-dot.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 
+/* File preview modal */
+.file-preview{display:grid;gap:12px}
+.file-preview img,.file-preview iframe{
+  width:100%;max-height:min(70vh,640px);border:0;border-radius:12px;background:var(--bg-surface-subtle);
+}
+.file-preview img{object-fit:contain}
+.notification-row{margin:0;padding:10px 0;border-bottom:1px solid var(--border-hairline);line-height:1.45;overflow-wrap:anywhere}
+.notification-row:last-child{border-bottom:0}
+
 /* Chat layout polish */
 .mementos-chat-shell{display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:14px;min-height:560px}
 .mementos-chat-list,.mementos-chat-pane{border:1px solid var(--border-hairline);border-radius:var(--radius-card,18px);background:var(--bg-surface);box-shadow:var(--card-shadow);min-width:0}

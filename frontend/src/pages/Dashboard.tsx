@@ -12,6 +12,7 @@ import {
   type TaskListRow,
 } from "../lib/data";
 import { mn, taskStatus } from "../lib/mn";
+import { useT } from "../lib/i18n";
 import { Status } from "../ui";
 import { useApp } from "../App";
 
@@ -26,6 +27,7 @@ type FinanceRow = {
 
 export function DashboardPage() {
   const { me } = useApp();
+  const t = useT();
   const { matches, isAll, brand } = useBrand();
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [tasks, setTasks] = useState<TaskListRow[]>([]);
@@ -178,12 +180,12 @@ export function DashboardPage() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [scopedProjects]);
 
-  if (!me) return <div className="page" role="status">{mn.toast.loading}</div>;
-  if (loading) return <div className="page" role="status">{mn.toast.loading}</div>;
+  if (!me) return <div className="page" role="status">{t("toast.loading")}</div>;
+  if (loading) return <div className="page" role="status">{t("toast.loading")}</div>;
   if (loadError) {
     return (
       <div className="page">
-        <div className="page-head"><h1>{mn.nav.dashboard}</h1></div>
+        <div className="page-head"><h1>{t("nav.dashboard")}</h1></div>
         <div className="card mementos-form-error" role="alert">{loadError}</div>
       </div>
     );
@@ -191,8 +193,8 @@ export function DashboardPage() {
   if (!data) {
     return (
       <div className="page">
-        <div className="page-head"><h1>{mn.nav.dashboard}</h1></div>
-        <div className="card empty">Өгөгдөл алга.</div>
+        <div className="page-head"><h1>{t("nav.dashboard")}</h1></div>
+        <div className="card empty">{t("empty.projects")}</div>
       </div>
     );
   }
@@ -202,43 +204,43 @@ export function DashboardPage() {
   const permitted: WidgetId[] = defaults.filter((id) => id !== "finance" || !!me.permissions.finance);
   const cards: Record<WidgetId, { label: string; content: ReactNode; link?: string }> = {
     projects: {
-      label: mn.nav.projects, link: "/projects",
+      label: t("nav.projects"), link: "/projects",
       content: <div className="mementos-widget-value">{activeProjects}</div>,
     },
     tasks: {
-      label: mn.nav.tasks, link: "/tasks",
+      label: t("nav.tasks"), link: "/tasks",
       content: <div className="mementos-widget-value">{openTasks}</div>,
     },
     approvals: {
-      label: mn.nav.approvals, link: "/approvals",
+      label: t("nav.approvals"), link: "/approvals",
       content: <div className="mementos-widget-value">{isAll ? data.approvals_pending : taskCounts.in_review || 0}</div>,
     },
     finance: {
-      label: mn.label.receivable, link: "/reports",
+      label: t("label.receivable"), link: "/reports",
       content: <div className="mementos-widget-value">{finance ? mnt(finance.receivable) : "—"}</div>,
     },
     brands: {
-      label: mn.nav.brand, link: "/brands",
+      label: t("nav.brand"), link: "/brands",
       content: brandRows.length ? <div className="mementos-widget-list">
-        {brandRows.map(([name, count]) => <div key={name}><strong>{name}</strong><span>{count} төсөл</span></div>)}
-      </div> : <div className="empty">{mn.empty.projects}</div>,
+        {brandRows.map(([name, count]) => <div key={name}><strong>{name}</strong><span>{count}</span></div>)}
+      </div> : <div className="empty">{t("empty.projects")}</div>,
     },
     upcoming: {
-      label: "Ойрын хугацаа", link: "/tasks",
+      label: t("dashboard.upcoming"), link: "/tasks",
       content: upcoming.length ? <div className="mementos-widget-list">
         {upcoming.slice(0, 6).map((row) => <div key={row.id}>
           <Link to={`/tasks?task=${row.id}`}>{row.title}</Link><span>{row.due_date}</span>
         </div>)}
-      </div> : <div className="empty">{mn.empty.tasks}</div>,
+      </div> : <div className="empty">{t("empty.tasks")}</div>,
     },
     notes: {
-      label: "Тэмдэглэл",
+      label: t("dashboard.notes"),
       content: (
         <textarea
           className="mementos-notes"
           value={notes}
-          placeholder="Хувийн тэмдэглэл…"
-          aria-label="Хувийн тэмдэглэл"
+          placeholder={t("dashboard.notesPlaceholder")}
+          aria-label={t("dashboard.notes")}
           onChange={(event) => saveNotes(event.target.value)}
         />
       ),
@@ -247,20 +249,20 @@ export function DashboardPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><p className="lede">{mn.nav.workspace}</p><h1>{mn.nav.dashboard}{!isAll ? ` · ${brand}` : ""}</h1></div>
+        <div><p className="lede">{t("nav.workspace")}</p><h1>{t("nav.dashboard")}{!isAll ? ` · ${brand}` : ""}</h1></div>
         <button className="btn ghost" type="button" onClick={() => setCustomizing(!customizing)}>
-          {customizing ? "Дуусгах" : "⚙ Самбар тохируулах"}
+          {customizing ? t("dashboard.done") : t("dashboard.customize")}
         </button>
       </div>
       {customizing && <div className="mementos-dashboard-tools">
-        <strong>Виджетүүд</strong>
-        <p className="muted">Чирж зөөх, томруулах эсвэл нуух боломжтой.</p>
+        <strong>{t("dashboard.widgets")}</strong>
+        <p className="muted">{t("dashboard.widgetsHint")}</p>
         <div className="mementos-widget-library">
           {permitted.map((id) => <button key={id} className="btn ghost" type="button"
             onClick={() => saveWidgets(widgets, hiddenWidgets.includes(id) ? hiddenWidgets.filter((entry) => entry !== id) : [...hiddenWidgets, id], wideWidgets)}>
             {hiddenWidgets.includes(id) ? "+ " : "✓ "}{cards[id].label}
           </button>)}
-          <button className="btn ghost" type="button" onClick={() => saveWidgets(defaults, [], ["brands", "upcoming"])}>Анхны байдал</button>
+          <button className="btn ghost" type="button" onClick={() => saveWidgets(defaults, [], ["brands", "upcoming"])}>{t("dashboard.reset")}</button>
         </div>
       </div>}
       <div className="mementos-dashboard-grid">
@@ -272,11 +274,11 @@ export function DashboardPage() {
             <div className="mementos-widget-title">
               <h2>{cards[id].label}</h2>
               {customizing ? <div className="mementos-widget-buttons">
-                <button type="button" title="Хэмжээ өөрчлөх" onClick={() => saveWidgets(widgets, hiddenWidgets, wideWidgets.includes(id) ? wideWidgets.filter((w) => w !== id) : [...wideWidgets, id])}>↔</button>
-                <button type="button" title="Өмнөх" disabled={widgets.indexOf(id) === 0} onClick={() => moveWidgetByStep(id, -1)}>↑</button>
-                <button type="button" title="Дараах" disabled={widgets.indexOf(id) === widgets.length-1} onClick={() => moveWidgetByStep(id, 1)}>↓</button>
-                <button type="button" title="Нуух" onClick={() => saveWidgets(widgets, [...hiddenWidgets, id], wideWidgets)}>×</button>
-              </div> : cards[id].link && <Link to={cards[id].link} className="mementos-widget-link">Дэлгэрэнгүй ↗</Link>}
+                <button type="button" title={t("dashboard.customize")} onClick={() => saveWidgets(widgets, hiddenWidgets, wideWidgets.includes(id) ? wideWidgets.filter((w) => w !== id) : [...wideWidgets, id])}>↔</button>
+                <button type="button" title="↑" disabled={widgets.indexOf(id) === 0} onClick={() => moveWidgetByStep(id, -1)}>↑</button>
+                <button type="button" title="↓" disabled={widgets.indexOf(id) === widgets.length-1} onClick={() => moveWidgetByStep(id, 1)}>↓</button>
+                <button type="button" title="×" onClick={() => saveWidgets(widgets, [...hiddenWidgets, id], wideWidgets)}>×</button>
+              </div> : cards[id].link && <Link to={cards[id].link} className="mementos-widget-link">{t("dashboard.details")} ↗</Link>}
             </div>
             {cards[id].content}
           </section>
