@@ -94,6 +94,14 @@ Evidence scopes: **L** = local Django SQLite suite (`apps.domain.test_pilot_tc` 
 | GitHub Actions on `main` `91a8e18` | frontend **success**, docs-guard **success**, supabase-ci **success** (prior), Cloudflare Workers Builds **failure** on check run |
 | Local Supabase Docker CI | **BLOCKED** — Docker not available on this agent |
 | Production integrated E2E TC-001…011 | **BLOCKED** |
+| PR #42 CI (head `fc832f2`) | GitHub `frontend`/`docs-guard` **PASS**; **FAIL** Workers Builds + Vercel `memento-os-api` (root causes below; fixes in follow-up commit) |
+
+### CI failure root causes (PR #42)
+
+| Check | Root cause | Remediation |
+|-------|------------|-------------|
+| Vercel – memento-os-api | `collectstatic` → `STATIC_ROOT` unset | Set `STATIC_ROOT = BASE_DIR / "staticfiles"` in `backend/config/settings.py` |
+| Workers Builds: memento | Preview trigger `build_command` empty → `wrangler preview` without `frontend/dist` | Set preview trigger + `previews_base_config.build_command` to `npm run cf:build` (Cloudflare Builds API) |
 
 Artifacts: `/opt/cursor/artifacts/django_regression.log`, `pilot_tc.log`, `frontend_build.log`, `prod_login_error.json`.
 
