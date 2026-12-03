@@ -49,8 +49,51 @@ begin
   if to_regprocedure('public.rpc_registration_status()') is null then
     raise exception 'rpc_registration_status missing';
   end if;
-  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid)') is null then
+  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid, uuid[])') is null then
     raise exception 'rpc_registration_decide missing';
+  end if;
+  if to_regprocedure('public.rpc_admin_set_brand_memberships(uuid, uuid[])') is null then
+    raise exception 'rpc_admin_set_brand_memberships missing';
+  end if;
+  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid)') is not null then
+    raise exception 'legacy 5-arg rpc_registration_decide must be dropped';
+  end if;
+  if to_regprocedure('public.admin_require_super()') is null then
+    raise exception 'admin_require_super missing';
+  end if;
+  if to_regprocedure('public.admin_require_super_mfa()') is null then
+    raise exception 'admin_require_super_mfa missing';
+  end if;
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'rpc_registration_decide'
+      and p.prosrc like '%admin_require_super_mfa%'
+  ) then
+    raise exception 'rpc_registration_decide must require MFA step-up';
+  end if;
+  if exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'rpc_admin_control_board'
+      and p.prosrc like '%admin_require_super_mfa%'
+  ) then
+    raise exception 'rpc_admin_control_board must stay readable without MFA step-up';
+  end if;
+  if exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in (
+        'rpc_admin_table_rows',
+        'rpc_admin_list_tables',
+        'rpc_admin_get_role_permissions'
+      )
+      and p.prosrc not like '%admin_require_super_mfa%'
+  ) then
+    raise exception 'admin PII-read RPCs must require MFA step-up';
   end if;
 
   -- Profiles cascade from auth.users (identity model)

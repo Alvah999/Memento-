@@ -263,6 +263,38 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
+.sa-mfa-gate {
+  position: relative;
+  right: auto;
+  top: auto;
+  margin-bottom: 0.75rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.sa-mfa-gate input {
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border, #ddd) 90%, transparent);
+}
+
+.sa-brand-multi {
+  display: grid;
+  gap: 0.25rem;
+  max-height: 140px;
+  overflow: auto;
+  padding: 0.25rem 0;
+}
+
+.sa-brand-multi label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
 .sa-drawer-backdrop {
   position: fixed;
   inset: 0;

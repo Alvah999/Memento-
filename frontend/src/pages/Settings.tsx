@@ -8,6 +8,7 @@ import {
   supabaseMfaCancelEnroll,
   supabaseMfaStartEnroll,
   supabaseMfaStatus,
+  supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
   type MfaStatus,
 } from "../lib/supabase/mfa";
@@ -63,6 +64,20 @@ export function SettingsPage() {
       if (supabaseMode) {
         void (async () => {
           try {
+            // Prefer SECURITY DEFINER board RPC so pending applicants are visible
+            // even when profiles RLS blocks nested PostgREST embeds.
+            const { data: board, error: boardError } = await getSupabase().rpc("rpc_admin_control_board");
+            if (!boardError && board) {
+              const pending = ((board as { pending_registrations?: { id: string; status: string; name?: string; email?: string }[] })
+                .pending_registrations || []).map((row) => ({
+                id: row.id,
+                status: row.status || "pending",
+                name: (row.name || "").trim() || "—",
+                email: row.email || "",
+              }));
+              if (!cancelled) setRequests(pending);
+              return;
+            }
             const { data, error } = await getSupabase()
               .from("registration_requests")
               .select("id, status, profiles(first_name, last_name, email)")
@@ -189,7 +204,11 @@ export function SettingsPage() {
         <article className="card" style={{ display: "grid", gap: 8, marginTop: 16 }}>
           <h2>MFA</h2>
           <p className="muted">
-            {mfa?.enrolled ? "Баталгаажсан" : "Бүртгээгүй"}
+            {mfa?.enrolled
+              ? mfa.aal === "aal2"
+                ? "Баталгаажсан (aal2)"
+                : "Бүртгэлтэй — session aal1 (код оруулна уу)"
+              : "Бүртгээгүй"}
           </p>
           {!mfa?.enrolled && !mfaEnroll && (
             <button
@@ -205,6 +224,28 @@ export function SettingsPage() {
             >
               Бүртгэх
             </button>
+          )}
+          {mfa?.enrolled && mfa.aal !== "aal2" && !mfaEnroll && (
+            <Field label="Код">
+              <div style={{ display: "flex", gap: 8 }}>
+                <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" />
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setMfa(await supabaseMfaVerifyChallenge(mfaCode));
+                      setMfaCode("");
+                      toast("MFA баталгаажлаа.");
+                    } catch (error) {
+                      catchError(error, toast);
+                    }
+                  }}
+                >
+                  Баталгаажуулах
+                </button>
+              </div>
+            </Field>
           )}
           {mfaEnroll && (
             <>
