@@ -309,7 +309,9 @@ function RequestsPanel({
       setOpenId(null);
       await reload();
     } catch (error) {
-      catchError(error, toast);
+      const message = error instanceof Error ? error.message : "";
+      if (/mfa/i.test(message)) toast(t("admin.mfaRequired"), true);
+      else catchError(error, toast);
     }
   }
 
@@ -319,7 +321,9 @@ function RequestsPanel({
       toast(t("admin.toast.rejected"));
       await reload();
     } catch (error) {
-      catchError(error, toast);
+      const message = error instanceof Error ? error.message : "";
+      if (/mfa/i.test(message)) toast(t("admin.mfaRequired"), true);
+      else catchError(error, toast);
     }
   }
 
