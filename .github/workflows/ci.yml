@@ -35,3 +35,4 @@ jobs:
           test -f docs/DEPLOYMENT_GUIDE.md
           test -f docs/SECURITY_CHECKLIST.md
           test -f docs/PROGRESS.md
+          test -f docs/PILOT_READINESS.md
