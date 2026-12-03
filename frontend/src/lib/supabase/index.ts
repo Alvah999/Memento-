@@ -40,5 +40,8 @@ export {
   supabaseMfaStatus,
   supabaseMfaStartEnroll,
   supabaseMfaVerifyEnroll,
+  supabaseMfaVerifyChallenge,
+  supabaseMfaPrepareGate,
   supabaseMfaCancelEnroll,
 } from "./mfa";
+export { supabaseAdminSetBrandMemberships } from "./mutations";

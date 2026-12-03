@@ -30,6 +30,13 @@ import { decideRegistration } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { getSupabase, dataBackend } from "../../lib/supabase/client";
 import { mapSupabaseError } from "../../lib/supabase/errors";
+import {
+  supabaseMfaPrepareGate,
+  supabaseMfaVerifyChallenge,
+  supabaseMfaVerifyEnroll,
+  type MfaGateNeed,
+} from "../../lib/supabase/mfa";
+import { supabaseAdminSetBrandMemberships } from "../../lib/supabase/mutations";
 import { AppearanceSwitcher } from "../../appearance";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { MementosLogo } from "../../components/brand/MementosLogo";
@@ -294,41 +301,124 @@ function RequestsPanel({
   const [openId, setOpenId] = useState<string | null>(focusId);
   const [role, setRole] = useState("employee");
   const [brandId, setBrandId] = useState("");
+  const [brandIds, setBrandIds] = useState<string[]>([]);
+  const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [pendingDecide, setPendingDecide] = useState<null | (() => Promise<void>)>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (focusId) setOpenId(focusId);
   }, [focusId]);
 
-  async function approve(row: PendingRow) {
+  function toggleBrand(id: string) {
+    setBrandIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  async function runWithMfa(action: () => Promise<void>) {
+    setBusy(true);
     try {
-      await decideRegistration(row.id, "approve", {
-        role,
-        brandId: brandId || undefined,
-      });
-      toast(t("admin.toast.approved"));
-      setOpenId(null);
-      await reload();
+      const gate = await supabaseMfaPrepareGate();
+      if (gate.kind === "ready") {
+        await action();
+        return;
+      }
+      setPendingDecide(() => action);
+      setMfaGate(gate);
+      setMfaCode("");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      if (/mfa/i.test(message)) toast(t("admin.mfaRequired"), true);
-      else catchError(error, toast);
+      catchError(error, toast);
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function reject(row: PendingRow) {
+  async function completeMfa() {
+    if (!mfaGate || !pendingDecide) return;
+    setBusy(true);
     try {
+      if (mfaGate.kind === "enroll") {
+        await supabaseMfaVerifyEnroll(mfaGate.enroll.factorId, mfaCode);
+      } else {
+        await supabaseMfaVerifyChallenge(mfaCode);
+      }
+      setMfaGate(null);
+      setMfaCode("");
+      const action = pendingDecide;
+      setPendingDecide(null);
+      await action();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approve(row: PendingRow) {
+    const multi = role === "manager";
+    const ids = multi ? brandIds : brandId ? [brandId] : [];
+    await runWithMfa(async () => {
+      await decideRegistration(row.id, "approve", {
+        role,
+        brandId: ids[0],
+        brandIds: ids,
+      });
+      toast(t("admin.toast.approved"));
+      setOpenId(null);
+      setBrandIds([]);
+      setBrandId("");
+      await reload();
+    });
+  }
+
+  async function reject(row: PendingRow) {
+    await runWithMfa(async () => {
       await decideRegistration(row.id, "reject", { reason: "Rejected by Super Admin." });
       toast(t("admin.toast.rejected"));
       await reload();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      if (/mfa/i.test(message)) toast(t("admin.mfaRequired"), true);
-      else catchError(error, toast);
-    }
+    });
   }
 
   return (
     <div className="sa-table-wrap">
+      {mfaGate && (
+        <div className="sa-pop sa-mfa-gate" role="dialog" aria-label={t("admin.mfaPrompt")}>
+          <strong>{t("admin.mfaPrompt")}</strong>
+          {mfaGate.kind === "enroll" && (
+            <>
+              <p className="muted">{t("admin.mfaEnrollHint")}</p>
+              <div dangerouslySetInnerHTML={{ __html: mfaGate.enroll.qr }} />
+              <code className="muted">{mfaGate.enroll.secret}</code>
+            </>
+          )}
+          {mfaGate.kind === "challenge" && <p className="muted">{t("admin.mfaChallengeHint")}</p>}
+          <input
+            value={mfaCode}
+            onChange={(e) => setMfaCode(e.target.value)}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="000000"
+            aria-label={t("admin.mfaCode")}
+          />
+          <div className="sa-actions">
+            <button type="button" disabled={busy || mfaCode.trim().length < 6} onClick={() => void completeMfa()}>
+              {t("admin.confirm")}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              disabled={busy}
+              onClick={() => {
+                setMfaGate(null);
+                setPendingDecide(null);
+                setMfaCode("");
+              }}
+            >
+              {t("admin.cancel")}
+            </button>
+          </div>
+        </div>
+      )}
       <table className="sa-table">
         <thead>
           <tr>
@@ -357,10 +447,12 @@ function RequestsPanel({
                     className="sa-act ok"
                     title={t("admin.approve")}
                     aria-label={t("admin.approve")}
+                    disabled={busy}
                     onClick={() => {
                       setOpenId(row.id);
                       setRole("employee");
                       setBrandId("");
+                      setBrandIds([]);
                     }}
                   >
                     <Check size={16} />
@@ -370,32 +462,57 @@ function RequestsPanel({
                     className="sa-act bad"
                     title={t("admin.reject")}
                     aria-label={t("admin.reject")}
+                    disabled={busy}
                     onClick={() => void reject(row)}
                   >
                     <X size={16} />
                   </button>
                   {openId === row.id && (
                     <div className="sa-pop" role="dialog" aria-label={t("admin.approve")}>
-                      <select value={role} onChange={(e) => setRole(e.target.value)} aria-label={t("admin.col.role")}>
+                      <select
+                        value={role}
+                        onChange={(e) => {
+                          setRole(e.target.value);
+                          setBrandIds([]);
+                          setBrandId("");
+                        }}
+                        aria-label={t("admin.col.role")}
+                      >
                         {APPROVE_ROLES.map((r) => (
                           <option key={r} value={r}>
                             {r}
                           </option>
                         ))}
                       </select>
-                      <select
-                        value={brandId}
-                        onChange={(e) => setBrandId(e.target.value)}
-                        aria-label={t("admin.col.brand")}
-                      >
-                        <option value="">{t("admin.noBrand")}</option>
-                        {(board.brands || []).map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.name}
-                          </option>
-                        ))}
-                      </select>
-                      <button type="button" onClick={() => void approve(row)}>
+                      {role === "manager" ? (
+                        <div className="sa-brand-multi" role="group" aria-label={t("admin.col.brands")}>
+                          {(board.brands || []).map((b) => (
+                            <label key={b.id}>
+                              <input
+                                type="checkbox"
+                                checked={brandIds.includes(b.id)}
+                                onChange={() => toggleBrand(b.id)}
+                              />
+                              {b.name}
+                            </label>
+                          ))}
+                          {(board.brands || []).length === 0 && <span className="muted">{t("admin.noBrand")}</span>}
+                        </div>
+                      ) : (
+                        <select
+                          value={brandId}
+                          onChange={(e) => setBrandId(e.target.value)}
+                          aria-label={t("admin.col.brand")}
+                        >
+                          <option value="">{t("admin.noBrand")}</option>
+                          {(board.brands || []).map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button type="button" disabled={busy} onClick={() => void approve(row)}>
                         {t("admin.confirm")}
                       </button>
                     </div>
@@ -431,6 +548,7 @@ function UsersPanel({
   const [menuId, setMenuId] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<MemberRow | null>(null);
   const [brandId, setBrandId] = useState("");
+  const [brandIds, setBrandIds] = useState<string[]>([]);
 
   async function setMembership(userId: string, role: string, status: string) {
     const { error } = await getSupabase().rpc("rpc_admin_set_membership", {
@@ -449,6 +567,10 @@ function UsersPanel({
       p_confirm: confirm,
     });
     if (error) mapSupabaseError(error);
+  }
+
+  async function saveBrandMemberships(userId: string) {
+    await supabaseAdminSetBrandMemberships(userId, brandIds);
   }
 
   async function authUserOp(userId: string, action: "reset_password" | "revoke_sessions") {
@@ -485,7 +607,13 @@ function UsersPanel({
       }
       if (action === "suspend") await setMembership(row.user_id, row.role, "suspended");
       if (action === "restore") await setMembership(row.user_id, row.role, "active");
-      if (action === "assign_brand") await userAction(row.user_id, "assign_brand");
+      if (action === "assign_brand") {
+        if (brandIds.length > 0) {
+          await saveBrandMemberships(row.user_id);
+        } else {
+          await userAction(row.user_id, "assign_brand");
+        }
+      }
       if (action === "reset_password") await authUserOp(row.user_id, "reset_password");
       if (action === "revoke_sessions") await authUserOp(row.user_id, "revoke_sessions");
       if (action === "delete") await userAction(row.user_id, "deactivate", "DELETE");
@@ -502,9 +630,14 @@ function UsersPanel({
     if (!drawer) return;
     const form = new FormData(event.currentTarget);
     try {
-      await setMembership(drawer.user_id, String(form.get("role") || drawer.role), String(form.get("status") || drawer.status));
+      const nextRole = String(form.get("role") || drawer.role);
+      await setMembership(drawer.user_id, nextRole, String(form.get("status") || drawer.status));
+      if (nextRole === "manager" && brandIds.length > 0) {
+        await saveBrandMemberships(drawer.user_id);
+      }
       toast(t("admin.toast.saved"));
       setDrawer(null);
+      setBrandIds([]);
       await reload();
     } catch (error) {
       catchError(error, toast);
@@ -563,15 +696,22 @@ function UsersPanel({
                         <button type="button" onClick={() => void run("restore", row)}>
                           {t("admin.menu.restore")}
                         </button>
-                        <div style={{ padding: "0.25rem 0.55rem" }}>
-                          <select value={brandId} onChange={(e) => setBrandId(e.target.value)} aria-label={t("admin.col.brand")}>
-                            <option value="">{t("admin.col.brand")}</option>
-                            {(board.brands || []).map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="sa-brand-multi" style={{ padding: "0.25rem 0.55rem" }}>
+                          {(board.brands || []).map((b) => (
+                            <label key={b.id}>
+                              <input
+                                type="checkbox"
+                                checked={brandIds.includes(b.id) || brandId === b.id}
+                                onChange={() => {
+                                  setBrandId("");
+                                  setBrandIds((prev) =>
+                                    prev.includes(b.id) ? prev.filter((x) => x !== b.id) : [...prev, b.id],
+                                  );
+                                }}
+                              />
+                              {b.name}
+                            </label>
+                          ))}
                         </div>
                         <button type="button" onClick={() => void run("assign_brand", row)}>
                           {t("admin.menu.assignBrand")}
@@ -621,6 +761,23 @@ function UsersPanel({
                   ))}
                 </select>
               </label>
+              <fieldset className="sa-brand-multi" aria-label={t("admin.col.brands")}>
+                <legend>{t("admin.col.brands")}</legend>
+                {(board.brands || []).map((b) => (
+                  <label key={b.id}>
+                    <input
+                      type="checkbox"
+                      checked={brandIds.includes(b.id)}
+                      onChange={() =>
+                        setBrandIds((prev) =>
+                          prev.includes(b.id) ? prev.filter((x) => x !== b.id) : [...prev, b.id],
+                        )
+                      }
+                    />
+                    {b.name}
+                  </label>
+                ))}
+              </fieldset>
               <button className="btn" type="submit">
                 {t("admin.confirm")}
               </button>

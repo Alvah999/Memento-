@@ -28,6 +28,7 @@ Paths below omit `/api/v1` prefix.
 | `finance/*` | RPC `post_ledger`, `reverse_ledger`, view `finance_summary` |
 | `reports/:kind` | Edge `reports-export` |
 | `settings/*` | tables + RPC; MFA for privileged |
+| registration decide / multi-brand | `rpc_registration_decide(..., p_brand_ids uuid[])` + `rpc_admin_set_brand_memberships` (aal2); see `docs/AGENT03_AUTH_APPROVAL_CONTRACT.md` |
 | `client-portal/*` | RLS policies for `client` role |
 | `workload/*` | SQL view / Edge (port from `workload.py`) |
 

@@ -256,7 +256,12 @@ export type Database = {
           p_role?: string;
           p_reason?: string;
           p_brand_id?: string | null;
+          p_brand_ids?: string[] | null;
         };
+        Returns: Json;
+      };
+      rpc_admin_set_brand_memberships: {
+        Args: { p_user_id: string; p_brand_ids: string[] };
         Returns: Json;
       };
       rpc_admin_user_action: {
