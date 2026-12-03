@@ -43,7 +43,7 @@ function resolveApiBase(): string {
 /** Cached from /auth/csrf/ body — required when csrftoken cookie is on another origin. */
 let cachedCsrf = "";
 
-function apiUrl(path: string) {
+export function apiUrl(path: string) {
   return `${resolveApiBase()}/api/v1${path}`;
 }
 

@@ -3,5 +3,7 @@ export const settings = {
   appearance: "Харагдах байдал",
   language: "Хэл",
   notifications: "Мэдэгдэл",
-  colorModeHint: "Загвар болон өнгө нь энэ төхөөрөмжид хадгалагдана.",
+  organization: "Байгууллага",
+  orgReadOnly: "Зөвхөн удирдлага засна.",
+  colorModeHint: "Цагаан, Ягаан, Нил ягаан, Бараан загвар болон өргөлтийн өнгө энэ төхөөрөмжид хадгалагдана.",
 } as const;

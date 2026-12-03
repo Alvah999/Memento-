@@ -139,11 +139,11 @@ export function SettingsPage() {
     }
   }
 
-  if (!me || !orgReady || !org) return <div className="page" role="status">Ачаалж байна…</div>;
+  if (!me || !orgReady || !org) return <div className="page" role="status">{t("toast.loading")}</div>;
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Тохиргоо</h1>
+        <h1>{t("settings.title")}</h1>
       </div>
       <div className="grid-2">
         <article className="card" style={{ display: "grid", gap: 16 }}>
@@ -153,7 +153,7 @@ export function SettingsPage() {
             <AppearanceSwitcher size="comfortable" />
           </div>
           <div>
-            <p className="muted" style={{ marginBottom: 10 }}>Өргөлтийн өнгө</p>
+            <p className="muted" style={{ marginBottom: 10 }}>{t("theme.accent")}</p>
             <AccentSwitcher />
           </div>
           <div>
@@ -163,23 +163,23 @@ export function SettingsPage() {
           <p className="muted">{t("settings.colorModeHint")}</p>
         </article>
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
-          <h2>Байгууллага</h2>
-          {!me.permissions.org_settings && <p className="muted">Зөвхөн удирдлага засна.</p>}
-          <Field label="Нэр">
+          <h2>{t("settings.organization")}</h2>
+          {!me.permissions.org_settings && <p className="muted">{t("settings.orgReadOnly")}</p>}
+          <Field label={t("field.name")}>
             <input name="name" defaultValue={org.name} disabled={!me.permissions.org_settings} />
           </Field>
-          <Field label="Имэйл">
+          <Field label={t("field.email")}>
             <input name="email" defaultValue={org.email} disabled={!me.permissions.org_settings} />
           </Field>
-          <Field label="Утас">
+          <Field label={t("field.phone")}>
             <input name="phone" defaultValue={org.phone} disabled={!me.permissions.org_settings} />
           </Field>
-          <Field label="Хаяг">
+          <Field label={t("field.address")}>
             <input name="address" defaultValue={org.address} disabled={!me.permissions.org_settings} />
           </Field>
           {me.permissions.org_settings && (
             <button className="btn" type="submit">
-              Хадгалах
+              {t("action.save")}
             </button>
           )}
         </form>
