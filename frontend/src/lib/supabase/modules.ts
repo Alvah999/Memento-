@@ -142,12 +142,25 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
     rows.map(async (row) => {
       const id = String(row.id);
       const { data: lastRows, error: lastError } = await from("messages")
-        .select("body, created_at, sender_id")
+        .select("body, created_at, sender_id, message_attachments(attachments(name))")
         .eq("conversation_id", id)
         .order("created_at", { ascending: false })
         .limit(1);
       if (lastError) mapSupabaseError(lastError);
-      const last = ((lastRows || []) as { body: string; created_at: string; sender_id: string }[])[0];
+      const last = ((lastRows || []) as {
+        body: string;
+        created_at: string;
+        sender_id: string;
+        message_attachments?: { attachments?: { name?: string } | null }[] | null;
+      }[])[0];
+      const body = (last?.body || "").trim();
+      let lastPreview = body;
+      if (!lastPreview && last) {
+        const names = (last.message_attachments || [])
+          .map((link) => link.attachments?.name || "")
+          .filter(Boolean);
+        lastPreview = names.length === 1 ? names[0]! : names.length ? "файл илгээлээ" : "";
+      }
 
       let unreadQuery = from("messages")
         .select("id", { count: "exact", head: true })
@@ -158,7 +171,7 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
       const { count, error: unreadError } = await unreadQuery;
       if (unreadError) mapSupabaseError(unreadError);
 
-      return { id, last: last?.body || "", unread: count || 0 };
+      return { id, last: lastPreview, unread: count || 0 };
     }),
   );
   const statsById = new Map(stats.map((row) => [row.id, row]));

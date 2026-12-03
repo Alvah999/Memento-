@@ -51,6 +51,7 @@ export function CompactDeliverables({
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const valueRef = useRef(value);
+  const queueRef = useRef<QueueItem[]>([]);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -59,12 +60,23 @@ export function CompactDeliverables({
   const busy = queue.some((item) => item.status === "uploading" || item.status === "queued");
 
   valueRef.current = value;
+  queueRef.current = queue;
 
   const selectedIds = useMemo(() => new Set(value.map((row) => row.id)), [value]);
 
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
+
+  useEffect(() => {
+    return () => {
+      for (const row of queueRef.current) {
+        row.abort?.abort();
+        row.xhr?.abort();
+      }
+      onBusyChange?.(false);
+    };
+  }, [onBusyChange]);
 
   useEffect(() => {
     if (!pickerOpen) return;

@@ -48,6 +48,7 @@ export function ChatsPage() {
   useEffect(() => {
     setBody("");
     setFiles([]);
+    setUploadsBusy(false);
   }, [current]);
 
   useEffect(() => {
@@ -179,6 +180,7 @@ export function ChatsPage() {
           {!readOnly && current ? (
             <div className="mementos-chat-attach">
               <CompactDeliverables
+                key={current}
                 projectId={active?.project.id || null}
                 value={files}
                 onChange={setFiles}
