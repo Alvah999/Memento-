@@ -42,7 +42,8 @@ select has_function_privilege('authenticated', 'public.rpc_create_attachment(tex
 select has_function_privilege('authenticated', 'public.rpc_create_external_link(text, text, uuid, uuid, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_share_attachment(uuid, uuid)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_delete_attachment(uuid)', 'execute');
-select has_function_privilege('authenticated', 'public.rpc_registration_decide(uuid, text, text, text, uuid)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_registration_decide(uuid, text, text, text, uuid, uuid[])', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_admin_set_brand_memberships(uuid, uuid[])', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_search(text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_notification_summary()', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_workload(text, date, text)', 'execute');
@@ -53,7 +54,8 @@ select not has_function_privilege('anon', 'public.rpc_link_project_completion_fi
 select not has_function_privilege('anon', 'public.rpc_send_chat_message(uuid, text, uuid[])', 'execute');
 select not has_function_privilege('anon', 'public.rpc_rename_attachment(uuid, text)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_create_attachment(text, text, bigint, text, uuid, uuid, text)', 'execute');
-select not has_function_privilege('anon', 'public.rpc_registration_decide(uuid, text, text, text, uuid)', 'execute');
+select not has_function_privilege('anon', 'public.rpc_registration_decide(uuid, text, text, text, uuid, uuid[])', 'execute');
+select not has_function_privilege('anon', 'public.rpc_admin_set_brand_memberships(uuid, uuid[])', 'execute');
 select not has_function_privilege('anon', 'public.rpc_workload(text, date, text)', 'execute');
 
 -- Dedup uniqueness is org-scoped.

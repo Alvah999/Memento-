@@ -8,6 +8,7 @@ import {
   supabaseMfaCancelEnroll,
   supabaseMfaStartEnroll,
   supabaseMfaStatus,
+  supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
   type MfaStatus,
 } from "../lib/supabase/mfa";
@@ -203,7 +204,11 @@ export function SettingsPage() {
         <article className="card" style={{ display: "grid", gap: 8, marginTop: 16 }}>
           <h2>MFA</h2>
           <p className="muted">
-            {mfa?.enrolled ? "Баталгаажсан" : "Бүртгээгүй"}
+            {mfa?.enrolled
+              ? mfa.aal === "aal2"
+                ? "Баталгаажсан (aal2)"
+                : "Бүртгэлтэй — session aal1 (код оруулна уу)"
+              : "Бүртгээгүй"}
           </p>
           {!mfa?.enrolled && !mfaEnroll && (
             <button
@@ -219,6 +224,28 @@ export function SettingsPage() {
             >
               Бүртгэх
             </button>
+          )}
+          {mfa?.enrolled && mfa.aal !== "aal2" && !mfaEnroll && (
+            <Field label="Код">
+              <div style={{ display: "flex", gap: 8 }}>
+                <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" />
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setMfa(await supabaseMfaVerifyChallenge(mfaCode));
+                      setMfaCode("");
+                      toast("MFA баталгаажлаа.");
+                    } catch (error) {
+                      catchError(error, toast);
+                    }
+                  }}
+                >
+                  Баталгаажуулах
+                </button>
+              </div>
+            </Field>
           )}
           {mfaEnroll && (
             <>

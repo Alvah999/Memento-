@@ -22,7 +22,7 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   }
   if (error?.code === "42501" || /mfa_required|forbidden|not_a_member|suspended|rejected/i.test(message)) {
     if (/mfa_required/i.test(message)) {
-      throw new ApiError(403, "MFA шаардлагатай. Тохиргоо → MFA хэсэгт бүртгэнэ үү.");
+      throw new ApiError(403, "MFA шаардлагатай. Баталгаажуулаад дахин оролдоно уу.");
     }
     if (/not_a_member/i.test(message)) {
       throw new ApiError(403, "Бүртгэл Super Admin-ийн зөвшөөрөл хүлээж байна.");

@@ -57,7 +57,7 @@ export async function supabaseMfaStartEnroll(): Promise<{
   };
 }
 
-export async function supabaseMfaVerifyEnroll(factorId: string, code: string): Promise<void> {
+async function challengeAndVerify(factorId: string, code: string): Promise<void> {
   const client = getSupabase();
   const challenge = await client.auth.mfa.challenge({ factorId });
   if (challenge.error) mapSupabaseError(challenge.error);
@@ -69,6 +69,32 @@ export async function supabaseMfaVerifyEnroll(factorId: string, code: string): P
   if (verify.error) mapSupabaseError(verify.error);
 }
 
+export async function supabaseMfaVerifyEnroll(factorId: string, code: string): Promise<void> {
+  await challengeAndVerify(factorId, code);
+}
+
+/** Step-up an already-enrolled factor to aal2 for the current session. */
+export async function supabaseMfaVerifyChallenge(code: string): Promise<MfaStatus> {
+  const status = await supabaseMfaStatus();
+  if (!status.factorId) throw new ApiError(400, "MFA not enrolled.");
+  await challengeAndVerify(status.factorId, code);
+  return supabaseMfaStatus();
+}
+
 export async function supabaseMfaCancelEnroll(): Promise<void> {
   await clearUnverifiedTotpFactors();
+}
+
+export type MfaGateNeed =
+  | { kind: "ready"; status: MfaStatus }
+  | { kind: "challenge"; status: MfaStatus }
+  | { kind: "enroll"; status: MfaStatus; enroll: { factorId: string; qr: string; secret: string } };
+
+/** Inspect session AAL and return the next actionable MFA step for privileged RPCs. */
+export async function supabaseMfaPrepareGate(): Promise<MfaGateNeed> {
+  const status = await supabaseMfaStatus();
+  if (status.aal === "aal2") return { kind: "ready", status };
+  if (status.enrolled && status.factorId) return { kind: "challenge", status };
+  const enroll = await supabaseMfaStartEnroll();
+  return { kind: "enroll", status, enroll };
 }

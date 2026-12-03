@@ -294,14 +294,26 @@ export async function supabaseShareAttachment(attachmentId: string, userId: stri
 export async function supabaseRegistrationDecide(
   requestId: string,
   action: "approve" | "reject",
-  opts?: { role?: string; reason?: string; brandId?: string },
+  opts?: { role?: string; reason?: string; brandId?: string; brandIds?: string[] },
 ): Promise<void> {
+  const brandIds = (opts?.brandIds || []).filter(Boolean);
   await rpc("rpc_registration_decide", {
     p_request_id: requestId,
     p_action: action,
     p_role: opts?.role || "employee",
     p_reason: opts?.reason || "",
     p_brand_id: opts?.brandId || null,
+    p_brand_ids: brandIds.length ? brandIds : null,
+  });
+}
+
+export async function supabaseAdminSetBrandMemberships(
+  userId: string,
+  brandIds: string[],
+): Promise<{ user_id: string; brand_ids: string[]; inserted: number }> {
+  return rpc("rpc_admin_set_brand_memberships", {
+    p_user_id: userId,
+    p_brand_ids: brandIds.filter(Boolean),
   });
 }
 

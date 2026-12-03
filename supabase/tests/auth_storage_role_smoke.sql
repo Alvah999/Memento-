@@ -49,8 +49,14 @@ begin
   if to_regprocedure('public.rpc_registration_status()') is null then
     raise exception 'rpc_registration_status missing';
   end if;
-  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid)') is null then
+  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid, uuid[])') is null then
     raise exception 'rpc_registration_decide missing';
+  end if;
+  if to_regprocedure('public.rpc_admin_set_brand_memberships(uuid, uuid[])') is null then
+    raise exception 'rpc_admin_set_brand_memberships missing';
+  end if;
+  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text, uuid)') is not null then
+    raise exception 'legacy 5-arg rpc_registration_decide must be dropped';
   end if;
   if to_regprocedure('public.admin_require_super()') is null then
     raise exception 'admin_require_super missing';
