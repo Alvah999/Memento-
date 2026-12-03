@@ -1,7 +1,7 @@
 # MEMENTOS pilot readiness
 
 **Deadline:** 2026-12-03 18:00 (Asia/Ulaanbaatar)  
-**QA / integration lead update:** 2026-12-03 03:22 UTC  
+**QA / integration lead update:** 2026-12-03 03:24 UTC  
 **Git SHA tested (docs/QA harness):** `24eb048` (`cursor/pilot-readiness-qa-cc9a`)  
 **Integrated preview SHA:** `f770fe5` (`cursor/pilot-integrate-01-03-cc9a` = Agent 01 `#43` + Agent 03 `#44`)  
 **Release decision:** **NO-GO — do not deploy / do not promote**
@@ -137,7 +137,15 @@ Evidence scopes: **L** = local Django SQLite suite. **P** = production/live Sing
 | #42 | QA readiness | `main` | Docs + harness | **HOLD** (docs only) |
 | #43 | Agent 01 security | admin-gmail | MFA gates on SG | **HOLD** — do not merge/promote alone |
 | #44 | Agent 03 UI | theme-accent | Themes/mobile | **HOLD** |
-| #46 | QA integrate 01+03 | admin-gmail | Preview tested | **HOLD** — preview only; **no prod promote** |
+| #46 | QA integrate 01+03 | admin-gmail | Preview tested; reviews below | **HOLD** — preview only; **no prod promote**; **not approved** |
+
+### Automated reviews on #46 (2026-12-03 ~03:21 UTC)
+
+| Source | Severity | Finding | QA action |
+|--------|----------|---------|-----------|
+| Agentic Security Review | **HIGH** | `rpc_admin_control_board` + migration 60 intentionally stay on `admin_require_super()` (no AAL2). Board still returns full org PII (pending phones, member directory, `login_attempts`, audit). Settings prefers this RPC when `permissions.audit`. Broader than “registration triage.” | **HOLD** — human decision required (Agent 01 designed AAL1 triage vs MFA-on-all-PII). Do not merge/promote until Amka accepts risk or Agent 01 narrows payload / MFA-gates non-pending fields. |
+| Approval Agent | — | Not approved (unresolved HIGH) | Reinforces **HOLD** |
+| Bugbot | **MEDIUM** | `Chats.tsx` `loadChats` always sets page `loading` / clears on error → send refresh unmounts thread | Open on #46; Bugbot Autofix agent kicked off — do not race-fix here; re-verify after autofix lands |
 
 **Merge action taken this cycle:** none to `main` / production.  
 **Deploy action taken:** preview deploys only (automatic on push). **No production promote.**
@@ -174,7 +182,8 @@ Follow [`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md):
 4. Unblock or replace `memento-os-omega` (WAF) **or** formally adopt Workers/preview URL after E2E.  
 5. Land/test CEO project approval (TC-004) on the pilot backend in use.  
 6. Authenticated browser pass of TC-001…011 + multi-brand Manager on the chosen URL.  
-7. Explicit Amka approval to merge stack and/or deploy.
+7. Resolve or accept Agentic Security Review **HIGH** on AAL1 `rpc_admin_control_board` PII dump (#46).  
+8. Explicit Amka approval to merge stack and/or deploy.
 
 ---
 
@@ -182,5 +191,5 @@ Follow [`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md):
 
 | Role | Status |
 |------|--------|
-| QA / integration lead | **NO-GO** (integrate retest recorded; TC-001 **FAIL**; MFA/TC-002/multi-brand Manager **BLOCKED**) |
+| QA / integration lead | **NO-GO** (integrate retest; TC-001 **FAIL**; MFA/TC-002/multi-brand Manager **BLOCKED**; #46 Security HIGH + Bugbot MEDIUM open) |
 | Owner deploy approval | **Required — not granted this cycle** |
