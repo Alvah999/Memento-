@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useBrand } from "../brand";
-import { decideApproval, listApprovals, type ApprovalListRow } from "../lib/data";
+import { decideApproval, downloadAttachment, listApprovals, type ApprovalListRow } from "../lib/data";
 import { canDecideApprovals } from "../lib/authz";
 import { mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
@@ -44,6 +44,24 @@ export function ApprovalsPage() {
             <h2>{row.task.title}</h2>
             <p className="muted">{row.task.project.name} · {row.requested_by.name}</p>
             {row.comment ? <p>{row.comment}</p> : null}
+            {(row.deliverables || []).map((version) => (
+              <div key={version.version_number} className="approval-deliverables">
+                <strong>v{version.version_number}</strong>
+                <ul className="compact-deliverables-list">
+                  {version.attachments.map((file) => (
+                    <li key={file.attachment_id}>
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => downloadAttachment(file.attachment_id, file.name).catch((error) => catchError(error, toast))}
+                      >
+                        {file.name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
             <div className="toolbar">
               <button className="btn pine" onClick={() => approve(row.id)}>{mn.action.approve}</button>
               <button className="btn danger" onClick={() => { setReasonFor(row.id); setReason(""); }}>{mn.action.requestRevision}</button>

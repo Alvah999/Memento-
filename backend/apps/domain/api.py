@@ -61,6 +61,8 @@ from .models import (
     ClientFeedback,
     Comment,
     Conversation,
+    DeliverableSubmission,
+    DeliverableSubmissionAttachment,
     Department,
     EmployeeProfile,
     FileBlob,
@@ -68,6 +70,7 @@ from .models import (
     LedgerEntry,
     Membership,
     Message,
+    MessageAttachment,
     Notification,
     Project,
     ProjectFinance,
@@ -684,6 +687,48 @@ class TaskStartView(APIView):
         return Response(task_payload(TaskDetailView()._task(membership, task_id)))
 
 
+def _visible_attachments_for_ids(membership, ids):
+    if not ids:
+        return []
+    qs = Attachment.objects.filter(
+        organization=membership.organization,
+        archived=False,
+        id__in=ids,
+    )
+    rows = list(qs)
+    if len(rows) != len(set(str(value) for value in ids)):
+        raise ApiError(403, "forbidden", "Зарим файлд хандах эрхгүй.")
+    return rows
+
+
+def _link_task_review_deliverables(membership, task, approval, comment, attachment_ids):
+    version = (
+        DeliverableSubmission.objects.filter(kind="task_review", task=task).order_by("-version_number").values_list("version_number", flat=True).first()
+        or 0
+    ) + 1
+    submission = DeliverableSubmission.objects.create(
+        organization=membership.organization,
+        kind="task_review",
+        project=task.project,
+        task=task,
+        approval=approval,
+        version_number=version,
+        note=comment or "",
+        created_by=membership.user,
+    )
+    for attachment in _visible_attachments_for_ids(membership, attachment_ids):
+        if attachment.project_id is None:
+            attachment.project = task.project
+        if attachment.task_id is None:
+            attachment.task = task
+        if attachment.brand_id is None:
+            attachment.brand = task.project.brand
+        attachment.version = max(attachment.version or 1, version)
+        attachment.save(update_fields=["project", "task", "brand", "version"])
+        DeliverableSubmissionAttachment.objects.get_or_create(submission=submission, attachment=attachment)
+    return submission
+
+
 class TaskSubmitView(APIView):
     @guard
     def post(self, request, task_id):
@@ -697,20 +742,25 @@ class TaskSubmitView(APIView):
             raise ApiError(422, "checklist", "Заавал шалгах зүйл дуусаагүй байна.")
         if task.subtasks.exclude(status="done").exists():
             raise ApiError(422, "subtasks", "Дэд ажил дуусаагүй байна.")
+        attachment_ids = request.data.get("attachment_ids") or []
+        if not isinstance(attachment_ids, list):
+            raise ApiError(400, "validation", "attachment_ids буруу.")
         with transaction.atomic():
             locked_task = Task.objects.select_for_update().get(pk=task.pk)
             if locked_task.status not in {"in_progress", "revision"} or Approval.objects.filter(task=locked_task, status="pending").exists():
                 raise ApiError(409, "conflict", "Хяналт аль хэдийн хүлээгдэж байна.")
             locked_task.status = "in_review"
             locked_task.save(update_fields=["status", "updated_at"])
+            comment = (request.data.get("comment") or "").strip()
             try:
                 approval = Approval.objects.create(
                     task=locked_task,
                     requested_by=request.user,
-                    comment=(request.data.get("comment") or "").strip(),
+                    comment=comment,
                 )
             except IntegrityError:
                 raise ApiError(409, "conflict", "Хяналт аль хэдийн хүлээгдэж байна.")
+            _link_task_review_deliverables(membership, locked_task, approval, comment, attachment_ids)
         notify(
             task.project.primary_manager,
             "approval",
@@ -778,7 +828,10 @@ class ApprovalListView(APIView):
         ):
             raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
         rows = []
-        for approval in pending_approvals(membership).prefetch_related("task__checklist"):
+        for approval in pending_approvals(membership).prefetch_related(
+            "task__checklist",
+            "deliverable_submissions__attachment_links__attachment",
+        ):
             rows.append(
                 {
                     "id": str(approval.id),
@@ -787,6 +840,21 @@ class ApprovalListView(APIView):
                     "requested_at": approval.requested_at.isoformat(),
                     "requested_by": person(approval.requested_by),
                     "task": task_payload(approval.task),
+                    "deliverables": [
+                        {
+                            "version_number": submission.version_number,
+                            "attachments": [
+                                {
+                                    "attachment_id": str(link.attachment_id),
+                                    "name": link.attachment.name,
+                                    "mime": link.attachment.mime,
+                                    "size": link.attachment.size,
+                                }
+                                for link in submission.attachment_links.all()
+                            ],
+                        }
+                        for submission in approval.deliverable_submissions.all()
+                    ],
                 }
             )
         return Response(page(rows))
@@ -1065,6 +1133,7 @@ def attachment_payload(row):
         "version": row.version,
         "brand_id": str(row.brand_id) if row.brand_id else None,
         "project_id": str(row.project_id) if row.project_id else None,
+        "task_id": str(row.task_id) if row.task_id else None,
         "project_name": row.project.name if row.project_id else None,
         "brand_name": row.brand.name if row.brand_id else None,
         "uploader": person(row.uploaded_by),
@@ -1075,19 +1144,29 @@ def attachment_payload(row):
 
 class AttachmentDetailView(APIView):
     @guard
+    def patch(self, request, attachment_id):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        row = _visible_attachment(membership, attachment_id)
+        if membership.role not in MANAGERS and row.uploaded_by_id != request.user.id:
+            raise ApiError(403, "forbidden", "Энэ материалыг засах эрхгүй.")
+        name = (request.data.get("name") or "").strip()
+        if not name:
+            raise ApiError(400, "validation", "Нэр заавал.")
+        row.name = name[:200]
+        row.save(update_fields=["name"])
+        audit(membership, "attachment.rename", "attachment", row.id, row.name)
+        return Response(attachment_payload(row))
+
+    @guard
     def delete(self, request, attachment_id):
         membership = membership_for(request.user)
         require_roles(membership, INTERNAL)
         row = _visible_attachment(membership, attachment_id)
         if membership.role not in MANAGERS and row.uploaded_by_id != request.user.id:
             raise ApiError(403, "forbidden", "Энэ материалыг устгах эрхгүй.")
-        blob = row.blob
-        legacy = row.file if row.blob_id is None else None
-        with transaction.atomic():
-            row.delete()
-            if legacy:
-                legacy.delete(save=False)
-            _release_blob(blob)
+        row.archived = True
+        row.save(update_fields=["archived"])
         audit(membership, "attachment.delete", "attachment", attachment_id, row.name)
         return Response({"ok": True})
 
@@ -1108,7 +1187,11 @@ class ChatListView(APIView):
             rows.append(
                 {
                     "id": str(conversation.id),
-                    "project": {"id": str(conversation.project_id), "name": conversation.project.name, "brand": conversation.project.brand.name},
+                    "project": {
+                        "id": str(conversation.project_id),
+                        "name": conversation.project.name,
+                        "brand": conversation.project.brand.name,
+                    },
                     "read_only": conversation.project.archived or conversation.project.status == "done",
                     "last_message": last.body if last else "",
                     "unread": unread.count(),
@@ -1122,10 +1205,27 @@ class ChatMessageView(APIView):
     def get(self, request, chat_id):
         membership = membership_for(request.user)
         conversation = _conversation(membership, chat_id)
-        messages = [
-            {"id": str(row.id), "body": row.body, "sender": person(row.sender), "created_at": row.created_at.isoformat(), "mine": row.sender_id == request.user.id}
-            for row in conversation.messages.select_related("sender").order_by("created_at")
-        ]
+        messages = []
+        for row in conversation.messages.select_related("sender").prefetch_related("attachment_links__attachment").order_by("created_at"):
+            messages.append(
+                {
+                    "id": str(row.id),
+                    "body": row.body,
+                    "sender": person(row.sender),
+                    "created_at": row.created_at.isoformat(),
+                    "mine": row.sender_id == request.user.id,
+                    "attachments": [
+                        {
+                            "id": str(link.attachment_id),
+                            "name": link.attachment.name,
+                            "mime": link.attachment.mime,
+                            "size": link.attachment.size,
+                            "kind": link.attachment.kind,
+                        }
+                        for link in row.attachment_links.all()
+                    ],
+                }
+            )
         return Response({"id": str(conversation.id), "read_only": conversation.project.archived or conversation.project.status == "done", "messages": messages})
 
     @guard
@@ -1135,12 +1235,115 @@ class ChatMessageView(APIView):
         if conversation.project.archived or conversation.project.status == "done":
             raise ApiError(422, "read_only", "Дууссан төслийн чат зөвхөн уншина.")
         body = (request.data.get("body") or "").strip()
-        if not body:
+        attachment_ids = request.data.get("attachment_ids") or []
+        if not isinstance(attachment_ids, list):
+            raise ApiError(400, "validation", "attachment_ids буруу.")
+        if not body and not attachment_ids:
             raise ApiError(400, "validation", "Мессеж хоосон байна.")
-        row = Message.objects.create(conversation=conversation, sender=request.user, body=body)
+        with transaction.atomic():
+            row = Message.objects.create(conversation=conversation, sender=request.user, body=body)
+            for attachment in _visible_attachments_for_ids(membership, attachment_ids):
+                if attachment.project_id is None:
+                    attachment.project = conversation.project
+                if attachment.brand_id is None:
+                    attachment.brand = conversation.project.brand
+                attachment.save(update_fields=["project", "brand"])
+                MessageAttachment.objects.get_or_create(message=row, attachment=attachment)
+        preview = body or "файл илгээлээ"
         for member in conversation.project.members.exclude(user=request.user):
-            notify(member.user, "chat", f"{request.user.full_name}: {body[:80]}", f"/chats?chat={conversation.id}", "")
-        return Response({"id": str(row.id), "body": row.body, "sender": person(request.user), "created_at": row.created_at.isoformat(), "mine": True}, status=201)
+            notify(member.user, "chat", f"{request.user.full_name}: {preview[:80]}", f"/chats?chat={conversation.id}", "")
+        return Response(
+            {
+                "id": str(row.id),
+                "body": row.body,
+                "sender": person(request.user),
+                "created_at": row.created_at.isoformat(),
+                "mine": True,
+                "attachments": [
+                    {"id": str(aid), "name": Attachment.objects.get(id=aid).name}
+                    for aid in attachment_ids
+                ],
+            },
+            status=201,
+        )
+
+
+class DeliverableSubmissionListView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        qs = DeliverableSubmission.objects.filter(organization=membership.organization).select_related("project", "task").prefetch_related("attachment_links__attachment")
+        project_id = request.GET.get("project_id")
+        task_id = request.GET.get("task_id")
+        if project_id:
+            qs = qs.filter(project_id=project_id)
+        if task_id:
+            qs = qs.filter(task_id=task_id)
+        allowed = project_detail_qs(membership)
+        qs = qs.filter(project__in=allowed)
+        rows = []
+        for submission in qs.order_by("-version_number", "-created_at"):
+            rows.append(
+                {
+                    "id": str(submission.id),
+                    "kind": submission.kind,
+                    "project_id": str(submission.project_id),
+                    "task_id": str(submission.task_id) if submission.task_id else None,
+                    "approval_id": str(submission.approval_id) if submission.approval_id else None,
+                    "version_number": submission.version_number,
+                    "note": submission.note,
+                    "created_at": submission.created_at.isoformat(),
+                    "attachments": [
+                        {
+                            "attachment_id": str(link.attachment_id),
+                            "name": link.attachment.name,
+                            "kind": link.attachment.kind,
+                            "mime": link.attachment.mime,
+                            "size": link.attachment.size,
+                            "version": link.attachment.version,
+                        }
+                        for link in submission.attachment_links.all()
+                    ],
+                }
+            )
+        return Response({"results": rows})
+
+
+class ProjectCompletionFilesView(APIView):
+    @guard
+    def post(self, request, project_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "project.schedule.update")
+        project = project_detail_qs(membership).filter(id=project_id).first()
+        if project is None:
+            raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+        attachment_ids = request.data.get("attachment_ids") or []
+        if not isinstance(attachment_ids, list) or not attachment_ids:
+            raise ApiError(400, "validation", "attachment_ids заавал.")
+        note = (request.data.get("note") or "").strip()
+        version = (
+            DeliverableSubmission.objects.filter(kind="project_completion", project=project).order_by("-version_number").values_list("version_number", flat=True).first()
+            or 0
+        ) + 1
+        with transaction.atomic():
+            submission = DeliverableSubmission.objects.create(
+                organization=membership.organization,
+                kind="project_completion",
+                project=project,
+                version_number=version,
+                note=note,
+                created_by=request.user,
+            )
+            for attachment in _visible_attachments_for_ids(membership, attachment_ids):
+                if attachment.project_id is None:
+                    attachment.project = project
+                if attachment.brand_id is None:
+                    attachment.brand = project.brand
+                attachment.version = max(attachment.version or 1, version)
+                attachment.save(update_fields=["project", "brand", "version"])
+                DeliverableSubmissionAttachment.objects.get_or_create(submission=submission, attachment=attachment)
+        return Response({"submission_id": str(submission.id), "version_number": version}, status=201)
 
 
 class ChatReadView(APIView):

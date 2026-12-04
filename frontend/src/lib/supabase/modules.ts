@@ -1,5 +1,6 @@
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
+import { supabaseSendChatMessage } from "./mutations";
 import {
   supabaseListBrands,
   supabaseListProjects,
@@ -15,7 +16,7 @@ function from(table: string) {
 
 export type ChatListRow = {
   id: string;
-  project: { name: string; brand: string };
+  project: { id?: string; name: string; brand: string };
   read_only: boolean;
   last_message: string;
   unread: number;
@@ -27,6 +28,7 @@ export type ChatMessage = {
   sender: { name: string };
   created_at: string;
   mine: boolean;
+  attachments?: { id: string; name: string; mime?: string; size?: number; kind?: string }[];
 };
 
 export type FinanceProjectRow = {
@@ -119,7 +121,7 @@ async function loadConversationProject(conversationId: string): Promise<{
 export async function supabaseListChats(): Promise<ChatListRow[]> {
   const me = await supabaseMe();
   const { data, error } = await from("conversations").select(
-    "id, project_id, projects(name, status, archived, brands(name))",
+    "id, project_id, projects(id, name, status, archived, brands(name))",
   );
   if (error) mapSupabaseError(error);
 
@@ -163,6 +165,7 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
 
   return rows.map((row) => {
     const project = row.projects as {
+      id?: string;
       name?: string;
       status?: string;
       archived?: boolean;
@@ -171,7 +174,11 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
     const stat = statsById.get(String(row.id));
     return {
       id: String(row.id),
-      project: { name: project?.name || "", brand: project?.brands?.name || "" },
+      project: {
+        id: project?.id ? String(project.id) : row.project_id ? String(row.project_id) : undefined,
+        name: project?.name || "",
+        brand: project?.brands?.name || "",
+      },
       read_only: chatReadOnly(project, me.permissions.client),
       last_message: stat?.last || "",
       unread: stat?.unread || 0,
@@ -186,7 +193,9 @@ export async function supabaseListMessages(conversationId: string): Promise<{
   const me = await supabaseMe();
   const project = await loadConversationProject(conversationId);
   const { data, error } = await from("messages")
-    .select("id, body, created_at, sender_id, profiles:sender_id(first_name, last_name)")
+    .select(
+      "id, body, created_at, sender_id, profiles:sender_id(first_name, last_name), message_attachments(attachment_id, attachments(id, name, mime, size, kind))",
+    )
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: true });
   if (error) mapSupabaseError(error);
@@ -194,35 +203,49 @@ export async function supabaseListMessages(conversationId: string): Promise<{
     read_only: chatReadOnly(project, me.permissions.client),
     messages: ((data || []) as Record<string, unknown>[]).map((row) => {
       const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+      const links = (row.message_attachments as
+        | {
+            attachment_id?: string;
+            attachments?: { id?: string; name?: string; mime?: string; size?: number; kind?: string } | null;
+          }[]
+        | null) || [];
       return {
         id: String(row.id),
         body: String(row.body),
         created_at: String(row.created_at),
         sender: { name: personName(profile) },
         mine: String(row.sender_id) === me.id,
+        attachments: links
+          .map((link) => {
+            const att = link.attachments;
+            if (!att?.id && !link.attachment_id) return null;
+            return {
+              id: String(att?.id || link.attachment_id),
+              name: String(att?.name || "файл"),
+              mime: att?.mime ? String(att.mime) : undefined,
+              size: typeof att?.size === "number" ? att.size : undefined,
+              kind: att?.kind ? String(att.kind) : undefined,
+            };
+          })
+          .filter(Boolean) as ChatMessage["attachments"],
       };
     }),
   };
 }
 
-export async function supabaseSendMessage(conversationId: string, body: string): Promise<void> {
-  const me = await supabaseMe();
-  if (me.permissions.client) mapSupabaseError({ message: "forbidden", code: "42501" });
-  const project = await loadConversationProject(conversationId);
-  if (chatReadOnly(project, false)) {
-    mapSupabaseError({ message: "read_only" });
-  }
-  const { error } = await from("messages").insert({
-    conversation_id: conversationId,
-    sender_id: me.id,
-    body: body.trim(),
-  } as never);
-  if (error) {
-    // RLS reject on done/archived projects surfaces as 42501 — map to read_only UX.
-    if (error.code === "42501" || /row-level security|policy/i.test(error.message || "")) {
+export async function supabaseSendMessage(
+  conversationId: string,
+  body: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
+  try {
+    await supabaseSendChatMessage(conversationId, body, attachmentIds);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/read_only|42501|forbidden/i.test(message)) {
       mapSupabaseError({ message: "read_only" });
     }
-    mapSupabaseError(error);
+    throw error;
   }
 }
 
@@ -442,37 +465,53 @@ export async function supabasePortalSummary(): Promise<PortalSummary> {
   return { brands, materials, feedback_count: count || 0 };
 }
 
-export async function supabaseDownloadAttachment(attachmentId: string, filename: string): Promise<void> {
+export async function supabaseAttachmentSignedUrl(attachmentId: string): Promise<{
+  url: string;
+  name: string;
+  kind: string;
+  mime?: string;
+}> {
   const { data, error } = await from("attachments")
-    .select("id, name, kind, external_url, storage_path")
+    .select("id, name, kind, mime, external_url, storage_path")
     .eq("id", attachmentId)
     .maybeSingle();
   if (error) mapSupabaseError(error);
   const row = data as {
     name?: string;
     kind?: string;
+    mime?: string | null;
     external_url?: string | null;
     storage_path?: string | null;
   } | null;
   if (!row) throw mapSupabaseError({ message: "not_found", code: "P0002" });
-
   if (row.kind === "link" && row.external_url) {
-    window.open(row.external_url, "_blank", "noopener,noreferrer");
-    return;
+    return { url: row.external_url, name: row.name || "link", kind: "link", mime: row.mime || undefined };
   }
   if (!row.storage_path) mapSupabaseError({ message: "file_missing", code: "P0002" });
-
   const { data: signed, error: signError } = await getSupabase()
     .storage.from("materials")
-    .createSignedUrl(row.storage_path!, 60);
+    .createSignedUrl(row.storage_path!, 120);
   if (signError || !signed?.signedUrl) mapSupabaseError(signError || { message: "signed_url_failed" });
+  return {
+    url: signed!.signedUrl,
+    name: row.name || "file",
+    kind: row.kind || "file",
+    mime: row.mime || undefined,
+  };
+}
 
-  const response = await fetch(signed.signedUrl);
+export async function supabaseDownloadAttachment(attachmentId: string, filename: string): Promise<void> {
+  const signed = await supabaseAttachmentSignedUrl(attachmentId);
+  if (signed.kind === "link") {
+    window.open(signed.url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const response = await fetch(signed.url);
   if (!response.ok) mapSupabaseError({ message: "download_failed" });
   const blob = await response.blob();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = filename || row.name || "file";
+  link.download = filename || signed.name || "file";
   link.click();
   URL.revokeObjectURL(link.href);
 }

@@ -17,8 +17,78 @@ export async function supabaseTaskStart(taskId: string): Promise<void> {
   await rpc("rpc_task_start", { p_task_id: taskId });
 }
 
-export async function supabaseTaskSubmitReview(taskId: string, comment = ""): Promise<void> {
-  await rpc("rpc_task_submit_review", { p_task_id: taskId, p_comment: comment });
+export async function supabaseTaskSubmitReview(
+  taskId: string,
+  comment = "",
+  attachmentIds: string[] = [],
+): Promise<void> {
+  await rpc("rpc_task_submit_review", {
+    p_task_id: taskId,
+    p_comment: comment,
+    p_attachment_ids: attachmentIds.length ? attachmentIds : null,
+  });
+}
+
+export async function supabaseLinkProjectCompletionFiles(
+  projectId: string,
+  attachmentIds: string[],
+  note = "",
+): Promise<void> {
+  await rpc("rpc_link_project_completion_files", {
+    p_project_id: projectId,
+    p_attachment_ids: attachmentIds,
+    p_note: note,
+  });
+}
+
+export async function supabaseListDeliverableSubmissions(opts?: {
+  projectId?: string | null;
+  taskId?: string | null;
+}): Promise<
+  {
+    id: string;
+    kind: string;
+    project_id: string;
+    task_id: string | null;
+    approval_id: string | null;
+    version_number: number;
+    note: string;
+    created_at: string;
+    attachments: {
+      attachment_id: string;
+      name: string;
+      kind: string;
+      mime: string;
+      size: number;
+      version: number;
+    }[];
+  }[]
+> {
+  const data = await rpc<unknown>("rpc_list_deliverable_submissions", {
+    p_project_id: opts?.projectId || null,
+    p_task_id: opts?.taskId || null,
+  });
+  return Array.isArray(data) ? (data as never) : [];
+}
+
+export async function supabaseRenameAttachment(attachmentId: string, name: string): Promise<void> {
+  await rpc("rpc_rename_attachment", { p_attachment_id: attachmentId, p_name: name });
+}
+
+export async function supabaseDeleteAttachment(attachmentId: string): Promise<void> {
+  await rpc("rpc_delete_attachment", { p_attachment_id: attachmentId });
+}
+
+export async function supabaseSendChatMessage(
+  conversationId: string,
+  body: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
+  await rpc("rpc_send_chat_message", {
+    p_conversation_id: conversationId,
+    p_body: body,
+    p_attachment_ids: attachmentIds.length ? attachmentIds : null,
+  });
 }
 
 export async function supabaseCreateTask(input: {
@@ -312,11 +382,15 @@ export async function supabaseUploadAttachment(
   options: {
     name: string;
     projectId?: string | null;
+    taskId?: string | null;
+    signal?: AbortSignal;
     onProgress: (percent: number) => void;
   },
 ): Promise<AttachmentCreateResult> {
+  if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   options.onProgress(5);
   const hash = await sha256Hex(file);
+  if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   options.onProgress(15);
   const meta = await supabaseCreateAttachmentMeta({
     name: options.name,
@@ -324,10 +398,15 @@ export async function supabaseUploadAttachment(
     size: file.size,
     mime: file.type || "",
     projectId: options.projectId,
+    taskId: options.taskId,
     ext: fileExt(file.name),
   });
   options.onProgress(meta.upload_required ? 35 : 100);
   if (!meta.upload_required) return meta;
+  if (options.signal?.aborted) {
+    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    throw new DOMException("Aborted", "AbortError");
+  }
 
   const client = getSupabase();
   const { error } = await client.storage.from("materials").upload(meta.storage_path, file, {

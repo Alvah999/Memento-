@@ -298,6 +298,36 @@ class Message(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class MessageAttachment(models.Model):
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="attachment_links")
+    attachment = models.ForeignKey(Attachment, on_delete=models.CASCADE, related_name="message_links")
+
+    class Meta:
+        unique_together = [("message", "attachment")]
+
+
+class DeliverableSubmission(models.Model):
+    KINDS = [("task_review", "Task review"), ("project_completion", "Project completion")]
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="deliverable_submissions")
+    kind = models.CharField(max_length=32, choices=KINDS)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="deliverable_submissions")
+    task = models.ForeignKey(Task, null=True, blank=True, on_delete=models.CASCADE, related_name="deliverable_submissions")
+    approval = models.ForeignKey(Approval, null=True, blank=True, on_delete=models.SET_NULL, related_name="deliverable_submissions")
+    version_number = models.PositiveIntegerField(default=1)
+    note = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="deliverable_submissions")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class DeliverableSubmissionAttachment(models.Model):
+    submission = models.ForeignKey(DeliverableSubmission, on_delete=models.CASCADE, related_name="attachment_links")
+    attachment = models.ForeignKey(Attachment, on_delete=models.CASCADE, related_name="deliverable_links")
+
+    class Meta:
+        unique_together = [("submission", "attachment")]
+
+
 class ReadCursor(models.Model):
     id = models.UUIDField(primary_key=True, default=uid, editable=False)
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="cursors")

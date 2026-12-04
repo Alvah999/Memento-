@@ -6,13 +6,18 @@ import { useBrand } from "../brand";
 import {
   addProjectMember,
   createProject,
+  downloadAttachment,
   getProjectDetail,
   getWorkload,
+  linkProjectCompletionFiles,
+  listAttachments,
   listBrands,
+  listDeliverableSubmissions,
   listDirectoryPeople,
   listProjects,
   runProjectAction,
   updateProjectSchedule,
+  type AttachmentListRow,
 } from "../lib/data";
 import { conflictKind, mn, payLabel, projectStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
@@ -23,6 +28,7 @@ import {
   canManageRecurrence,
   canUpdateSchedule,
 } from "../lib/authz";
+import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
 import { Field, Modal, Status } from "../ui";
 import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceFields";
 import { projects as projectsI18n } from "../lib/i18n/mn/projects";
@@ -539,11 +545,29 @@ export function ProjectDetailPage() {
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [tab, setTab] = useState<DetailTab>("overview");
   const [loadError, setLoadError] = useState("");
+  const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
+  const [completionFiles, setCompletionFiles] = useState<DeliverableRef[]>([]);
+  const [submissionVersions, setSubmissionVersions] = useState<
+    { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
+  >([]);
 
   async function load() {
     setLoadError("");
     try {
-      setProject((await getProjectDetail(String(id))) as Project);
+      const detail = (await getProjectDetail(String(id))) as Project;
+      setProject(detail);
+      const [files, submissions] = await Promise.all([
+        listAttachments().catch(() => []),
+        listDeliverableSubmissions({ projectId: String(id) }).catch(() => []),
+      ]);
+      setMaterials(files.filter((row) => row.project_id === detail.id));
+      setSubmissionVersions(
+        submissions.map((row) => ({
+          version_number: row.version_number,
+          note: row.note,
+          attachments: row.attachments.map((file) => ({ attachment_id: file.attachment_id, name: file.name })),
+        })),
+      );
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Төслийг ачаалж чадсангүй.");
       setProject(null);
@@ -566,8 +590,10 @@ export function ProjectDetailPage() {
     try {
       await runProjectAction(project.id, action, payload);
       toast(mn.toast.saved);
-      load();
-    } catch (error) { catchError(error, toast); }
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    }
   }
 
   async function saveSchedule(event: FormEvent<HTMLFormElement>) {
@@ -647,7 +673,32 @@ export function ProjectDetailPage() {
                     <button className="btn" onClick={() => act("approve")}>{projectsI18n.lifecycle.approve}</button>
                   )}
                   {canUpdateSchedule(me) && (project.status === "in_progress" || project.status === "revision") && (
-                    <button className="btn" onClick={() => act("request-completion")}>{projectsI18n.lifecycle.requestCompletion}</button>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        try {
+                          if (completionFiles.length) {
+                            await linkProjectCompletionFiles(project.id, deliverableIds(completionFiles));
+                          }
+                          await runProjectAction(project.id, "request-completion");
+                          setCompletionFiles([]);
+                          toast(mn.toast.saved);
+                          await load();
+                        } catch (error) {
+                          catchError(error, toast);
+                        }
+                      }}
+                    >
+                      {projectsI18n.lifecycle.requestCompletion}
+                    </button>
+                  )}
+                  {canUpdateSchedule(me) && (project.status === "in_progress" || project.status === "revision") && (
+                    <CompactDeliverables
+                      projectId={project.id}
+                      value={completionFiles}
+                      onChange={setCompletionFiles}
+                      label="Төслийн илгээлт"
+                    />
                   )}
                   {canApproveProject(me) && project.status === "review" && (
                     <>
@@ -737,9 +788,55 @@ export function ProjectDetailPage() {
           {tab === "materials" && (
             <article className="card">
               <h2>{mn.nav.materials}</h2>
-              <p className="muted">Энэ төслийн материалуудыг хадгалах, үзэх, байршуулах.</p>
-              <Link className="btn" to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>
-                Материал нээх
+              <CompactDeliverables
+                projectId={project.id}
+                value={completionFiles}
+                onChange={setCompletionFiles}
+                label="Файл нэмэх"
+              />
+              {submissionVersions.length > 0 && (
+                <details open style={{ marginTop: 12 }}>
+                  <summary>Илгээлтийн хувилбарууд</summary>
+                  <ul className="compact-deliverables-list">
+                    {submissionVersions.map((version) => (
+                      <li key={version.version_number}>
+                        <strong>v{version.version_number}</strong>
+                        <span className="muted"> · {version.note || "—"}</span>
+                        <ul>
+                          {version.attachments.map((file) => (
+                            <li key={file.attachment_id}>
+                              <button
+                                type="button"
+                                className="btn ghost"
+                                onClick={() => downloadAttachment(file.attachment_id, file.name).catch((error) => catchError(error, toast))}
+                              >
+                                {file.name}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <ul className="compact-deliverables-list" style={{ marginTop: 12 }}>
+                {materials.map((row) => (
+                  <li key={row.id} className="compact-deliverables-item">
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => downloadAttachment(row.id, row.name).catch((error) => catchError(error, toast))}
+                    >
+                      {row.name}
+                    </button>
+                    <span className="muted">{row.uploader?.name || "—"}</span>
+                  </li>
+                ))}
+                {materials.length === 0 && <li className="muted">{mn.empty.materials}</li>}
+              </ul>
+              <Link className="btn ghost" style={{ marginTop: 12 }} to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>
+                Бүх материал
               </Link>
             </article>
           )}
