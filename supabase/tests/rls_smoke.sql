@@ -35,7 +35,8 @@ where n.nspname = 'public'
   and relname in (
     'messages', 'ledger_entries', 'notifications', 'projects', 'memberships',
     'attachments', 'conversations', 'tasks', 'calendar_events', 'recurrence_rules',
-    'written_reports', 'written_report_versions', 'written_report_attachments', 'written_report_decisions'
+    'written_reports', 'written_report_versions', 'written_report_attachments', 'written_report_decisions',
+    'deliverable_submissions', 'deliverable_submission_attachments', 'message_attachments'
   )
 order by 1;
 
@@ -63,3 +64,18 @@ select
   has_table_privilege('authenticated', 'public.written_reports', 'insert') as written_reports_insert_auth_false,
   has_table_privilege('authenticated', 'public.written_reports', 'update') as written_reports_update_auth_false,
   has_table_privilege('authenticated', 'public.written_report_attachments', 'insert') as report_attach_insert_auth_false;
+
+-- 7) Deliverables / chat file RPCs: authenticated execute, anon denied
+select
+  has_function_privilege('authenticated', 'public.can_view_deliverable_submission(uuid)', 'execute') as can_view_deliverable_auth_true,
+  has_function_privilege('anon', 'public.can_view_deliverable_submission(uuid)', 'execute') as can_view_deliverable_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_task_submit_review(uuid, text, uuid[])', 'execute') as submit_review_auth_true,
+  has_function_privilege('anon', 'public.rpc_task_submit_review(uuid, text, uuid[])', 'execute') as submit_review_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_link_project_completion_files(uuid, uuid[], text)', 'execute') as link_completion_auth_true,
+  has_function_privilege('anon', 'public.rpc_link_project_completion_files(uuid, uuid[], text)', 'execute') as link_completion_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_list_deliverable_submissions(uuid, uuid)', 'execute') as list_deliverables_auth_true,
+  has_function_privilege('anon', 'public.rpc_list_deliverable_submissions(uuid, uuid)', 'execute') as list_deliverables_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_send_chat_message(uuid, text, uuid[])', 'execute') as send_chat_auth_true,
+  has_function_privilege('anon', 'public.rpc_send_chat_message(uuid, text, uuid[])', 'execute') as send_chat_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_rename_attachment(uuid, text)', 'execute') as rename_attachment_auth_true,
+  has_function_privilege('anon', 'public.rpc_rename_attachment(uuid, text)', 'execute') as rename_attachment_anon_false;

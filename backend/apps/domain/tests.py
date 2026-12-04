@@ -421,6 +421,7 @@ class RuleTests(TestCase):
 
     def test_project_lifecycle_and_archive_rules(self):
         today = timezone.localdate()
+        ceo = self.make_user("ceo@memento.mn", "ceo")
         created = self.as_user(self.manager).post(
             "/api/v1/projects/",
             {
@@ -437,9 +438,11 @@ class RuleTests(TestCase):
         self.assertEqual(created.status_code, 201)
         project_id = created.json()["id"]
         self.assertEqual(created.json()["status"], "planned")
-        early = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        manager_cannot_approve = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
+        self.assertEqual(manager_cannot_approve.status_code, 403)
+        early = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
         self.assertEqual(early.status_code, 422)
-        started = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/start/", {}, format="json")
+        started = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
         self.assertEqual(started.status_code, 200)
         self.assertEqual(started.json()["status"], "in_progress")
         task = self.as_user(self.manager).post(
@@ -448,14 +451,17 @@ class RuleTests(TestCase):
             format="json",
         )
         self.assertEqual(task.status_code, 201)
-        blocked = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        blocked = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/request-completion/", {}, format="json")
         self.assertEqual(blocked.status_code, 422)
         Task.objects.filter(id=task.json()["id"]).update(status="done")
         Approval.objects.create(task_id=task.json()["id"], requested_by=self.employee, status="pending")
-        pending = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        pending = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/request-completion/", {}, format="json")
         self.assertEqual(pending.status_code, 422)
         Approval.objects.filter(task_id=task.json()["id"]).update(status="approved")
-        finished = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        requested = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/request-completion/", {}, format="json")
+        self.assertEqual(requested.status_code, 200)
+        self.assertEqual(requested.json()["status"], "review")
+        finished = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
         self.assertEqual(finished.status_code, 200)
         self.assertEqual(finished.json()["status"], "done")
         manager_archive = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
@@ -589,6 +595,9 @@ class RuleTests(TestCase):
         removed = self.as_user(self.manager).delete(f"/api/v1/attachments/{first.json()['id']}/")
         self.assertEqual(removed.status_code, 200)
         self.assertEqual(FileBlob.objects.count(), 1)
+        self.assertTrue(Attachment.objects.get(id=first.json()["id"]).archived)
         self.as_user(self.manager).delete(f"/api/v1/attachments/{second.json()['id']}/")
-        self.assertEqual(FileBlob.objects.count(), 0)
-        self.assertEqual(Attachment.objects.filter(kind="file").count(), 0)
+        # Soft-delete keeps the shared blob for retention; active file rows are gone.
+        self.assertEqual(FileBlob.objects.count(), 1)
+        self.assertEqual(Attachment.objects.filter(kind="file", archived=False).count(), 0)
+        self.assertEqual(Attachment.objects.filter(kind="file", archived=True).count(), 2)

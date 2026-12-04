@@ -221,6 +221,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
   const [files, setFiles] = useState<DeliverableRef[]>([]);
+  const [uploadsBusy, setUploadsBusy] = useState(false);
   const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
   const [versions, setVersions] = useState<
     { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
@@ -287,6 +288,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
               taskId={task.id}
               value={files}
               onChange={setFiles}
+              onBusyChange={setUploadsBusy}
               label="Илгээх файл"
             />
           )}
@@ -352,7 +354,9 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           {(task.status === "in_progress" || task.status === "revision") && (
             <button
               className="btn copper"
+              disabled={uploadsBusy}
               onClick={async () => {
+                if (uploadsBusy) return;
                 try {
                   await submitTaskReview(task.id, "", deliverableIds(files));
                   setFiles([]);

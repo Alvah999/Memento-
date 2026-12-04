@@ -23,6 +23,7 @@ export function ChatsPage() {
   const [readOnly, setReadOnly] = useState(false);
   const [body, setBody] = useState("");
   const [files, setFiles] = useState<DeliverableRef[]>([]);
+  const [uploadsBusy, setUploadsBusy] = useState(false);
   const visible = useMemo(() => chats.filter((row) => matches(row.project.brand)), [chats, matches]);
 
   async function loadChats() {
@@ -43,6 +44,12 @@ export function ChatsPage() {
       setFiles([]);
     }
   }, [visible, current]);
+
+  useEffect(() => {
+    setBody("");
+    setFiles([]);
+    setUploadsBusy(false);
+  }, [current]);
 
   useEffect(() => {
     if (!current) {
@@ -99,7 +106,7 @@ export function ChatsPage() {
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!current || (!body.trim() && files.length === 0)) return;
+    if (!current || uploadsBusy || (!body.trim() && files.length === 0)) return;
     try {
       await sendChatMessage(current, body, deliverableIds(files));
       setBody("");
@@ -173,9 +180,11 @@ export function ChatsPage() {
           {!readOnly && current ? (
             <div className="mementos-chat-attach">
               <CompactDeliverables
+                key={current}
                 projectId={active?.project.id || null}
                 value={files}
                 onChange={setFiles}
+                onBusyChange={setUploadsBusy}
                 label="Хавсралт"
                 allowExisting
               />
@@ -185,11 +194,14 @@ export function ChatsPage() {
             <input
               value={body}
               onChange={(event) => setBody(event.target.value)}
-              disabled={readOnly || !current}
+              disabled={readOnly || !current || uploadsBusy}
               placeholder={readOnly ? "Зөвхөн унших" : "Мессеж бичих…"}
               aria-label="Мессеж"
             />
-            <button className="btn" disabled={readOnly || !current || (!body.trim() && files.length === 0)}>
+            <button
+              className="btn"
+              disabled={readOnly || !current || uploadsBusy || (!body.trim() && files.length === 0)}
+            >
               Илгээх
             </button>
           </form>

@@ -547,6 +547,8 @@ export function ProjectDetailPage() {
   const [loadError, setLoadError] = useState("");
   const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
   const [completionFiles, setCompletionFiles] = useState<DeliverableRef[]>([]);
+  const [materialDraft, setMaterialDraft] = useState<DeliverableRef[]>([]);
+  const [completionBusy, setCompletionBusy] = useState(false);
   const [submissionVersions, setSubmissionVersions] = useState<
     { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
   >([]);
@@ -675,7 +677,9 @@ export function ProjectDetailPage() {
                   {canUpdateSchedule(me) && (project.status === "in_progress" || project.status === "revision") && (
                     <button
                       className="btn"
+                      disabled={completionBusy}
                       onClick={async () => {
+                        if (completionBusy) return;
                         try {
                           if (completionFiles.length) {
                             await linkProjectCompletionFiles(project.id, deliverableIds(completionFiles));
@@ -697,6 +701,7 @@ export function ProjectDetailPage() {
                       projectId={project.id}
                       value={completionFiles}
                       onChange={setCompletionFiles}
+                      onBusyChange={setCompletionBusy}
                       label="Төслийн илгээлт"
                     />
                   )}
@@ -790,8 +795,11 @@ export function ProjectDetailPage() {
               <h2>{mn.nav.materials}</h2>
               <CompactDeliverables
                 projectId={project.id}
-                value={completionFiles}
-                onChange={setCompletionFiles}
+                value={materialDraft}
+                onChange={(next) => {
+                  setMaterialDraft(next);
+                  void load();
+                }}
                 label="Файл нэмэх"
               />
               {submissionVersions.length > 0 && (
