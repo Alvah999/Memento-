@@ -1,24 +1,15 @@
-# Cloudflare Workers Builds — static SPA (MEMENTO OS frontend)
-# Dashboard build command (Workers Builds → Settings):
-#   npm run cf:build
-# Root directory: repository root (this file).
-# Do not put service-role secrets here.
+# RETIRED — MEMENTO OS deploys on Vercel only.
+# See docs/VERCEL_ONLY.md. This file remains so Cloudflare's GitHub
+# integration fails closed instead of publishing a stale Worker.
+#
+# Do not restore Workers Builds as a required CI gate.
 
-name = "memento"
+name = "memento-retired"
 main = "workers/memento-spa.js"
 compatibility_date = "2025-11-01"
-workers_dev = true
+workers_dev = false
 
 [assets]
 directory = "./frontend/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-html_handling = "auto-trailing-slash"
-# Browser navigations to /api/* must hit the Worker before SPA fallback.
-run_worker_first = ["/api/*"]
-
-# Required for Workers Builds `npx wrangler preview` on non-main branches.
-[previews]
-
-# SPA env is injected at Vite build time via Cloudflare build env vars:
-# VITE_DATA_BACKEND, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_SUPABASE_ANON_KEY
