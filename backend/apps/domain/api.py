@@ -32,6 +32,7 @@ from .access import (
     brand_qs,
     can_detail_project,
     finance_numbers,
+    has_permission,
     is_overdue,
     membership_for,
     money,
@@ -41,6 +42,7 @@ from .access import (
     progress_for,
     project_detail_qs,
     project_list_qs,
+    require_permission,
     require_roles,
     task_qs,
 )
@@ -361,7 +363,7 @@ class ProjectListView(APIView):
     @guard
     def post(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        require_permission(membership, "project.create")
         data = request.data
         brand = brand_qs(membership).filter(id=data.get("brand_id")).first()
         if brand is None:
@@ -424,7 +426,8 @@ class ProjectMemberView(APIView):
     @guard
     def post(self, request, project_id):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        if not (has_permission(membership, "task.assign") or has_permission(membership, "project.create")):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
         project = project_detail_qs(membership).filter(id=project_id).first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
@@ -456,15 +459,20 @@ class ProjectActionView(APIView):
     @guard
     def post(self, request, project_id, action):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
         project = project_detail_qs(membership).filter(id=project_id).first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
         if action == "start":
+            require_permission(membership, "project.schedule.update")
             if project.status != "planned":
                 raise ApiError(422, "invalid_state", "Зөвхөн төлөвлөсөн төслийг эхлүүлнэ.")
             project.status = "in_progress"
         elif action == "complete":
+            if not (
+                has_permission(membership, "project.schedule.update")
+                or has_permission(membership, "project.approve")
+            ):
+                raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
             if project.status != "in_progress":
                 raise ApiError(422, "invalid_state", "Явагдаж буй төслийг л дуусгана.")
             if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
@@ -507,7 +515,7 @@ class TaskListView(APIView):
     @guard
     def post(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        require_permission(membership, "task.assign")
         data = request.data
         project = project_detail_qs(membership).filter(id=data.get("project_id")).select_related("brand").first()
         if project is None:
@@ -554,7 +562,11 @@ class TaskDetailView(APIView):
         require_roles(membership, INTERNAL)
         task = self._task(membership, task_id)
         payload = task_payload(task)
-        payload["can_edit"] = membership.role in MANAGERS or assigned(request.user, task)
+        payload["can_edit"] = (
+            has_permission(membership, "task.assign")
+            or has_permission(membership, "project.schedule.update")
+            or assigned(request.user, task)
+        )
         return Response(payload)
 
     @guard
@@ -565,7 +577,10 @@ class TaskDetailView(APIView):
         if task.project.archived or task.project.status == "done":
             raise ApiError(422, "closed", "Хаагдсан төслийн ажлыг засахгүй.")
         data = request.data
-        if membership.role == "employee":
+        if membership.role == "employee" or not (
+            has_permission(membership, "task.assign")
+            or has_permission(membership, "project.schedule.update")
+        ):
             if not assigned(request.user, task):
                 raise ApiError(403, "forbidden", "Зөвхөн өөрийн ажлыг засна.")
             blocked = set(data) & {
@@ -590,6 +605,8 @@ class TaskDetailView(APIView):
                 task.description = data.get("description") or ""
             if "priority" in data:
                 task.priority = data["priority"]
+            if data.get("due_date") or data.get("start_date") or data.get("estimated_hours") is not None:
+                require_permission(membership, "project.schedule.update")
             if data.get("due_date"):
                 task.due_date = parse_date(data["due_date"])
             if data.get("start_date"):
@@ -597,6 +614,7 @@ class TaskDetailView(APIView):
             if data.get("estimated_hours") is not None:
                 task.estimated_hours = Decimal(str(data["estimated_hours"]))
             if data.get("primary_assignee_id"):
+                require_permission(membership, "task.assign")
                 assignee = User.objects.filter(id=data["primary_assignee_id"]).first()
                 if assignee is None or not task.project.members.filter(user=assignee).exists():
                     raise ApiError(422, "not_member", "Хариуцагч төслийн гишүүн байх ёстой.")
@@ -722,7 +740,11 @@ class ApprovalListView(APIView):
     @guard
     def get(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        if not (
+            has_permission(membership, "report.approve")
+            or has_permission(membership, "project.approve")
+        ):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
         rows = []
         for approval in pending_approvals(membership).prefetch_related("task__checklist"):
             rows.append(
@@ -742,13 +764,22 @@ class ApprovalActionView(APIView):
     @guard
     def post(self, request, approval_id, action):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        if not (
+            has_permission(membership, "report.approve")
+            or has_permission(membership, "project.approve")
+        ):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
         with transaction.atomic():
             approval = Approval.objects.select_for_update().select_related("task__project", "task__primary_assignee").filter(id=approval_id).first()
             if approval is None or not can_detail_project(membership, approval.task.project):
                 raise ApiError(404, "not_found", "Хүсэлт олдсонгүй.")
             if approval.status != "pending":
                 raise ApiError(409, "conflict", "Энэ хүсэлтийг аль хэдийн шийдсэн.")
+            if membership.role != "super_admin" and (
+                approval.requested_by_id == request.user.id
+                or approval.task.primary_assignee_id == request.user.id
+            ):
+                raise ApiError(403, "self_approval", "Өөрийн хүсэлтийг зөвшөөрөхгүй.")
             task = Task.objects.select_for_update().get(pk=approval.task_id)
             if task.status != "in_review":
                 raise ApiError(409, "conflict", "Энэ ажил хяналтад байхаа больсон.")
@@ -1131,7 +1162,7 @@ class EventCreateView(APIView):
     @guard
     def post(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, INTERNAL)
+        require_permission(membership, "calendar.update")
         title = (request.data.get("title") or "").strip()
         start = parse_datetime(request.data.get("starts_at") or "")
         end = parse_datetime(request.data.get("ends_at") or "")
@@ -1191,6 +1222,7 @@ class FinanceSummaryView(APIView):
     @guard
     def get(self, request):
         membership = membership_for(request.user)
+        # Finance ledger remains manager-tier; report.write does not unlock money reads.
         require_roles(membership, MANAGERS)
         rows = []
         totals = {key: Decimal("0") for key in ("contract_amount", "received", "receivable", "expense", "profit")}
@@ -1345,11 +1377,15 @@ class ReportView(APIView):
     @guard
     def get(self, request, kind):
         membership = membership_for(request.user)
+        # Match SPA: employees with report.write get projects/tasks/personal only.
+        # Finance-bearing and org-wide kinds stay manager-tier.
         if kind == "personal":
             require_roles(membership, INTERNAL)
-        else:
+        elif kind in {"projects", "tasks"}:
+            require_permission(membership, "report.write")
+        elif kind in {"employees", "brands", "finance", "combined"}:
             require_roles(membership, MANAGERS)
-        if kind not in {"projects", "tasks", "employees", "brands", "finance", "combined", "personal"}:
+        else:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
         date_from = parse_date(request.GET.get("date_from") or "")
         date_to = parse_date(request.GET.get("date_to") or "")

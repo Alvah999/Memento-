@@ -38,7 +38,8 @@ New model changes should go through normal `python manage.py makemigrations` / `
 ## Vercel hosting
 
 Best API URL for this setup: **`https://memento-os-api.vercel.app`** (Django on Vercel, `sin1`).  
-Admin dashboard: **`https://memento-os-api.vercel.app/admin/`** (staff: `admin@memento.mn`).
+Admin dashboard: **`https://memento-os-api.vercel.app/admin/`** (staff: `aaminkhuslen@gmail.com`).  
+SPA Super Admin board: **`https://memento-os-omega.vercel.app/control`**. Signup / gated login alerts email that Gmail inbox.
 
 SPA: **`https://memento-os-omega.vercel.app`** (Supabase Auth + RLS). Deploy is **Vercel only** — see `docs/VERCEL_ONLY.md`.
 

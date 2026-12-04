@@ -23,6 +23,7 @@ export const navigation = {
   reports: "Reports",
   portal: "Client Portal",
   admin: "Admin",
+  adminControl: "Admin Control",
   account: "My account",
   menu: "Menu",
   logout: "Log out",

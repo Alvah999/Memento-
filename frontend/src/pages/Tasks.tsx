@@ -18,6 +18,7 @@ import {
 } from "../lib/data";
 import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { canAssignTasks, canUpdateSchedule } from "../lib/authz";
 import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
 import { Field, Modal, Status } from "../ui";
 
@@ -101,7 +102,7 @@ export function TasksPage() {
               {item === "table" ? mn.label.table : item === "kanban" ? mn.label.board : mn.label.gantt}
             </button>
           ))}
-          {me?.permissions.manage && <button className="btn copper" onClick={async () => {
+          {canAssignTasks(me) && <button className="btn copper" onClick={async () => {
             const listed = (await listProjects()).filter((row) => matches(row.brand.name));
             setProjects(listed);
             if (listed[0]) {
@@ -167,10 +168,10 @@ export function TasksPage() {
           <ResourceScheduleBoard
             tasks={visible}
             people={roster}
-            canReschedule={Boolean(me?.permissions.manage)}
+            canReschedule={canUpdateSchedule(me)}
             onOpenTask={(id) => setParams({ task: id })}
             onReschedule={
-              me?.permissions.manage
+              canUpdateSchedule(me)
                 ? async (id, start, end) => {
                     try {
                       await patchTaskDates(id, start, end);

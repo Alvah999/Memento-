@@ -6,8 +6,7 @@
 |------|-----------|---------------|
 | Supabase `memento-os` (**production SoR**) | `rtlmuclxvwdmoziwnzri` | `ap-southeast-1` |
 | Supabase `memento-os-seoul` | `njblvebphfsahfhsupfo` | `ap-northeast-2` — **untouched archive / reference** |
-| Vercel SPA (current) | https://memento-os-omega.vercel.app | CDN |
-| Cloudflare Pages (target) | see [`CLOUDFLARE_PAGES.md`](./CLOUDFLARE_PAGES.md) | Free |
+| Vercel SPA | https://mementosadmin.vercel.app (also legacy `memento-os-omega`) | CDN |
 | Vercel Django API (dual-run) | https://memento-os-api.vercel.app | `sin1` until retired |
 
 Seoul→Singapore production migration is **cancelled**. Do not point active deploy env at Seoul.

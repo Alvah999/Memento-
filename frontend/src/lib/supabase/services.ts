@@ -93,6 +93,17 @@ export function normalizeAuthEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+async function recordLoginAttempt(email: string, success: boolean): Promise<void> {
+  try {
+    await getSupabase().rpc("rpc_record_login_attempt", {
+      p_email: email,
+      p_success: success,
+    });
+  } catch {
+    // Never block auth UX on analytics / admin notify side-effects.
+  }
+}
+
 export async function supabaseSignIn(email: string, password: string): Promise<Me> {
   const normalizedEmail = normalizeAuthEmail(email);
   if (!normalizedEmail || !password) {
@@ -102,11 +113,17 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
     email: normalizedEmail,
     password,
   });
-  if (error) throw mapAuthSignInError(error);
+  if (error) {
+    await recordLoginAttempt(normalizedEmail, false);
+    throw mapAuthSignInError(error);
+  }
   try {
-    return await supabaseMe();
+    const me = await supabaseMe();
+    await recordLoginAttempt(normalizedEmail, true);
+    return me;
   } catch {
     const message = await registrationGateMessage();
+    await recordLoginAttempt(normalizedEmail, false);
     await getSupabase().auth.signOut().catch(() => undefined);
     throw new ApiError(403, message);
   }

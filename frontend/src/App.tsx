@@ -13,6 +13,7 @@ import {
   PanelLeftOpen,
   Bell,
   Settings as SettingsIcon,
+  Shield,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -44,8 +45,10 @@ import { PeoplePage } from "./pages/People";
 import { FinancePage } from "./pages/Finance";
 import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
+import { AdminConsole } from "./pages/admin/AdminConsole";
 import { NotificationsPage } from "./pages/Notifications";
 import { PortalPage } from "./pages/Portal";
+import { canDecideApprovals, canManage, canSeeReports, isInternal } from "./lib/authz";
 import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; icon: LucideIcon; end?: boolean };
@@ -58,18 +61,6 @@ type NavDef = {
   visible?: (me: Me) => boolean;
 };
 
-function isInternal(me: Me) {
-  return !me.permissions.client;
-}
-
-function canManage(me: Me) {
-  return me.permissions.manage || me.role === "super_admin" || me.role === "ceo";
-}
-
-function canSeeReports(me: Me) {
-  return Boolean(me.permissions.finance || me.permissions.manage || me.role === "super_admin" || me.role === "ceo" || me.role === "manager");
-}
-
 /** Workspace primaries — Materials stay inside projects, not the sidebar. */
 const WORKSPACE_NAV: NavDef[] = [
   { path: "/", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
@@ -79,6 +70,12 @@ const WORKSPACE_NAV: NavDef[] = [
 
 /** Management section — collapsible, permission-aware. */
 const MANAGEMENT_NAV: NavDef[] = [
+  {
+    path: "/admin/overview",
+    labelKey: "nav.adminControl",
+    icon: Shield,
+    visible: (me) => me.role === "super_admin",
+  },
   {
     path: "/people",
     labelKey: "nav.teamMembers",
@@ -125,12 +122,19 @@ export function App() {
     const unsub = subscribeAuth(() => {
       void refresh();
     });
+    const onFocus = () => {
+      void refresh();
+    };
+    window.addEventListener("focus", onFocus);
     prepareAuthTransport()
       .catch(() => undefined)
       .finally(() => {
         refresh().finally(() => setReady(true));
       });
-    return unsub;
+    return () => {
+      unsub();
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   const toast = (text: string, bad?: boolean) => {
@@ -148,6 +152,8 @@ export function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
+          <Route path="/admin/*" element={<Guard><AdminConsole /></Guard>} />
+          <Route path="/control/*" element={<Navigate to="/admin/overview" replace />} />
           <Route path="/*" element={<Guard><Shell /></Guard>} />
         </Routes>
         {note && <div className={`toast ${note.bad ? "bad" : ""}`} role="status">{note.text}</div>}
@@ -401,7 +407,7 @@ function Shell() {
           <div className="top-actions">
             <LanguageSwitcher />
             <AppearanceSwitcher />
-            {me.permissions.approve && (
+            {canDecideApprovals(me) && (
               <NavLink to="/approvals" className="top-icon" title={t("nav.admin")} aria-label={t("nav.admin")}>
                 <ClipboardCheck size={18} strokeWidth={1.9} />
               </NavLink>

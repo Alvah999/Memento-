@@ -4,7 +4,7 @@ from django.test import Client, TestCase, override_settings
 
 @override_settings(
     ALLOWED_HOSTS=["testserver", "localhost", "127.0.0.1", "memento-os-api.vercel.app"],
-    CSRF_TRUSTED_ORIGINS=["https://memento-os-omega.vercel.app"],
+    CSRF_TRUSTED_ORIGINS=["https://mementosadmin.vercel.app"],
     DEBUG=False,
 )
 class AdminBoundaryTests(TestCase):
@@ -23,7 +23,7 @@ class AdminBoundaryTests(TestCase):
     def test_spa_origin_cannot_read_admin(self):
         response = self.client.get(
             "/admin/",
-            HTTP_ORIGIN="https://memento-os-omega.vercel.app",
+            HTTP_ORIGIN="https://mementosadmin.vercel.app",
             HTTP_HOST="memento-os-api.vercel.app",
         )
         self.assertEqual(response.status_code, 403)
@@ -32,7 +32,7 @@ class AdminBoundaryTests(TestCase):
     def test_spa_preflight_admin_is_forbidden(self):
         response = self.client.options(
             "/admin/domain/brand/",
-            HTTP_ORIGIN="https://memento-os-omega.vercel.app",
+            HTTP_ORIGIN="https://mementosadmin.vercel.app",
             HTTP_HOST="memento-os-api.vercel.app",
         )
         self.assertEqual(response.status_code, 403)
@@ -48,8 +48,8 @@ class AdminBoundaryTests(TestCase):
     def test_api_cors_still_allows_spa(self):
         response = self.client.get(
             "/api/v1/auth/csrf/",
-            HTTP_ORIGIN="https://memento-os-omega.vercel.app",
+            HTTP_ORIGIN="https://mementosadmin.vercel.app",
             HTTP_HOST="memento-os-api.vercel.app",
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Access-Control-Allow-Origin"], "https://memento-os-omega.vercel.app")
+        self.assertEqual(response["Access-Control-Allow-Origin"], "https://mementosadmin.vercel.app")
