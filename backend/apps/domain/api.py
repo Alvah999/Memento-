@@ -1,5 +1,6 @@
 import hashlib
 import io
+import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -75,6 +76,10 @@ from .models import (
     RegistrationRequest,
     Task,
     Team,
+    WrittenReport,
+    WrittenReportAttachment,
+    WrittenReportDecision,
+    WrittenReportVersion,
 )
 
 BLOCKED_EXTENSIONS = {"exe", "dll", "bat", "cmd", "com", "msi", "sh", "apk", "js", "html", "htm", "svg", "xhtml", "xml", "mhtml", "shtml"}
@@ -1472,6 +1477,334 @@ def report_rows(membership, kind, date_from=None, date_to=None):
         for row in body:
             parts.append([label, row[0], row[2] if len(row) > 2 else "", row[1] if len(row) > 1 else ""])
     return header, parts
+
+
+def _plain_report_text(html):
+    return re.sub(r"<[^>]+>", " ", html or "").strip()
+
+
+def _written_report_visible_qs(membership):
+    qs = WrittenReport.objects.filter(organization=membership.organization)
+    if membership.role in {"super_admin", "ceo"}:
+        return qs
+    if membership.role == "manager":
+        projects = project_detail_qs(membership)
+        # Drafts are author-private; managers only see non-draft reports in scope.
+        scoped = Q(author=membership.user) | (Q(project__in=projects) & ~Q(status="draft"))
+        if has_permission(membership, "report.approve"):
+            managed = managed_brand_qs(membership)
+            # Unscoped work reports stay brand-isolated via the author's brand/project links.
+            scoped = scoped | (
+                Q(project__isnull=True)
+                & ~Q(status="draft")
+                & (
+                    Q(author__projectmember__project__brand__in=managed)
+                    | Q(author__brandmember__brand__in=managed)
+                    | Q(author__managed_brands__in=managed)
+                )
+            )
+        return qs.filter(scoped).distinct()
+    return qs.filter(author=membership.user)
+
+
+def _snapshot_written_report(report, user, note=""):
+    WrittenReportVersion.objects.update_or_create(
+        report=report,
+        version_number=report.current_version,
+        defaults={
+            "title": report.title,
+            "body_html": report.body_html,
+            "body_doc": report.body_doc or {},
+            "status": report.status,
+            "note": note,
+            "created_by": user,
+        },
+    )
+
+
+def _written_report_payload(report, detailed=False):
+    data = {
+        "id": str(report.id),
+        "kind": report.kind,
+        "status": report.status,
+        "title": report.title,
+        "project_id": str(report.project_id) if report.project_id else None,
+        "author_id": str(report.author_id),
+        "current_version": report.current_version,
+        "submitted_at": report.submitted_at.isoformat() if report.submitted_at else None,
+        "approved_at": report.approved_at.isoformat() if report.approved_at else None,
+        "published_to_management": report.published_to_management,
+        "updated_at": report.updated_at.isoformat(),
+        "created_at": report.created_at.isoformat(),
+        "revision_reason": report.revision_reason,
+    }
+    if detailed:
+        data.update(
+            {
+                "body_html": report.body_html,
+                "body_doc": report.body_doc or {},
+                "task_id": str(report.task_id) if report.task_id else None,
+                "approved_by_id": str(report.approved_by_id) if report.approved_by_id else None,
+                "versions": [
+                    {
+                        "id": str(row.id),
+                        "version_number": row.version_number,
+                        "title": row.title,
+                        "body_html": row.body_html,
+                        "body_doc": row.body_doc or {},
+                        "status": row.status,
+                        "note": row.note,
+                        "created_by_id": str(row.created_by_id),
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in report.versions.order_by("-version_number")
+                ],
+                "attachments": [
+                    {
+                        "attachment_id": str(row.attachment_id),
+                        "name": row.attachment.name,
+                        "kind": row.attachment.kind,
+                        "size": row.attachment.size,
+                    }
+                    for row in report.attachment_links.select_related("attachment").order_by("attachment__name")
+                ],
+                "decisions": [
+                    {
+                        "id": str(row.id),
+                        "action": row.action,
+                        "reason": row.reason,
+                        "actor_id": str(row.actor_id),
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in report.decisions.order_by("-created_at")
+                ],
+            }
+        )
+    return data
+
+
+class WrittenReportListView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        scope = (request.GET.get("scope") or "mine").lower()
+        qs = _written_report_visible_qs(membership)
+        if scope == "mine":
+            qs = qs.filter(author=membership.user)
+        elif scope == "inbox":
+            if not (has_permission(membership, "report.approve") or has_permission(membership, "project.approve")):
+                raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+            qs = qs.filter(status="submitted").exclude(author=membership.user)
+        elif scope == "management":
+            if not (
+                has_permission(membership, "report.approve")
+                or has_permission(membership, "project.approve")
+                or membership.role in MANAGERS
+            ):
+                raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+            qs = qs.filter(status="approved", published_to_management=True)
+        return Response({"results": [_written_report_payload(row) for row in qs.order_by("-updated_at")[:200]]})
+
+    @guard
+    def post(self, request):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        kind = (request.data.get("kind") or "work").strip()
+        if kind not in {"work", "project_completion"}:
+            raise ApiError(400, "validation", "Төрөл буруу.")
+        if kind == "project_completion" and not (
+            has_permission(membership, "project.schedule.update") or membership.role in MANAGERS
+        ):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        project = _linked_project(membership, request.data.get("project_id")) if request.data.get("project_id") else None
+        if kind == "project_completion" and project is None:
+            raise ApiError(400, "validation", "Төсөл заавал.")
+        report = WrittenReport.objects.create(
+            organization=membership.organization,
+            kind=kind,
+            status="draft",
+            title=(request.data.get("title") or "").strip(),
+            body_html=request.data.get("body_html") or "",
+            body_doc=request.data.get("body_doc") or {},
+            project=project,
+            author=request.user,
+        )
+        _snapshot_written_report(report, request.user, "created")
+        return Response(_written_report_payload(report, detailed=True), status=201)
+
+    @guard
+    def patch(self, request):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        report = _written_report_visible_qs(membership).filter(id=request.data.get("id")).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(422, "invalid_state", "Зөвхөн ноорог/засварыг засана.")
+        if "title" in request.data:
+            report.title = (request.data.get("title") or "").strip()
+        if "body_html" in request.data:
+            report.body_html = request.data.get("body_html") or ""
+        if "body_doc" in request.data:
+            report.body_doc = request.data.get("body_doc") or {}
+        if "project_id" in request.data:
+            report.project = _linked_project(membership, request.data.get("project_id")) if request.data.get("project_id") else None
+        report.save()
+        _snapshot_written_report(report, request.user, "autosave")
+        return Response(
+            {
+                "id": str(report.id),
+                "status": report.status,
+                "current_version": report.current_version,
+                "updated_at": report.updated_at.isoformat(),
+            }
+        )
+
+
+class WrittenReportDetailView(APIView):
+    @guard
+    def get(self, request, report_id):
+        membership = membership_for(request.user)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        return Response(_written_report_payload(report, detailed=True))
+
+
+class WrittenReportSubmitView(APIView):
+    @guard
+    def post(self, request, report_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(422, "invalid_state", "Зөвхөн ноорог/засварыг илгээнэ.")
+        if not report.title.strip():
+            raise ApiError(400, "validation", "Гарчиг заавал.")
+        if len(_plain_report_text(report.body_html)) < 20:
+            raise ApiError(400, "validation", "Тайлан бичнэ үү — файл тайланг орлохгүй.")
+        if report.kind == "project_completion" and report.project_id is None:
+            raise ApiError(400, "validation", "Төсөл заавал.")
+        report.status = "submitted"
+        report.submitted_at = timezone.now()
+        report.current_version += 1
+        report.revision_reason = ""
+        report.save()
+        _snapshot_written_report(report, request.user, "submitted")
+        WrittenReportDecision.objects.create(
+            report=report, action="submit", reason="", actor=request.user
+        )
+        audit(membership, "report.submit", "written_report", report.id, report.title)
+        if report.kind == "project_completion":
+            # Mirror Supabase: request project completion when manager submits completion report.
+            project = report.project
+            if project and project.status in {"in_progress", "revision"} and not project.archived:
+                require_permission(membership, "project.schedule.update")
+                if not Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                    project.status = "review"
+                    project.save(update_fields=["status", "updated_at"])
+        notify(request.user, "report.submitted", f"Тайлан илгээгдлээ: {report.title[:80]}", f"/reports?report={report.id}", "")
+        return Response(_written_report_payload(report, detailed=True))
+
+
+class WrittenReportDecideView(APIView):
+    @guard
+    def post(self, request, report_id):
+        membership = membership_for(request.user)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id == request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "self_approval", "Өөрийн тайланг батлахгүй.")
+        if report.status != "submitted":
+            raise ApiError(422, "invalid_state", "Зөвхөн илгээсэн тайланг шийднэ.")
+        action = (request.data.get("action") or "").strip().replace("-", "_")
+        if report.kind == "project_completion":
+            require_permission(membership, "project.approve")
+        else:
+            require_permission(membership, "report.approve")
+        if action == "request_revision":
+            reason = (request.data.get("reason") or "").strip()
+            if not reason:
+                raise ApiError(400, "validation", "Шалтгаан заавал.")
+            report.status = "revision"
+            report.revision_reason = reason[:500]
+            report.current_version += 1
+            report.save()
+            _snapshot_written_report(report, request.user, "revision_requested")
+            WrittenReportDecision.objects.create(
+                report=report, action="request_revision", reason=reason[:500], actor=request.user
+            )
+            audit(membership, "report.request_revision", "written_report", report.id, reason[:200])
+            if report.kind == "project_completion" and report.project_id:
+                project = report.project
+                if project and project.status == "review" and not project.archived:
+                    project.status = "revision"
+                    project.save(update_fields=["status", "updated_at"])
+            notify(report.author, "report.revision", f"Тайланд засвар шаардлагатай: {report.title[:80]}", f"/reports?report={report.id}", "")
+            return Response(_written_report_payload(report, detailed=True))
+        if action != "approve":
+            raise ApiError(400, "validation", "Үйлдэл буруу.")
+        if report.kind == "project_completion" and report.project_id:
+            project = report.project
+            if project is None or project.archived:
+                raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+            if project.status != "review":
+                raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
+            if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
+            project.status = "done"
+            project.completed_at = timezone.now()
+            project.save(update_fields=["status", "completed_at", "updated_at"])
+        report.status = "approved"
+        report.approved_at = timezone.now()
+        report.approved_by = request.user
+        report.published_to_management = True
+        report.current_version += 1
+        report.save()
+        _snapshot_written_report(report, request.user, "approved")
+        WrittenReportDecision.objects.create(report=report, action="approve", reason="", actor=request.user)
+        audit(membership, "report.approve", "written_report", report.id, report.title)
+        notify(report.author, "report.approved", f"Тайлан батлагдлаа: {report.title[:80]}", f"/reports?report={report.id}", "")
+        return Response(_written_report_payload(report, detailed=True))
+
+
+class WrittenReportAttachmentView(APIView):
+    @guard
+    def post(self, request, report_id):
+        membership = membership_for(request.user)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if not report:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(400, "invalid_state", "Зөвхөн ноорог/засвар дээр файл холбоно.")
+        attachment = _visible_attachment(membership, request.data.get("attachment_id"))
+        if not attachment or attachment.archived:
+            raise ApiError(404, "not_found", "Файл олдсонгүй.")
+        WrittenReportAttachment.objects.get_or_create(report=report, attachment=attachment)
+        return Response(_written_report_payload(report, detailed=True))
+
+    @guard
+    def delete(self, request, report_id, attachment_id):
+        membership = membership_for(request.user)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if not report:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(400, "invalid_state", "Зөвхөн ноорог/засвар дээр файл салгадаг.")
+        WrittenReportAttachment.objects.filter(report=report, attachment_id=attachment_id).delete()
+        return Response(_written_report_payload(report, detailed=True))
 
 
 class ReportView(APIView):

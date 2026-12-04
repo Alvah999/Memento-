@@ -34,7 +34,8 @@ where n.nspname = 'public'
   and relkind = 'r'
   and relname in (
     'messages', 'ledger_entries', 'notifications', 'projects', 'memberships',
-    'attachments', 'conversations', 'tasks', 'calendar_events', 'recurrence_rules'
+    'attachments', 'conversations', 'tasks', 'calendar_events', 'recurrence_rules',
+    'written_reports', 'written_report_versions', 'written_report_attachments', 'written_report_decisions'
   )
 order by 1;
 
@@ -46,3 +47,19 @@ select
   has_function_privilege('authenticated', 'public.rpc_set_project_recurrence(uuid, text, int, int[], date, int, text, boolean)', 'execute') as set_rec_auth_true,
   has_table_privilege('authenticated', 'public.recurrence_rules', 'insert') as rules_insert_auth_false,
   has_table_privilege('authenticated', 'public.recurrence_rules', 'select') as rules_select_auth_false;
+
+-- 6) Written reports: RLS on, table writes revoked, helpers/RPCs gated
+select
+  has_function_privilege('authenticated', 'public.can_view_written_report(uuid)', 'execute') as can_view_report_auth_true,
+  has_function_privilege('anon', 'public.can_view_written_report(uuid)', 'execute') as can_view_report_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_report_save(text, text, jsonb, text, uuid, uuid, uuid)', 'execute') as report_save_auth_true,
+  has_function_privilege('anon', 'public.rpc_report_save(text, text, jsonb, text, uuid, uuid, uuid)', 'execute') as report_save_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_report_submit(uuid)', 'execute') as report_submit_auth_true,
+  has_function_privilege('anon', 'public.rpc_report_submit(uuid)', 'execute') as report_submit_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_report_decide(uuid, text, text)', 'execute') as report_decide_auth_true,
+  has_function_privilege('anon', 'public.rpc_report_decide(uuid, text, text)', 'execute') as report_decide_anon_false,
+  has_function_privilege('authenticated', 'public.rpc_report_link_attachment(uuid, uuid)', 'execute') as report_link_auth_true,
+  has_function_privilege('anon', 'public.rpc_report_link_attachment(uuid, uuid)', 'execute') as report_link_anon_false,
+  has_table_privilege('authenticated', 'public.written_reports', 'insert') as written_reports_insert_auth_false,
+  has_table_privilege('authenticated', 'public.written_reports', 'update') as written_reports_update_auth_false,
+  has_table_privilege('authenticated', 'public.written_report_attachments', 'insert') as report_attach_insert_auth_false;

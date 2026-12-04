@@ -423,6 +423,34 @@ button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cur
   .mementos-timeline-row{grid-template-columns:1fr;min-width:0}
 }
 
+/* Native written reports */
+.report-workspace{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:900px){.report-workspace{grid-template-columns:1fr}}
+.report-list{padding:10px;max-height:70vh;overflow:auto}
+.report-list ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.report-list button{width:100%;text-align:left;border:1px solid transparent;background:transparent;border-radius:12px;padding:10px 12px;display:grid;gap:4px;cursor:pointer;color:inherit;font:inherit}
+.report-list button.active,.report-list button:hover{background:var(--mementos-soft);border-color:var(--line)}
+.report-pane{padding:16px;min-height:420px}
+.report-pane-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px}
+.report-title-input{width:100%;font:inherit;font-size:1.35rem;font-weight:700;border:0;border-bottom:1px solid var(--line);padding:6px 0;background:transparent;color:var(--ink)}
+.report-editor{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--mementos-surface)}
+.report-editor-toolbar{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line);background:var(--mementos-soft)}
+.report-editor-toolbar button{border:1px solid var(--line);background:var(--mementos-surface);border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.report-editor-toolbar button.active{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.report-editor-content{padding:14px 16px;min-height:280px}
+.report-editor-content .ProseMirror{outline:none;min-height:240px}
+.report-editor-content .ProseMirror h2{font-size:1.25rem;margin:0.8em 0 0.4em}
+.report-editor-content .ProseMirror h3{font-size:1.05rem;margin:0.7em 0 0.35em}
+.report-editor-content .ProseMirror ul{padding-left:1.2rem}
+.report-editor-content .ProseMirror table{border-collapse:collapse;width:100%;margin:0.8em 0}
+.report-editor-content .ProseMirror td,.report-editor-content .ProseMirror th{border:1px solid var(--line);padding:6px 8px;vertical-align:top}
+.report-editor-content .ProseMirror th{background:var(--mementos-soft);text-align:left}
+.report-history{margin-top:16px}
+.report-history ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.report-evidence-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.report-evidence-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--mementos-surface)}
+.report-editor-content .ProseMirror ol{padding-left:1.2rem}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
