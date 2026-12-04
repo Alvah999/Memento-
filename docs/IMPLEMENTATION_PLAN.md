@@ -3,7 +3,7 @@
 **Production SoR:** Singapore `rtlmuclxvwdmoziwnzri` (`ap-southeast-1`)  
 Seoul (`njblvebphfsahfhsupfo`) left untouched — Singapore→Seoul migration cancelled.  
 SPA (live): `https://memento-os-omega.vercel.app` · API (dual-run): `https://memento-os-api.vercel.app`  
-Target SPA host: Cloudflare Pages Free ([`CLOUDFLARE_PAGES.md`](./CLOUDFLARE_PAGES.md))  
+Target SPA host: Vercel only ([`VERCEL_ONLY.md`](./VERCEL_ONLY.md))  
 Track: [`SINGAPORE_COMPATIBILITY_PLAN.md`](./SINGAPORE_COMPATIBILITY_PLAN.md) · target complete **2026-12-05**
 
 ## Phase status

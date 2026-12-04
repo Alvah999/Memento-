@@ -6,16 +6,32 @@ import { useBrand } from "../brand";
 import {
   addProjectMember,
   createProject,
+  downloadAttachment,
   getProjectDetail,
   getWorkload,
+  linkProjectCompletionFiles,
+  listAttachments,
   listBrands,
+  listDeliverableSubmissions,
   listDirectoryPeople,
   listProjects,
   runProjectAction,
+  updateProjectSchedule,
+  type AttachmentListRow,
 } from "../lib/data";
 import { conflictKind, mn, payLabel, projectStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import {
+  canApproveProject,
+  canCreateProject,
+  canManage,
+  canManageRecurrence,
+  canUpdateSchedule,
+} from "../lib/authz";
+import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
 import { Field, Modal, Status } from "../ui";
+import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceFields";
+import { projects as projectsI18n } from "../lib/i18n/mn/projects";
 
 type Project = {
   id: string;
@@ -39,7 +55,8 @@ type ProjectView = "list" | "kanban" | "timeline" | "calendar";
 type DetailTab = "overview" | "tasks" | "timeline" | "materials" | "members" | "approvals" | "activity" | "chat";
 
 const VIEW_KEY = "mementos.projects.view";
-const KANBAN_COLUMNS = ["planned", "in_progress", "done"] as const;
+const KANBAN_COLUMNS = ["planned", "in_progress", "review", "revision"] as const;
+const ACTIVE_STATUSES = new Set(["planned", "in_progress", "review", "revision"]);
 
 function savedView(): ProjectView {
   try {
@@ -71,7 +88,31 @@ function timelineRange(rows: Project[]) {
     const now = Date.now();
     return { min: now, max: now + 86400000 * 30 };
   }
-  return { min, max };
+  // Pad one day each side so bars/labels stay readable.
+  return { min: min - 86400000, max: max + 86400000 };
+}
+
+function formatDay(ms: number) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function ganttTicks(min: number, max: number) {
+  const span = Math.max(max - min, 86400000);
+  const step = span > 86400000 * 90 ? 86400000 * 14 : span > 86400000 * 45 ? 86400000 * 7 : 86400000 * 3;
+  const ticks: { left: string; label: string }[] = [];
+  for (let t = min; t <= max; t += step) {
+    ticks.push({ left: `${((t - min) / span) * 100}%`, label: formatDay(t) });
+  }
+  return ticks;
+}
+
+function sortProjects(list: Project[], sortKey: "due_date" | "name" | "status") {
+  return [...list].sort((a, b) => {
+    if (sortKey === "name") return a.name.localeCompare(b.name);
+    if (sortKey === "status") return a.status.localeCompare(b.status);
+    return String(a.due_date).localeCompare(String(b.due_date));
+  });
 }
 
 function barStyle(row: Project, min: number, max: number) {
@@ -143,8 +184,10 @@ export function ProjectsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [showArchived, setShowArchived] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [sortKey, setSortKey] = useState<"due_date" | "name" | "status">("due_date");
 
   async function load() {
     setLoading(true);
@@ -175,7 +218,7 @@ export function ProjectsPage() {
     try { localStorage.setItem(VIEW_KEY, next); } catch { /* Private session. */ }
   }
 
-  const visible = useMemo(() => {
+  const scoped = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return rows.filter((row) => {
       if (!matches(row.brand.name)) return false;
@@ -186,7 +229,34 @@ export function ProjectsPage() {
     });
   }, [rows, matches, query, statusFilter, showArchived]);
 
+  const activeRows = useMemo(
+    () => sortProjects(scoped.filter((row) => ACTIVE_STATUSES.has(row.status)), sortKey),
+    [scoped, sortKey],
+  );
+
+  const completedRows = useMemo(() => {
+    // Ignore statusFilter so the completed toggle/section always has the full completed set.
+    const needle = query.trim().toLowerCase();
+    const list = rows.filter((row) => {
+      if (row.status !== "done") return false;
+      if (!matches(row.brand.name)) return false;
+      if (!showArchived && row.archived) return false;
+      if (!needle) return true;
+      return [row.name, row.brand.name, row.manager?.name || ""].join(" ").toLowerCase().includes(needle);
+    });
+    return [...list].sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
+  }, [rows, matches, query, showArchived]);
+
+  // Status=done uses the completed set; otherwise main views stay on active lifecycle rows.
+  // showCompleted only adds completed into non-list views; list keeps a separate section.
+  const visible = useMemo(() => {
+    if (statusFilter === "done") return completedRows;
+    if (statusFilter !== "all") return sortProjects(scoped, sortKey);
+    if (showCompleted && view !== "list") return [...activeRows, ...completedRows];
+    return activeRows;
+  }, [statusFilter, completedRows, scoped, showCompleted, view, activeRows, sortKey]);
   const range = useMemo(() => timelineRange(visible), [visible]);
+  const ticks = useMemo(() => ganttTicks(range.min, range.max), [range]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -202,6 +272,7 @@ export function ProjectsPage() {
         due_date: String(form.get("due_date") || ""),
         contract_amount: String(form.get("contract_amount") || "") || null,
         description: String(form.get("description") || ""),
+        recurrence: canManageRecurrence(me) ? parseRecurrenceForm(form) : null,
       });
       setOpen(false);
       toast(mn.toast.saved);
@@ -238,7 +309,7 @@ export function ProjectsPage() {
           <div className="mementos-secondary-actions">
             <Link to="/brands" className="btn ghost">Брэндүүд</Link>
           </div>
-          {me?.permissions.manage && (
+          {canCreateProject(me) && (
             <button
               className="btn copper"
               onClick={async () => {
@@ -270,6 +341,15 @@ export function ProjectsPage() {
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
+        <select value={sortKey} onChange={(event) => setSortKey(event.target.value as typeof sortKey)} aria-label="Эрэмбэлэх">
+          <option value="due_date">Хугацаагаар</option>
+          <option value="name">Нэрээр</option>
+          <option value="status">Төлөвөөр</option>
+        </select>
+        <label className="mementos-check">
+          <input type="checkbox" checked={showCompleted} onChange={(event) => setShowCompleted(event.target.checked)} />
+          {projectsI18n.showCompleted}
+        </label>
         <label className="mementos-check">
           <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
           Архивласан
@@ -373,20 +453,46 @@ export function ProjectsPage() {
 
       {!loading && !loadError && visible.length > 0 && view === "timeline" && (
         <div className="card mementos-project-timeline">
+          <div className="mementos-gantt-scale" aria-hidden="true">
+            <div className="mementos-gantt-scale-spacer" />
+            <div className="mementos-gantt-scale-track">
+              {ticks.map((tick) => (
+                <span key={tick.label + tick.left} className="mementos-gantt-tick" style={{ left: tick.left }}>
+                  {tick.label}
+                </span>
+              ))}
+            </div>
+          </div>
           {visible.map((row) => (
             <div key={row.id} className="mementos-timeline-row">
               <div className="mementos-timeline-label">
                 <Link to={`/projects/${row.id}`} title={row.name}>{row.name}</Link>
                 <span className="muted date-one-line">{row.start_date} → {row.due_date}</span>
+                <Status value={row.status} map={projectStatus} />
               </div>
-              <div className="mementos-timeline-track" aria-hidden="true">
+              <div className="mementos-timeline-track" title={`${row.name}: ${row.start_date} – ${row.due_date}`}>
                 <span className="mementos-timeline-bar" style={barStyle(row, range.min, range.max)}>
-                  {row.progress}%
+                  <span className="mementos-timeline-bar-label">{row.name}</span>
+                  <span className="mementos-timeline-bar-meta">{row.progress}%</span>
                 </span>
               </div>
             </div>
           ))}
         </div>
+      )}
+
+      {!loading && !loadError && showCompleted && statusFilter !== "done" && completedRows.length > 0 && view === "list" && (
+        <section className="card" style={{ marginTop: 16 }}>
+          <h2>{projectsI18n.completed}</h2>
+          <ul className="mementos-widget-list">
+            {completedRows.map((row) => (
+              <li key={row.id}>
+                <Link to={`/projects/${row.id}`}><strong>{row.name}</strong></Link>
+                <span>{row.start_date} – {row.due_date}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "calendar" && (
@@ -409,6 +515,7 @@ export function ProjectsPage() {
             </Field>
             <Field label={mn.field.start}><input name="start_date" type="date" required /></Field>
             <Field label={mn.field.due}><input name="due_date" type="date" required /></Field>
+            {canManageRecurrence(me) && <RecurrenceFields />}
             <details>
               <summary>Нэмэлт мэдээлэл</summary>
               <div className="mementos-extra-fields">
@@ -438,11 +545,31 @@ export function ProjectDetailPage() {
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [tab, setTab] = useState<DetailTab>("overview");
   const [loadError, setLoadError] = useState("");
+  const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
+  const [completionFiles, setCompletionFiles] = useState<DeliverableRef[]>([]);
+  const [materialDraft, setMaterialDraft] = useState<DeliverableRef[]>([]);
+  const [completionBusy, setCompletionBusy] = useState(false);
+  const [submissionVersions, setSubmissionVersions] = useState<
+    { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
+  >([]);
 
   async function load() {
     setLoadError("");
     try {
-      setProject((await getProjectDetail(String(id))) as Project);
+      const detail = (await getProjectDetail(String(id))) as Project;
+      setProject(detail);
+      const [files, submissions] = await Promise.all([
+        listAttachments().catch(() => []),
+        listDeliverableSubmissions({ projectId: String(id) }).catch(() => []),
+      ]);
+      setMaterials(files.filter((row) => row.project_id === detail.id));
+      setSubmissionVersions(
+        submissions.map((row) => ({
+          version_number: row.version_number,
+          note: row.note,
+          attachments: row.attachments.map((file) => ({ attachment_id: file.attachment_id, name: file.name })),
+        })),
+      );
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Төслийг ачаалж чадсангүй.");
       setProject(null);
@@ -450,17 +577,36 @@ export function ProjectDetailPage() {
   }
 
   useEffect(() => {
-    if (me?.permissions.manage) listDirectoryPeople().then(setPeople);
-  }, [me?.permissions.manage]);
+    if (canManage(me)) listDirectoryPeople().then(setPeople);
+  }, [me]);
   useEffect(() => { load(); }, [id]);
 
   if (loadError) return <div className="page" role="alert">{loadError}</div>;
   if (!project) return <div className="page" role="status">{mn.toast.loading}</div>;
 
-  async function act(action: "start" | "complete" | "archive") {
+  async function act(
+    action: "start" | "approve" | "request-completion" | "request-revisions" | "complete" | "archive",
+    payload: Record<string, unknown> = {},
+  ) {
     if (!project) return;
     try {
-      await runProjectAction(project.id, action);
+      await runProjectAction(project.id, action, payload);
+      toast(mn.toast.saved);
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    }
+  }
+
+  async function saveSchedule(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project) return;
+    const form = new FormData(event.currentTarget);
+    const start = String(form.get("start_date") || "");
+    const due = String(form.get("due_date") || "");
+    const scope = String(form.get("edit_scope") || "this") as "this" | "future" | "all";
+    try {
+      await updateProjectSchedule(project.id, start, due, scope);
       toast(mn.toast.saved);
       load();
     } catch (error) { catchError(error, toast); }
@@ -525,10 +671,76 @@ export function ProjectDetailPage() {
                 <h2>Тойм</h2>
                 <p>{project.description || "Тайлбар байхгүй."}</p>
                 <div className="toolbar" style={{ marginTop: 12 }}>
-                  {me?.permissions.manage && project.status === "planned" && <button className="btn" onClick={() => act("start")}>{mn.action.start}</button>}
-                  {me?.permissions.manage && project.status === "in_progress" && <button className="btn pine" onClick={() => act("complete")}>{mn.action.complete}</button>}
-                  {me?.role === "super_admin" || me?.role === "ceo" ? <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button> : null}
+                  {canApproveProject(me) && project.status === "planned" && (
+                    <button className="btn" onClick={() => act("approve")}>{projectsI18n.lifecycle.approve}</button>
+                  )}
+                  {canUpdateSchedule(me) && (project.status === "in_progress" || project.status === "revision") && (
+                    <button
+                      className="btn"
+                      disabled={completionBusy}
+                      onClick={async () => {
+                        if (completionBusy) return;
+                        try {
+                          if (completionFiles.length) {
+                            await linkProjectCompletionFiles(project.id, deliverableIds(completionFiles));
+                          }
+                          await runProjectAction(project.id, "request-completion");
+                          setCompletionFiles([]);
+                          toast(mn.toast.saved);
+                          await load();
+                        } catch (error) {
+                          catchError(error, toast);
+                        }
+                      }}
+                    >
+                      {projectsI18n.lifecycle.requestCompletion}
+                    </button>
+                  )}
+                  {canUpdateSchedule(me) && (project.status === "in_progress" || project.status === "revision") && (
+                    <CompactDeliverables
+                      projectId={project.id}
+                      value={completionFiles}
+                      onChange={setCompletionFiles}
+                      onBusyChange={setCompletionBusy}
+                      label="Төслийн илгээлт"
+                    />
+                  )}
+                  {canApproveProject(me) && project.status === "review" && (
+                    <>
+                      <button
+                        className="btn ghost"
+                        onClick={() => {
+                          const reason = window.prompt("Засварын шалтгаан") || "";
+                          if (!reason.trim()) return;
+                          act("request-revisions", { reason });
+                        }}
+                      >
+                        {projectsI18n.lifecycle.requestRevisions}
+                      </button>
+                      <button className="btn pine" onClick={() => act("complete")}>{projectsI18n.lifecycle.approveCompletion}</button>
+                    </>
+                  )}
+                  {me?.role === "super_admin" || me?.role === "ceo" ? (
+                    <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button>
+                  ) : null}
                 </div>
+                {canUpdateSchedule(me) && project.status !== "done" && !project.archived && (
+                  <form onSubmit={saveSchedule} style={{ display: "grid", gap: 8, marginTop: 16 }}>
+                    <h3>Хуваарь</h3>
+                    <div className="toolbar">
+                      <Field label={mn.field.start}><input name="start_date" type="date" defaultValue={project.start_date} required /></Field>
+                      <Field label={mn.field.due}><input name="due_date" type="date" defaultValue={project.due_date} required /></Field>
+                      <Field label="Засварлах хүрээ">
+                        <select name="edit_scope" defaultValue="this">
+                          <option value="this">{projectsI18n.recurrence.scopeThis}</option>
+                          <option value="future">{projectsI18n.recurrence.scopeFuture}</option>
+                          <option value="all">{projectsI18n.recurrence.scopeAll}</option>
+                        </select>
+                      </Field>
+                    </div>
+                    <button className="btn" type="submit">Хуваарь хадгалах</button>
+                  </form>
+                )}
               </article>
             </>
           )}
@@ -581,9 +793,58 @@ export function ProjectDetailPage() {
           {tab === "materials" && (
             <article className="card">
               <h2>{mn.nav.materials}</h2>
-              <p className="muted">Энэ төслийн материалуудыг хадгалах, үзэх, байршуулах.</p>
-              <Link className="btn" to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>
-                Материал нээх
+              <CompactDeliverables
+                projectId={project.id}
+                value={materialDraft}
+                onChange={(next) => {
+                  setMaterialDraft(next);
+                  void load();
+                }}
+                label="Файл нэмэх"
+              />
+              {submissionVersions.length > 0 && (
+                <details open style={{ marginTop: 12 }}>
+                  <summary>Илгээлтийн хувилбарууд</summary>
+                  <ul className="compact-deliverables-list">
+                    {submissionVersions.map((version) => (
+                      <li key={version.version_number}>
+                        <strong>v{version.version_number}</strong>
+                        <span className="muted"> · {version.note || "—"}</span>
+                        <ul>
+                          {version.attachments.map((file) => (
+                            <li key={file.attachment_id}>
+                              <button
+                                type="button"
+                                className="btn ghost"
+                                onClick={() => downloadAttachment(file.attachment_id, file.name).catch((error) => catchError(error, toast))}
+                              >
+                                {file.name}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <ul className="compact-deliverables-list" style={{ marginTop: 12 }}>
+                {materials.map((row) => (
+                  <li key={row.id} className="compact-deliverables-item">
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => downloadAttachment(row.id, row.name).catch((error) => catchError(error, toast))}
+                    >
+                      {row.name}
+                    </button>
+                    <span className="muted">{row.uploader?.name || "—"}</span>
+                  </li>
+                ))}
+                {materials.length === 0 && <li className="muted">{mn.empty.materials}</li>}
+              </ul>
+              <Link className="btn ghost" style={{ marginTop: 12 }} to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>
+                Бүх материал
               </Link>
             </article>
           )}
@@ -593,7 +854,7 @@ export function ProjectDetailPage() {
               <h2>{mn.label.members}</h2>
               {(project.members || []).map((member) => <p key={member.id}>{member.name}</p>)}
               {(project.members || []).length === 0 && <p className="muted">Гишүүн байхгүй.</p>}
-              {me?.permissions.manage && people.some((person) => !(project.members || []).some((member) => member.id === person.id)) && (
+              {canManage(me) && people.some((person) => !(project.members || []).some((member) => member.id === person.id)) && (
                 <form className="composer" onSubmit={async (event) => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);

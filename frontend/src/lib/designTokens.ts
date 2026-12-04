@@ -1,4 +1,4 @@
-/** Visual design tokens adapted from mementos—customizable-dashboard. */
+/** Centralized visual tokens — theme surfaces + accent interactive colors. */
 
 export type AccentColorId = "lavender" | "iris" | "sage" | "amber" | "rose" | "slate";
 
@@ -6,49 +6,60 @@ export type ThemePreviewId = "white" | "pink" | "dark" | "purple";
 
 export type AccentPalette = {
   id: AccentColorId;
+  /** Display name: Purple, Indigo, Emerald, Orange, Rose, Slate */
   label: string;
   accent: string;
   accentHover: string;
+  /** Text/icon on solid accent (buttons, selected tabs). */
+  accentFg: string;
   accentSoftLight: string;
   accentSoftDark: string;
   swatch: string;
 };
 
+/**
+ * Six product accents. Storage ids stay stable; labels match product naming.
+ * Soft fills are tuned for readable accent-colored text on top in each mode.
+ */
 export const ACCENT_PALETTES: Record<AccentColorId, AccentPalette> = {
   lavender: {
     id: "lavender",
-    label: "Lavender",
+    label: "Purple",
     accent: "#7955BD",
     accentHover: "#6845A8",
+    accentFg: "#FFFFFF",
     accentSoftLight: "#EEE7FA",
-    accentSoftDark: "rgba(121, 85, 189, 0.18)",
+    accentSoftDark: "rgba(139, 108, 232, 0.22)",
     swatch: "#8B6CE8",
   },
   iris: {
     id: "iris",
-    label: "Iris",
+    label: "Indigo",
     accent: "#545AE8",
     accentHover: "#4349D6",
+    accentFg: "#FFFFFF",
     accentSoftLight: "#ECEEFE",
-    accentSoftDark: "rgba(84, 90, 232, 0.2)",
+    accentSoftDark: "rgba(94, 100, 236, 0.22)",
     swatch: "#5E64EC",
   },
   sage: {
     id: "sage",
-    label: "Sage",
+    label: "Emerald",
     accent: "#188664",
     accentHover: "#136E52",
+    accentFg: "#FFFFFF",
     accentSoftLight: "#E8F6F1",
-    accentSoftDark: "rgba(24, 134, 100, 0.2)",
+    accentSoftDark: "rgba(34, 154, 116, 0.22)",
     swatch: "#229A74",
   },
   amber: {
     id: "amber",
-    label: "Amber",
+    label: "Orange",
     accent: "#C46E13",
     accentHover: "#A95C0E",
+    accentFg: "#FFFFFF",
     accentSoftLight: "#FBF2E6",
-    accentSoftDark: "rgba(196, 110, 19, 0.2)",
+    accentSoftDark: "rgba(217, 123, 24, 0.22)",
     swatch: "#D97B18",
   },
   rose: {
@@ -56,8 +67,9 @@ export const ACCENT_PALETTES: Record<AccentColorId, AccentPalette> = {
     label: "Rose",
     accent: "#CF3A63",
     accentHover: "#B52D53",
+    accentFg: "#FFFFFF",
     accentSoftLight: "#FCECF1",
-    accentSoftDark: "rgba(207, 58, 99, 0.2)",
+    accentSoftDark: "rgba(223, 72, 114, 0.22)",
     swatch: "#DF4872",
   },
   slate: {
@@ -65,13 +77,19 @@ export const ACCENT_PALETTES: Record<AccentColorId, AccentPalette> = {
     label: "Slate",
     accent: "#3F485E",
     accentHover: "#2E3648",
+    accentFg: "#FFFFFF",
     accentSoftLight: "#EEF0F4",
-    accentSoftDark: "rgba(148, 163, 184, 0.2)",
+    accentSoftDark: "rgba(148, 163, 184, 0.22)",
     swatch: "#475569",
   },
 };
 
-export const THEME_PREVIEWS: Record<ThemePreviewId, { label: string; previewBg: string; previewSurface: string; previewBorder: string; isDark: boolean }> = {
+export const ACCENT_ORDER: AccentColorId[] = ["lavender", "iris", "sage", "amber", "rose", "slate"];
+
+export const THEME_PREVIEWS: Record<
+  ThemePreviewId,
+  { label: string; previewBg: string; previewSurface: string; previewBorder: string; isDark: boolean }
+> = {
   white: {
     label: "White",
     previewBg: "#F4F4F6",
@@ -101,3 +119,57 @@ export const THEME_PREVIEWS: Record<ThemePreviewId, { label: string; previewBg: 
     isDark: false,
   },
 };
+
+/** Semantic status / priority — never driven by accent selection. */
+export const STATUS_COLORS = {
+  success: "#16A34A",
+  warning: "#D97706",
+  danger: "#DC2626",
+  info: "#2563EB",
+  priorityUrgent: "#DC2626",
+  priorityWatch: "#CA8A04",
+  priorityNormal: "#16A34A",
+} as const;
+
+export function isDarkTheme(resolved: ThemePreviewId): boolean {
+  return THEME_PREVIEWS[resolved]?.isDark === true;
+}
+
+/**
+ * Apply accent + logo semantic variables onto :root.
+ * Legacy --purple* aliases track accent so existing CSS keeps working.
+ */
+export function applyAccentTokens(resolvedTheme: ThemePreviewId, accentId: AccentColorId) {
+  const root = document.documentElement;
+  const palette = ACCENT_PALETTES[accentId] ?? ACCENT_PALETTES.lavender;
+  const dark = isDarkTheme(resolvedTheme);
+  const soft = dark ? palette.accentSoftDark : palette.accentSoftLight;
+
+  root.dataset.accent = palette.id;
+
+  root.style.setProperty("--accent", palette.accent);
+  root.style.setProperty("--accent-hover", palette.accentHover);
+  root.style.setProperty("--accent-soft", soft);
+  root.style.setProperty("--accent-fg", palette.accentFg);
+  root.style.setProperty("--accent-ring", soft);
+  root.style.setProperty("--accent-swatch", palette.swatch);
+
+  /* Legacy aliases used across styles.css / mementos-design.css */
+  root.style.setProperty("--purple", palette.accent);
+  root.style.setProperty("--purple-deep", palette.accentHover);
+  root.style.setProperty("--purple-light", soft);
+
+  /* Logo: exact geometry; plate/mark flip by theme; container = accent @ 15% */
+  root.style.setProperty("--logo-plate", dark ? "#F4F4F8" : "#141414");
+  root.style.setProperty("--logo-mark", dark ? "#141414" : "#FFFFFF");
+  root.style.setProperty("--logo-container-bg", `color-mix(in srgb, ${palette.accent} 15%, transparent)`);
+
+  /* Keep semantic status tokens stable */
+  root.style.setProperty("--status-success", STATUS_COLORS.success);
+  root.style.setProperty("--status-warning", STATUS_COLORS.warning);
+  root.style.setProperty("--status-danger", STATUS_COLORS.danger);
+  root.style.setProperty("--status-info", STATUS_COLORS.info);
+  root.style.setProperty("--priority-urgent", STATUS_COLORS.priorityUrgent);
+  root.style.setProperty("--priority-watch", STATUS_COLORS.priorityWatch);
+  root.style.setProperty("--priority-normal", STATUS_COLORS.priorityNormal);
+}

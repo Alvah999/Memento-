@@ -28,6 +28,8 @@ export function uploadAttachmentWithProgress(
   options: {
     name: string;
     projectId?: string | null;
+    taskId?: string | null;
+    signal?: AbortSignal;
     onProgress: (percent: number) => void;
   },
 ): Promise<UploadResult> {
@@ -48,8 +50,20 @@ export function uploadAttachmentWithProgress(
       form.append("file", file);
       form.append("name", options.name);
       if (options.projectId) form.append("project_id", options.projectId);
+      if (options.taskId) form.append("task_id", options.taskId);
 
       const xhr = new XMLHttpRequest();
+      const onAbort = () => {
+        xhr.abort();
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+      if (options.signal) {
+        if (options.signal.aborted) {
+          onAbort();
+          return;
+        }
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
       xhr.open("POST", "/api/v1/attachments/upload/");
       xhr.withCredentials = true;
       xhr.setRequestHeader("X-CSRFToken", getCsrfToken());
@@ -58,6 +72,7 @@ export function uploadAttachmentWithProgress(
         options.onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
       };
       xhr.onerror = () => reject(new ApiError(0, "Хүсэлт амжилтгүй."));
+      xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
       xhr.onload = () => {
         const type = xhr.getResponseHeader("content-type") || "";
         let data: (UploadResult & { error?: { message?: string } }) | null = null;

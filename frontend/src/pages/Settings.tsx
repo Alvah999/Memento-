@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import { ACCENT_PALETTES, AppearanceSwitcher, useAppearance } from "../appearance";
-import type { AccentColorId } from "../lib/designTokens";
+import { AccentSwitcher, AppearanceSwitcher } from "../appearance";
 import { changePassword } from "../lib/auth";
 import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
@@ -21,7 +20,6 @@ import { Field } from "../ui";
 export function SettingsPage() {
   const { me, toast, refresh } = useApp();
   const t = useT();
-  const { accentId, setAccentId } = useAppearance();
   const [org, setOrg] = useState<Record<string, string> | null>(null);
   const [orgReady, setOrgReady] = useState(false);
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
@@ -142,24 +140,7 @@ export function SettingsPage() {
           </div>
           <div>
             <p className="muted" style={{ marginBottom: 10 }}>Өргөлтийн өнгө</p>
-            <div className="mementos-accent-row" role="listbox" aria-label="Өргөлтийн өнгө">
-              {(Object.keys(ACCENT_PALETTES) as AccentColorId[]).map((id) => {
-                const palette = ACCENT_PALETTES[id];
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="option"
-                    title={palette.label}
-                    aria-label={palette.label}
-                    aria-selected={accentId === id}
-                    className={`mementos-accent-dot${accentId === id ? " active" : ""}`}
-                    style={{ background: palette.swatch }}
-                    onClick={() => setAccentId(id)}
-                  />
-                );
-              })}
-            </div>
+            <AccentSwitcher />
           </div>
           <div>
             <p className="muted" style={{ marginBottom: 10 }}>{t("theme.language")}</p>

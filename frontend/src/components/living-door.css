@@ -255,7 +255,11 @@ html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-lang-s
   left: max(20px, 4vw);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--logo-container-bg, transparent);
   text-decoration: none;
   color: var(--ld-chrome);
   font-family: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Noto Sans", "DM Sans", sans-serif;
@@ -424,8 +428,12 @@ html[data-mementos-theme="dark"] .living-root .living-top-tools .mementos-lang-s
   display: grid;
   place-items: center;
   color: var(--ld-accent);
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--logo-container-bg, transparent);
 }
-.living-door-crest-logo {
+.living-door-crest .living-door-crest-logo,
+.living-door-crest-logo.mementos-logo-stack {
   width: 44px;
   height: 44px;
   display: block;

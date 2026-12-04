@@ -24,6 +24,7 @@ export const navigation = {
   reports: "Тайлан",
   portal: "Харилцагчийн портал",
   admin: "Админ",
+  adminControl: "Админ удирдлага",
   account: "Миний бүртгэл",
   menu: "Цэс",
   logout: "Гарах",

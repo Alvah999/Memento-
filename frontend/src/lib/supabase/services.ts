@@ -2,6 +2,11 @@ import { ApiError, type Me } from "../../api";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
 
+type Sb = ReturnType<typeof getSupabase>;
+function from(table: string) {
+  return (getSupabase() as Sb & { from: (name: string) => ReturnType<Sb["from"]> }).from(table);
+}
+
 export async function supabaseMe(): Promise<Me> {
   const { data, error } = await getSupabase().rpc("rpc_me");
   if (error) mapSupabaseError(error);
@@ -93,6 +98,17 @@ export function normalizeAuthEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+async function recordLoginAttempt(email: string, success: boolean): Promise<void> {
+  try {
+    await getSupabase().rpc("rpc_record_login_attempt", {
+      p_email: email,
+      p_success: success,
+    });
+  } catch {
+    // Never block auth UX on analytics / admin notify side-effects.
+  }
+}
+
 export async function supabaseSignIn(email: string, password: string): Promise<Me> {
   const normalizedEmail = normalizeAuthEmail(email);
   if (!normalizedEmail || !password) {
@@ -102,11 +118,17 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
     email: normalizedEmail,
     password,
   });
-  if (error) throw mapAuthSignInError(error);
+  if (error) {
+    await recordLoginAttempt(normalizedEmail, false);
+    throw mapAuthSignInError(error);
+  }
   try {
-    return await supabaseMe();
+    const me = await supabaseMe();
+    await recordLoginAttempt(normalizedEmail, true);
+    return me;
   } catch {
     const message = await registrationGateMessage();
+    await recordLoginAttempt(normalizedEmail, false);
     await getSupabase().auth.signOut().catch(() => undefined);
     throw new ApiError(403, message);
   }
@@ -388,32 +410,44 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   });
 }
 
-export type ApprovalListRow = {
-  id: string;
-  comment: string;
-  requested_by: { name: string };
-  task: { id: string; title: string; status: string; project: { name: string; brand: string } };
-};
-
 export type AttachmentListRow = {
   id: string;
   name: string;
   kind: string;
   url: string;
+  mime?: string;
+  size?: number;
+  version?: number;
+  task_id?: string | null;
   brand_id: string | null;
   brand_name: string | null;
   project_id: string | null;
   project_name: string | null;
-  uploader: { name: string };
+  uploader: { id?: string; name: string };
   created_at: string;
   shared: { id: string; name: string }[];
 };
 
+export type ApprovalListRow = {
+  id: string;
+  comment: string;
+  requested_by: { name: string };
+  task: {
+    id: string;
+    title: string;
+    status: string;
+    project: { name: string; brand: string };
+  };
+  deliverables?: {
+    version_number: number;
+    attachments: { attachment_id: string; name: string; mime?: string; size?: number }[];
+  }[];
+};
+
 export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
-  const { data, error } = await getSupabase()
-    .from("approvals")
+  const { data, error } = await from("approvals")
     .select(
-      "id, comment, status, requested_by_id, tasks(id, title, status, projects(name, brands(name))), profiles:requested_by_id(first_name, last_name)",
+      "id, comment, status, requested_by_id, tasks(id, title, status, projects(name, brands(name))), profiles:requested_by_id(first_name, last_name), deliverable_submissions(id, version_number, deliverable_submission_attachments(attachment_id, attachments(id, name, mime, size)))",
     )
     .eq("status", "pending")
     .order("requested_at", { ascending: true });
@@ -423,6 +457,15 @@ export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
       | { id?: string; title?: string; status?: string; projects?: { name?: string; brands?: { name?: string } | null } | null }
       | null;
     const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+    const submissions = (row.deliverable_submissions as
+      | {
+          version_number?: number;
+          deliverable_submission_attachments?: {
+            attachment_id?: string;
+            attachments?: { id?: string; name?: string; mime?: string; size?: number } | null;
+          }[];
+        }[]
+      | null) || [];
     return {
       id: String(row.id),
       comment: String(row.comment || ""),
@@ -438,16 +481,27 @@ export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
           brand: task?.projects?.brands?.name || "",
         },
       },
+      deliverables: submissions.map((submission) => ({
+        version_number: Number(submission.version_number || 1),
+        attachments: (submission.deliverable_submission_attachments || [])
+          .map((link) => ({
+            attachment_id: String(link.attachments?.id || link.attachment_id || ""),
+            name: String(link.attachments?.name || "файл"),
+            mime: link.attachments?.mime ? String(link.attachments.mime) : undefined,
+            size: typeof link.attachments?.size === "number" ? link.attachments.size : undefined,
+          }))
+          .filter((file) => file.attachment_id),
+      })),
     };
   });
 }
 
 export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
-  const { data, error } = await getSupabase()
-    .from("attachments")
+  const { data, error } = await from("attachments")
     .select(
-      "id, name, kind, external_url, storage_path, brand_id, project_id, created_at, uploaded_by_id, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
+      "id, name, kind, mime, size, version, external_url, storage_path, brand_id, project_id, task_id, created_at, uploaded_by_id, archived, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
     )
+    .eq("archived", false)
     .order("created_at", { ascending: false });
   if (error) mapSupabaseError(error);
   return ((data || []) as Record<string, unknown>[]).map((row) => {
@@ -460,11 +514,16 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
       name: String(row.name),
       kind,
       url: String(row.external_url || ""),
+      mime: row.mime ? String(row.mime) : undefined,
+      size: typeof row.size === "number" ? row.size : undefined,
+      version: typeof row.version === "number" ? row.version : undefined,
+      task_id: row.task_id ? String(row.task_id) : null,
       brand_id: row.brand_id ? String(row.brand_id) : null,
       brand_name: brand?.name || null,
       project_id: row.project_id ? String(row.project_id) : null,
       project_name: project?.name || null,
       uploader: {
+        id: row.uploaded_by_id ? String(row.uploaded_by_id) : undefined,
         name: profile ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—" : "—",
       },
       created_at: String(row.created_at || ""),

@@ -26,6 +26,40 @@ class ApiError(Exception):
 MANAGERS = {"super_admin", "ceo", "manager"}
 INTERNAL = {"super_admin", "ceo", "manager", "employee"}
 
+# Default dynamic RBAC matrix (org overrides live in role_permissions when using Supabase).
+RBAC_DEFAULTS = {
+    "ceo": {
+        "project.create": False,
+        "project.schedule.update": False,
+        "project.approve": True,
+        "calendar.update": True,
+        "project.recurrence.manage": False,
+        "report.write": True,
+        "report.approve": True,
+        "task.assign": True,
+    },
+    "manager": {
+        "project.create": True,
+        "project.schedule.update": True,
+        "project.approve": False,
+        "calendar.update": True,
+        "project.recurrence.manage": True,
+        "report.write": True,
+        "report.approve": True,
+        "task.assign": True,
+    },
+    "employee": {
+        "project.create": False,
+        "project.schedule.update": False,
+        "project.approve": False,
+        "calendar.update": False,
+        "project.recurrence.manage": False,
+        "report.write": True,
+        "report.approve": False,
+        "task.assign": False,
+    },
+}
+
 
 def membership_for(user):
     if not user.is_authenticated:
@@ -53,8 +87,64 @@ def person(user):
     }
 
 
+def rbac_matrix_for(role: str, organization_id=None) -> dict:
+    if role == "super_admin":
+        return {key: True for key in next(iter(RBAC_DEFAULTS.values()))}
+    if role == "client":
+        return {key: False for key in next(iter(RBAC_DEFAULTS.values()))}
+    matrix = dict(RBAC_DEFAULTS.get(role, {}))
+    if organization_id is None or role not in RBAC_DEFAULTS:
+        return matrix
+    # Prefer persisted org matrix when the Supabase role_permissions table exists.
+    try:
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                select permission, allowed
+                from public.role_permissions
+                where organization_id = %s and role::text = %s
+                """,
+                [str(organization_id), role],
+            )
+            rows = cursor.fetchall()
+        if rows:
+            for permission, allowed in rows:
+                if permission in matrix:
+                    matrix[permission] = bool(allowed)
+    except Exception:
+        # SQLite / missing table: keep compiled defaults.
+        pass
+    return matrix
+
+
+def has_permission(membership, permission: str) -> bool:
+    if membership.role == "super_admin":
+        return True
+    if membership.role == "client":
+        return False
+    matrix = rbac_matrix_for(membership.role, getattr(membership, "organization_id", None))
+    return bool(matrix.get(permission, False))
+
+
+def require_permission(membership, permission: str):
+    if not has_permission(membership, permission):
+        raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+
+
 def me_payload(user, membership):
     role = membership.role
+    matrix = rbac_matrix_for(role, membership.organization_id)
+    manage = any(
+        matrix.get(key)
+        for key in (
+            "project.create",
+            "project.schedule.update",
+            "task.assign",
+            "project.recurrence.manage",
+        )
+    )
     return {
         "id": str(user.id),
         "email": user.email,
@@ -71,11 +161,12 @@ def me_payload(user, membership):
         },
         "permissions": {
             "finance": role in MANAGERS,
-            "approve": role in MANAGERS,
-            "manage": role in MANAGERS,
+            "approve": matrix.get("project.approve", False) or matrix.get("report.approve", False),
+            "manage": True if role == "super_admin" else manage,
             "org_settings": role in {"super_admin", "ceo"},
             "audit": role == "super_admin",
             "client": role == "client",
+            "matrix": matrix,
         },
     }
 

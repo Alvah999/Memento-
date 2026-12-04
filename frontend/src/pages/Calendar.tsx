@@ -2,43 +2,73 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useBrand } from "../brand";
 import {
   createCalendarEvent,
+  deleteCalendarEvent,
   getCalendarFeed,
   listProjects,
   listTasks,
+  updateCalendarEvent,
+  updateProjectSchedule,
   type ProjectListRow,
   type TaskListRow,
 } from "../lib/data";
 import { mn, monthYearLabel, weekdaysShort } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { canUpdateCalendar, canUpdateSchedule } from "../lib/authz";
 import { WorkloadMatrix } from "../components/WorkloadMatrix";
+import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceFields";
 import { Field, Modal } from "../ui";
+import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
 
-type Item = { kind: string; id: string; title: string; start: string; end: string; status?: string; project_id?: string | null };
-type Project = { id: string; name: string; brand: { name: string } };
+type Item = {
+  kind: string;
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  status?: string;
+  project_id?: string | null;
+  color?: string;
+};
+type Project = {
+  id: string;
+  name: string;
+  brand: { name: string };
+  start_date?: string | null;
+  due_date?: string | null;
+};
 
 export function CalendarPage() {
-  const { toast } = useApp();
+  const { me, toast } = useApp();
   const { matches, isAll } = useBrand();
   const [items, setItems] = useState<Item[]>([]);
   const [holidays, setHolidays] = useState<{ date: string; name: string }[]>([]);
   const [cursor, setCursor] = useState(() => new Date());
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Item | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<{ id: string; project: { brand: string } }[]>([]);
   const [view, setView] = useState<"month" | "week" | "day" | "workload">("month");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [editScope, setEditScope] = useState<"this" | "future" | "all">("this");
+
+  async function refresh() {
+    const data = await getCalendarFeed();
+    setItems(data.items);
+    setHolidays(data.holidays);
+  }
 
   useEffect(() => {
-    getCalendarFeed()
-      .then((data) => {
-        setItems(data.items);
-        setHolidays(data.holidays);
-      })
-      .catch((error) => catchError(error, toast));
+    refresh().catch((error) => catchError(error, toast));
     listProjects()
       .then((rows: ProjectListRow[]) =>
-        setProjects(rows.map((row) => ({ id: row.id, name: row.name, brand: { name: row.brand.name } }))),
+        setProjects(rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          brand: { name: row.brand.name },
+          start_date: row.start_date,
+          due_date: row.due_date,
+        }))),
       )
       .catch((error) => catchError(error, toast));
     listTasks()
@@ -79,17 +109,80 @@ export function CalendarPage() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
+      const day = String(form.get("day") || "");
       await createCalendarEvent({
         title: String(form.get("title") || ""),
         projectId: String(form.get("project_id") || "") || null,
-        startsAt: `${form.get("day")}T${form.get("start")}:00`,
-        endsAt: `${form.get("day")}T${form.get("end")}:00`,
+        startsAt: localWallToIso(day, String(form.get("start") || "10:00")),
+        endsAt: localWallToIso(day, String(form.get("end") || "11:00")),
+        recurrence: parseRecurrenceForm(form),
       });
       setOpen(false);
       toast(mn.toast.saved);
-      const data = await getCalendarFeed();
-      setItems(data.items);
+      await refresh();
     } catch (error) { catchError(error, toast); }
+  }
+
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing) return;
+    const form = new FormData(event.currentTarget);
+    const day = String(form.get("day") || "");
+    const start = String(form.get("start") || "");
+    const end = String(form.get("end") || "");
+    try {
+      if (editing.kind === "event") {
+        if (!canUpdateCalendar(me)) throw new Error("Энэ үйлдэлд эрхгүй.");
+        await updateCalendarEvent(editing.id, {
+          title: String(form.get("title") || editing.title),
+          projectId: String(form.get("project_id") || "") || null,
+          startsAt: localWallToIso(day, start || "10:00"),
+          endsAt: localWallToIso(day, end || "11:00"),
+        });
+      } else if (editing.kind === "project") {
+        // Project date changes require project.schedule.update — calendar.update alone is not enough.
+        if (!canUpdateSchedule(me)) throw new Error("Төслийн хуваарь засах эрхгүй.");
+        const project = projects.find((row) => row.id === editing.id);
+        const startKey = project?.start_date || toZonedDateTimeInput(editing.start).day;
+        const endKey = project?.due_date || toZonedDateTimeInput(editing.end).day;
+        const spanDays = Math.max(0, Math.round((dayMs(endKey) - dayMs(startKey)) / 86400000));
+        const due = shiftDate(day, spanDays);
+        await updateProjectSchedule(editing.id, day, due, editScope);
+      } else {
+        throw new Error("Энэ төрлийг энд засахгүй.");
+      }
+      setEditing(null);
+      toast(mn.toast.saved);
+      await refresh();
+      const rows = await listProjects();
+      setProjects(rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        brand: { name: row.brand.name },
+        start_date: row.start_date,
+        due_date: row.due_date,
+      })));
+    } catch (error) { catchError(error, toast); }
+  }
+
+  async function removeEditing() {
+    if (!editing || editing.kind !== "event") return;
+    if (!canUpdateCalendar(me)) return;
+    try {
+      await deleteCalendarEvent(editing.id);
+      setEditing(null);
+      toast(mn.toast.saved);
+      await refresh();
+    } catch (error) { catchError(error, toast); }
+  }
+
+  function dayMs(value: string) {
+    return new Date(`${value}T12:00:00`).getTime();
+  }
+  function shiftDate(start: string, days: number) {
+    const d = new Date(`${start}T12:00:00`);
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
   function dateKey(date: Date) {
@@ -108,6 +201,11 @@ export function CalendarPage() {
     const next = new Date(cursor.getFullYear(), cursor.getMonth() + delta, 1);
     setCursor(next);
     setSelectedDay(null);
+  }
+
+  function openItem(item: Item) {
+    if (item.kind === "event" && canUpdateCalendar(me)) setEditing(item);
+    else if (item.kind === "project" && canUpdateSchedule(me)) setEditing(item);
   }
 
   const focusKey = dateKey(focusDate());
@@ -130,6 +228,9 @@ export function CalendarPage() {
       };
     });
   }, [cursor, selectedDay, scopedItems]);
+
+  const editDefaults = editing ? toZonedDateTimeInput(editing.start) : null;
+  const editEnd = editing ? toZonedDateTimeInput(editing.end) : null;
 
   return (
     <div className="page">
@@ -160,10 +261,12 @@ export function CalendarPage() {
                 else if (view === "week") navigateBy(7);
                 else navigateMonth(1);
               }}>→</button>
-              <button className="btn" onClick={() => {
-                setPickerProjects(projects.filter((row) => matches(row.brand.name)));
-                setOpen(true);
-              }}>+ Үйл явдал</button>
+              {canUpdateCalendar(me) && (
+                <button className="btn" onClick={() => {
+                  setPickerProjects(projects.filter((row) => matches(row.brand.name)));
+                  setOpen(true);
+                }}>+ Үйл явдал</button>
+              )}
             </>
           )}
         </div>
@@ -179,7 +282,9 @@ export function CalendarPage() {
             <ul className="mementos-widget-list">
               {dayItems.map((item) => (
                 <li key={item.kind + item.id} className={`kind-${item.kind}`}>
-                  <strong>{item.title}</strong>
+                  <button type="button" className="linkish" onClick={() => openItem(item)}>
+                    <strong>{item.title}</strong>
+                  </button>
                   <span>{item.start.slice(11, 16) || "—"} · {item.kind}</span>
                 </li>
               ))}
@@ -196,7 +301,20 @@ export function CalendarPage() {
               onClick={() => { setSelectedDay(cell.key); setView("day"); setCursor(cell.date); }}
             >
               <strong>{weekdaysShort[cell.date.getDay()]} · {cell.date.getDate()}</strong>
-              <ul>{cell.items.slice(0, 4).map((item) => <li key={item.kind + item.id} title={item.title}>{item.title}</li>)}</ul>
+              <ul>{cell.items.slice(0, 4).map((item) => (
+                <li key={item.kind + item.id} title={item.title}>
+                  <span
+                    role="link"
+                    tabIndex={0}
+                    onClick={(event) => { event.stopPropagation(); openItem(item); }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") { event.stopPropagation(); openItem(item); }
+                    }}
+                  >
+                    {item.title}
+                  </span>
+                </li>
+              ))}</ul>
               {cell.items.length === 0 && <span className="muted">Хоосон</span>}
             </button>
           ))}
@@ -215,7 +333,20 @@ export function CalendarPage() {
           >
             <b>{cell.date.getDate()}</b>
             {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
-            <ul>{cell.items.map((item) => <li key={item.kind + item.id} className={`kind-${item.kind}`} title={item.title}>{item.title}</li>)}</ul>
+            <ul>{cell.items.map((item) => (
+              <li key={item.kind + item.id} className={`kind-${item.kind}`} title={item.title}>
+                <span
+                  role="link"
+                  tabIndex={0}
+                  onClick={(event) => { event.stopPropagation(); openItem(item); }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") { event.stopPropagation(); openItem(item); }
+                  }}
+                >
+                  {item.title}
+                </span>
+              </li>
+            ))}</ul>
           </button>
         ))}
       </div>
@@ -240,7 +371,58 @@ export function CalendarPage() {
             <Field label={mn.field.date}><input name="day" type="date" required /></Field>
             <Field label={mn.field.start}><input name="start" type="time" required defaultValue="10:00" /></Field>
             <Field label={mn.field.due}><input name="end" type="time" required defaultValue="11:00" /></Field>
+            <RecurrenceFields />
             <button className="btn" type="submit">{mn.action.save}</button>
+          </form>
+        </Modal>
+      )}
+      {editing && editDefaults && editEnd && (
+        <Modal
+          title={editing.kind === "project" ? "Төслийн хуваарь" : "Үйл явдал засах"}
+          onClose={() => setEditing(null)}
+        >
+          <form onSubmit={saveEdit} style={{ display: "grid", gap: 10 }}>
+            {editing.kind === "event" && (
+              <>
+                <Field label={mn.field.title}><input name="title" required defaultValue={editing.title} /></Field>
+                <Field label={mn.field.project}>
+                  <select name="project_id" defaultValue={editing.project_id || ""}>
+                    <option value="">—</option>
+                    {projects.filter((row) => matches(row.brand.name)).map((project) => (
+                      <option key={project.id} value={project.id}>{project.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              </>
+            )}
+            {editing.kind === "project" && (
+              <p className="muted">{editing.title} · project.schedule.update шаардлагатай</p>
+            )}
+            <Field label={mn.field.date}><input name="day" type="date" required defaultValue={editDefaults.day} /></Field>
+            {editing.kind === "event" ? (
+              <>
+                <Field label={mn.field.start}><input name="start" type="time" required defaultValue={editDefaults.time} /></Field>
+                <Field label={mn.field.due}><input name="end" type="time" required defaultValue={editEnd.time} /></Field>
+              </>
+            ) : (
+              <>
+                <input type="hidden" name="start" value="00:00" />
+                <input type="hidden" name="end" value="23:59" />
+                <Field label="Засварлах хүрээ">
+                  <select value={editScope} onChange={(event) => setEditScope(event.target.value as typeof editScope)}>
+                    <option value="this">Зөвхөн энэ</option>
+                    <option value="future">Энэ ба цаашдын</option>
+                    <option value="all">Бүх давталт</option>
+                  </select>
+                </Field>
+              </>
+            )}
+            <div className="toolbar">
+              <button className="btn" type="submit">{mn.action.save}</button>
+              {editing.kind === "event" && canUpdateCalendar(me) && (
+                <button className="btn ghost" type="button" onClick={removeEditing}>Устгах</button>
+              )}
+            </div>
           </form>
         </Modal>
       )}

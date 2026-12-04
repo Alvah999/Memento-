@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useBrand } from "../brand";
 import {
+  downloadAttachment,
   listChatMessages,
   listChats,
   markChatRead,
@@ -11,6 +12,7 @@ import {
 } from "../lib/data";
 import { catchError, useApp } from "../App";
 import { dataBackend } from "../lib/supabase/client";
+import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
 
 export function ChatsPage() {
   const { toast } = useApp();
@@ -20,6 +22,8 @@ export function ChatsPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [body, setBody] = useState("");
+  const [files, setFiles] = useState<DeliverableRef[]>([]);
+  const [uploadsBusy, setUploadsBusy] = useState(false);
   const visible = useMemo(() => chats.filter((row) => matches(row.project.brand)), [chats, matches]);
 
   async function loadChats() {
@@ -37,8 +41,15 @@ export function ChatsPage() {
       setMessages([]);
       setReadOnly(true);
       setBody("");
+      setFiles([]);
     }
   }, [visible, current]);
+
+  useEffect(() => {
+    setBody("");
+    setFiles([]);
+    setUploadsBusy(false);
+  }, [current]);
 
   useEffect(() => {
     if (!current) {
@@ -95,10 +106,11 @@ export function ChatsPage() {
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!current || !body.trim()) return;
+    if (!current || uploadsBusy || (!body.trim() && files.length === 0)) return;
     try {
-      await sendChatMessage(current, body);
+      await sendChatMessage(current, body, deliverableIds(files));
       setBody("");
+      setFiles([]);
       const data = await listChatMessages(current);
       setMessages(data.messages);
       loadChats();
@@ -145,20 +157,51 @@ export function ChatsPage() {
                     {message.sender.name}
                   </div>
                 )}
-                <div className="message-body">{message.body}</div>
+                {message.body ? <div className="message-body">{message.body}</div> : null}
+                {(message.attachments || []).length > 0 && (
+                  <ul className="chat-attachments">
+                    {message.attachments!.map((file) => (
+                      <li key={file.id}>
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          onClick={() => downloadAttachment(file.id, file.name).catch((error) => catchError(error, toast))}
+                        >
+                          {file.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ))}
             {messages.length === 0 && <p className="empty">Мессеж алга</p>}
           </div>
+          {!readOnly && current ? (
+            <div className="mementos-chat-attach">
+              <CompactDeliverables
+                key={current}
+                projectId={active?.project.id || null}
+                value={files}
+                onChange={setFiles}
+                onBusyChange={setUploadsBusy}
+                label="Хавсралт"
+                allowExisting
+              />
+            </div>
+          ) : null}
           <form className="mementos-chat-composer" onSubmit={send}>
             <input
               value={body}
               onChange={(event) => setBody(event.target.value)}
-              disabled={readOnly || !current}
+              disabled={readOnly || !current || uploadsBusy}
               placeholder={readOnly ? "Зөвхөн унших" : "Мессеж бичих…"}
               aria-label="Мессеж"
             />
-            <button className="btn" disabled={readOnly || !current}>
+            <button
+              className="btn"
+              disabled={readOnly || !current || uploadsBusy || (!body.trim() && files.length === 0)}
+            >
               Илгээх
             </button>
           </form>

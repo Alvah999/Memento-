@@ -14,6 +14,8 @@ export type Me = {
     org_settings: boolean;
     audit: boolean;
     client: boolean;
+    /** Dynamic RBAC matrix from role_permissions (rpc_me). */
+    matrix?: Partial<Record<string, boolean>>;
   };
 };
 

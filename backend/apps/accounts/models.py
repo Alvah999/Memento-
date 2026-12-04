@@ -30,3 +30,10 @@ class LoginAttempt(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["email", "created_at"])]
+
+
+class AdminNotifyDedupe(models.Model):
+    """Cross-instance daily dedupe for gated-login Super Admin alerts."""
+
+    key = models.CharField(max_length=220, primary_key=True)
+    created_at = models.DateTimeField(auto_now_add=True)
