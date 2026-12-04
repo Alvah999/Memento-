@@ -34,6 +34,7 @@ from .access import (
     finance_numbers,
     has_permission,
     is_overdue,
+    managed_brand_qs,
     membership_for,
     money,
     notify,
@@ -462,23 +463,39 @@ class ProjectActionView(APIView):
         project = project_detail_qs(membership).filter(id=project_id).first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
-        if action == "start":
-            require_permission(membership, "project.schedule.update")
-            if project.status != "planned":
-                raise ApiError(422, "invalid_state", "Зөвхөн төлөвлөсөн төслийг эхлүүлнэ.")
+        # Lifecycle: Pending(planned) → Active(in_progress) → Review → Completed(done)
+        # Review → Revisions(revision) → Review; Super Admin may override via approve/start.
+        if action in {"start", "approve"}:
+            require_permission(membership, "project.approve")
+            if project.status != "planned" or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн хүлээгдэж буй төслийг идэвхжүүлнэ.")
             project.status = "in_progress"
-        elif action == "complete":
-            if not (
-                has_permission(membership, "project.schedule.update")
-                or has_permission(membership, "project.approve")
-            ):
-                raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
-            if project.status != "in_progress":
-                raise ApiError(422, "invalid_state", "Явагдаж буй төслийг л дуусгана.")
+            if getattr(project, "approved_at", None) is None:
+                project.approved_at = timezone.now()
+                project.approved_by = request.user
+        elif action == "request-completion":
+            require_permission(membership, "project.schedule.update")
+            if project.status not in {"in_progress", "revision"} or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн идэвхтэй/засварын төслийг хяналтад илгээнэ.")
             if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
                 raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
             if Approval.objects.filter(task__project=project, status="pending").exists():
                 raise ApiError(422, "pending_approval", "Хүлээгдэж буй хяналттай тул хаахгүй.")
+            project.status = "review"
+        elif action == "request-revisions":
+            require_permission(membership, "project.approve")
+            reason = (request.data.get("reason") or "").strip()
+            if not reason:
+                raise ApiError(400, "validation", "Засварын шалтгаан заавал.")
+            if project.status != "review" or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг засварт буцаана.")
+            project.status = "revision"
+        elif action == "complete":
+            require_permission(membership, "project.approve")
+            if project.status != "review" or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
+            if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
             project.status = "done"
             project.completed_at = timezone.now()
         elif action == "archive":
@@ -488,6 +505,16 @@ class ProjectActionView(APIView):
             if Decimal(finance_numbers(project)["receivable"]) > 0:
                 raise ApiError(422, "receivable", "Авлагатай төслийг архивлахгүй.")
             project.archived = True
+        elif action == "update-schedule":
+            require_permission(membership, "project.schedule.update")
+            start = parse_date(request.data.get("start_date") or "")
+            due = parse_date(request.data.get("due_date") or "")
+            if not start or not due or due < start:
+                raise ApiError(400, "validation", "Эхлэх ба дуусах огноо буруу.")
+            if project.archived or project.status == "done":
+                raise ApiError(422, "closed", "Дууссан төслийн хуваарь засахгүй.")
+            project.start_date = start
+            project.due_date = due
         else:
             raise ApiError(404, "not_found", "Үйлдэл олдсонгүй.")
         project.save()
@@ -1158,22 +1185,29 @@ class CalendarView(APIView):
         return Response({"items": items, "holidays": holidays})
 
 
+def _parse_event_bounds(data):
+    start = parse_datetime(data.get("starts_at") or "")
+    end = parse_datetime(data.get("ends_at") or "")
+    if start is None or end is None:
+        raise ApiError(400, "validation", "Эхлэх ба дуусах цаг заавал.")
+    if timezone.is_naive(start):
+        start = timezone.make_aware(start, timezone.get_current_timezone())
+    if timezone.is_naive(end):
+        end = timezone.make_aware(end, timezone.get_current_timezone())
+    if end < start:
+        raise ApiError(400, "validation", "Дуусах цаг эхлэхээс өмнө байна.")
+    return start, end
+
+
 class EventCreateView(APIView):
     @guard
     def post(self, request):
         membership = membership_for(request.user)
         require_permission(membership, "calendar.update")
         title = (request.data.get("title") or "").strip()
-        start = parse_datetime(request.data.get("starts_at") or "")
-        end = parse_datetime(request.data.get("ends_at") or "")
-        if not title or start is None or end is None:
-            raise ApiError(400, "validation", "Нэр, эхлэх ба дуусах цаг заавал.")
-        if timezone.is_naive(start):
-            start = timezone.make_aware(start, timezone.get_current_timezone())
-        if timezone.is_naive(end):
-            end = timezone.make_aware(end, timezone.get_current_timezone())
-        if end < start:
-            raise ApiError(400, "validation", "Дуусах цаг эхлэхээс өмнө байна.")
+        if not title:
+            raise ApiError(400, "validation", "Нэр заавал.")
+        start, end = _parse_event_bounds(request.data)
         project = _linked_project(membership, request.data.get("project_id"))
         event = CalendarEvent.objects.create(
             organization=membership.organization,
@@ -1185,6 +1219,73 @@ class EventCreateView(APIView):
             organizer=request.user,
         )
         return Response({"id": str(event.id), "title": event.title}, status=201)
+
+
+def _visible_calendar_event(membership, event_id):
+    """Org + brand isolation: project-linked events must be in project_detail_qs."""
+    event = CalendarEvent.objects.filter(id=event_id, organization=membership.organization).first()
+    if event is None:
+        raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+    if event.project_id and not project_detail_qs(membership).filter(id=event.project_id).exists():
+        raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+    return event
+
+
+class EventDetailView(APIView):
+    @guard
+    def patch(self, request, event_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "calendar.update")
+        event = _visible_calendar_event(membership, event_id)
+        if "title" in request.data:
+            title = (request.data.get("title") or "").strip()
+            if not title:
+                raise ApiError(400, "validation", "Нэр заавал.")
+            event.title = title
+        if "description" in request.data:
+            event.description = (request.data.get("description") or "").strip()
+        if "starts_at" in request.data or "ends_at" in request.data:
+            data = {
+                "starts_at": request.data.get("starts_at") or event.starts_at.isoformat(),
+                "ends_at": request.data.get("ends_at") or event.ends_at.isoformat(),
+            }
+            start, end = _parse_event_bounds(data)
+            event.starts_at = start
+            event.ends_at = end
+        if "project_id" in request.data:
+            project_id = request.data.get("project_id")
+            next_project = None if not project_id else _linked_project(membership, project_id)
+            if (next_project.id if next_project else None) != event.project_id:
+                managed = managed_brand_qs(membership)
+                privileged = membership.role in {"super_admin", "ceo"}
+                if event.project_id and not privileged and not managed.filter(id=event.project.brand_id).exists():
+                    raise ApiError(403, "forbidden", "Төсөл холбоосыг солих эрхгүй.")
+                if next_project is not None and not privileged and not managed.filter(id=next_project.brand_id).exists():
+                    raise ApiError(403, "forbidden", "Төсөл холбоосыг солих эрхгүй.")
+                if next_project is None and not privileged:
+                    if event.project_id is None or not managed.filter(id=event.project.brand_id).exists():
+                        raise ApiError(403, "forbidden", "Төсөл салгах эрхгүй.")
+            event.project = next_project
+        event.save()
+        audit(membership, "calendar.update", "calendar_event", event.id, event.title)
+        return Response(
+            {
+                "id": str(event.id),
+                "title": event.title,
+                "starts_at": timezone.localtime(event.starts_at).isoformat(),
+                "ends_at": timezone.localtime(event.ends_at).isoformat(),
+                "project_id": str(event.project_id) if event.project_id else None,
+            }
+        )
+
+    @guard
+    def delete(self, request, event_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "calendar.update")
+        event = _visible_calendar_event(membership, event_id)
+        audit(membership, "calendar.delete", "calendar_event", event.id, event.title)
+        event.delete()
+        return Response({"id": str(event_id), "deleted": True})
 
 
 class NotificationListView(APIView):

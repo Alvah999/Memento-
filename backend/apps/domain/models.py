@@ -129,18 +129,36 @@ class ClientBrand(models.Model):
 
 
 class Project(models.Model):
+    # Lifecycle: planned(Pending) → in_progress(Active) → review → done(Completed);
+    # review → revision → review. completed history is preserved (status=done).
+    STATUSES = [
+        ("planned", "Pending"),
+        ("in_progress", "Active"),
+        ("review", "Review"),
+        ("revision", "Revisions required"),
+        ("done", "Completed"),
+    ]
     id = models.UUIDField(primary_key=True, default=uid, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="projects")
     brand = models.ForeignKey(Brand, on_delete=models.PROTECT, related_name="projects")
     name = models.CharField(max_length=180)
     description = models.TextField(blank=True)
-    status = models.CharField(max_length=20, default="planned")
+    status = models.CharField(max_length=20, choices=STATUSES, default="planned")
     priority = models.CharField(max_length=20, default="medium")
     start_date = models.DateField()
     due_date = models.DateField()
     primary_manager = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="managed_projects")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     completed_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    recurrence_rule_id = models.UUIDField(null=True, blank=True)
+    recurrence_parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="recurrence_children"
+    )
+    recurrence_occurrence_date = models.DateField(null=True, blank=True)
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -299,7 +317,13 @@ class CalendarEvent(models.Model):
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recurrence_rule_id = models.UUIDField(null=True, blank=True)
+    recurrence_parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="recurrence_children"
+    )
+    recurrence_occurrence_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class Notification(models.Model):

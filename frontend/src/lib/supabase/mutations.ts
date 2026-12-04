@@ -43,17 +43,140 @@ export async function supabaseCreateTask(input: {
   });
 }
 
+export type ProjectAction =
+  | "start"
+  | "approve"
+  | "request-completion"
+  | "request-revisions"
+  | "complete"
+  | "archive"
+  | "update-schedule";
+
 export async function supabaseProjectAction(
   projectId: string,
-  action: "start" | "complete" | "archive",
+  action: ProjectAction,
+  payload: Record<string, unknown> = {},
 ): Promise<void> {
+  if (action === "update-schedule") {
+    await rpc("rpc_project_update_schedule", {
+      p_project_id: projectId,
+      p_start_date: payload.start_date,
+      p_due_date: payload.due_date,
+    });
+    return;
+  }
   const name =
-    action === "start"
-      ? "rpc_project_start"
-      : action === "complete"
-        ? "rpc_project_complete"
-        : "rpc_project_archive";
-  await rpc(name, { p_project_id: projectId });
+    action === "start" || action === "approve"
+      ? "rpc_project_approve"
+      : action === "request-completion"
+        ? "rpc_project_request_completion"
+        : action === "request-revisions"
+          ? "rpc_project_request_revisions"
+          : action === "complete"
+            ? "rpc_project_complete"
+            : "rpc_project_archive";
+  const args: Record<string, unknown> = { p_project_id: projectId };
+  if (action === "request-revisions") args.p_reason = payload.reason || "";
+  await rpc(name, args);
+}
+
+export async function supabaseUpdateCalendarEvent(
+  eventId: string,
+  input: {
+    title?: string;
+    startsAt?: string;
+    endsAt?: string;
+    projectId?: string | null;
+    description?: string;
+  },
+): Promise<void> {
+  await rpc("rpc_update_calendar_event", {
+    p_event_id: eventId,
+    p_title: input.title ?? null,
+    p_starts_at: input.startsAt ?? null,
+    p_ends_at: input.endsAt ?? null,
+    p_project_id: input.projectId === undefined ? null : input.projectId,
+    p_description: input.description ?? null,
+    p_clear_project: input.projectId === null,
+  });
+}
+
+export async function supabaseDeleteCalendarEvent(eventId: string): Promise<void> {
+  await rpc("rpc_delete_calendar_event", { p_event_id: eventId });
+}
+
+export async function supabaseSetProjectRecurrence(
+  projectId: string,
+  input: {
+    frequency: string;
+    interval?: number;
+    byweekday?: number[] | null;
+    endsOn?: string | null;
+    countLimit?: number | null;
+    timezone?: string;
+  },
+): Promise<void> {
+  await rpc("rpc_set_project_recurrence", {
+    p_project_id: projectId,
+    p_frequency: input.frequency,
+    p_interval: input.interval ?? 1,
+    p_byweekday: input.byweekday ?? null,
+    p_ends_on: input.endsOn ?? null,
+    p_count_limit: input.countLimit ?? null,
+    p_timezone: input.timezone || "Asia/Ulaanbaatar",
+    p_materialize: true,
+  });
+}
+
+export async function supabaseSetCalendarRecurrence(
+  eventId: string,
+  input: {
+    frequency: string;
+    interval?: number;
+    byweekday?: number[] | null;
+    endsOn?: string | null;
+    countLimit?: number | null;
+    timezone?: string;
+  },
+): Promise<void> {
+  await rpc("rpc_set_calendar_recurrence", {
+    p_event_id: eventId,
+    p_frequency: input.frequency,
+    p_interval: input.interval ?? 1,
+    p_byweekday: input.byweekday ?? null,
+    p_ends_on: input.endsOn ?? null,
+    p_count_limit: input.countLimit ?? null,
+    p_timezone: input.timezone || "Asia/Ulaanbaatar",
+    p_materialize: true,
+  });
+}
+
+export async function supabaseEditProjectOccurrence(
+  projectId: string,
+  scope: "this" | "future" | "all",
+  input: { startDate?: string; dueDate?: string; name?: string } = {},
+): Promise<void> {
+  await rpc("rpc_edit_project_occurrence", {
+    p_project_id: projectId,
+    p_scope: scope,
+    p_start_date: input.startDate ?? null,
+    p_due_date: input.dueDate ?? null,
+    p_name: input.name ?? null,
+  });
+}
+
+export async function supabaseEditCalendarOccurrence(
+  eventId: string,
+  scope: "this" | "future" | "all",
+  input: { title?: string; startsAt?: string; endsAt?: string } = {},
+): Promise<void> {
+  await rpc("rpc_edit_calendar_occurrence", {
+    p_event_id: eventId,
+    p_scope: scope,
+    p_title: input.title ?? null,
+    p_starts_at: input.startsAt ?? null,
+    p_ends_at: input.endsAt ?? null,
+  });
 }
 
 export async function supabaseCreateBrand(input: {
