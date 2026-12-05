@@ -1,7 +1,7 @@
 # MEMENTOS OS — Final integration & production release readiness
 
 **QA update:** 2026-12-05 21:55 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` (tip advances with AAL + attachment ACL)  
+**Integrated commit:** `cursor/final-release-cc9a` @ `c137083`  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
 **+ security:** migration `62` AAL-splits `rpc_admin_control_board` (applied Singapore); Django `_visible_attachments_for_ids` uses `_visible_attachment` ACL  
