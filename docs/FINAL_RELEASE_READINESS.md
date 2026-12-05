@@ -1,7 +1,7 @@
 # MEMENTOS OS — Final integration & production release readiness
 
 **QA update:** 2026-12-05 21:45 Asia/Ulaanbaatar  
-**Integrated commit:** `47e112d` (`cursor/final-release-cc9a`)  
+**Integrated commit:** `96e1b22` (`cursor/final-release-cc9a`)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
 **Verdict:** **NO-GO — prepare for owner approval; do not promote production**
@@ -30,7 +30,7 @@ Production remains on `main` `648700d` (docs-only relative to stack). **No produ
 | `https://memento-os-api.vercel.app` | login POST **403** CSRF without Referer | `memento-os-api` | Dual-run API; native SPA path is Supabase |
 
 **Final preview (this branch):**  
-`https://mementos-admin-7s57bni3q-aaminkhuslen-gmailcoms-projects.vercel.app` — deployment `dpl_5vrHT1qtJYNQeM8mDZaG5DCasq8J` READY @ `47e112d`
+`https://mementos-admin-7s57bni3q-aaminkhuslen-gmailcoms-projects.vercel.app` — deployment `dpl_5vrHT1qtJYNQeM8mDZaG5DCasq8J` READY @ `96e1b22`
 
 Retain current production URL until owner-approved cutover.
 
@@ -96,7 +96,7 @@ Retain current production URL until owner-approved cutover.
 
 ## Remaining blockers & owner actions
 
-1. **Approve cutover** of `cursor/final-release-cc9a` @ `47e112d` → production aliases (explicit).  
+1. **Approve cutover** of `cursor/final-release-cc9a` @ `96e1b22` → production aliases (explicit).  
 2. **Attach / create** `mementos.vercel.app` under the same Singapore SPA deployment (or document intentional second project + env parity).  
 3. **Clear WAF** on `mementos-app.vercel.app` **or** drop it; keep `mementosadmin.vercel.app` as Admin/workspace alias until cutover succeeds.  
 4. **Fix Auth email** (SMTP/Resend) so signup confirmation succeeds (TC-001).  
