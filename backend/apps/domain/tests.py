@@ -14,6 +14,7 @@ from apps.domain.models import (
     Attachment,
     AuditLog,
     Brand,
+    BrandMember,
     ChecklistItem,
     ClientBrand,
     Conversation,
@@ -28,6 +29,7 @@ from apps.domain.models import (
     ProjectFinance,
     ProjectMember,
     Task,
+    WrittenReport,
 )
 
 
@@ -165,6 +167,53 @@ class RuleTests(TestCase):
         foreign.refresh_from_db()
         self.assertIsNone(foreign.project_id)
         self.assertIsNone(foreign.task_id)
+
+    def test_chat_rejects_cross_brand_null_project_rehome(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нөгөө", client_name="Нөгөө ХХК", contact_email="n@m.mn",
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=self.manager)
+        orphan = Attachment.objects.create(
+            organization=self.org, brand=other_brand, name="Орфан", kind="link",
+            external_url="https://example.com/orphan", uploaded_by=self.manager,
+        )
+        conversation = Conversation.objects.get(project=self.project)
+        response = self.as_user(self.manager).post(
+            f"/api/v1/chats/{conversation.id}/messages/",
+            {"body": "файл", "attachment_ids": [str(orphan.id)]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        orphan.refresh_from_db()
+        self.assertIsNone(orphan.project_id)
+        self.assertEqual(orphan.brand_id, other_brand.id)
+
+    def test_archived_attachment_not_downloadable(self):
+        removed = self.as_user(self.manager).delete(f"/api/v1/attachments/{self.private.id}/")
+        self.assertEqual(removed.status_code, 200)
+        self.private.refresh_from_db()
+        self.assertTrue(self.private.archived)
+        downloaded = self.as_user(self.manager).get(f"/api/v1/attachments/{self.private.id}/download/")
+        self.assertEqual(downloaded.status_code, 404)
+
+    def test_completion_submit_rolls_back_when_open_tasks(self):
+        report = WrittenReport.objects.create(
+            organization=self.org,
+            kind="project_completion",
+            project=self.project,
+            title="Дуусгах тайлан",
+            body_html="<p>Энэ бол хангалттай урт тайлангийн бие юм.</p>",
+            status="draft",
+            author=self.manager,
+        )
+        response = self.as_user(self.manager).post(f"/api/v1/written-reports/{report.id}/submit/", {}, format="json")
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "open_tasks")
+        report.refresh_from_db()
+        self.assertEqual(report.status, "draft")
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.status, "in_progress")
 
     def test_archive_blocked_while_receivable(self):
         self.project.status = "done"

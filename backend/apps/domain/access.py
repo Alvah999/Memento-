@@ -98,6 +98,7 @@ def rbac_matrix_for(role: str, organization_id=None) -> dict:
     # Prefer persisted org matrix when the Supabase role_permissions table exists.
     try:
         from django.db import connection
+        from django.db.utils import OperationalError, ProgrammingError
 
         with connection.cursor() as cursor:
             cursor.execute(
@@ -113,8 +114,9 @@ def rbac_matrix_for(role: str, organization_id=None) -> dict:
             for permission, allowed in rows:
                 if permission in matrix:
                     matrix[permission] = bool(allowed)
-    except Exception:
-        # SQLite / missing table: keep compiled defaults.
+    except (ProgrammingError, OperationalError):
+        # Local SQLite / missing table only: keep compiled defaults.
+        # Other DB failures must not silently override persisted denials.
         pass
     return matrix
 

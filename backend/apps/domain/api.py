@@ -695,10 +695,34 @@ def _visible_attachments_for_ids(membership, ids):
     rows = []
     for attachment_id in unique:
         row = _visible_attachment(membership, attachment_id)
-        if row.archived:
-            raise ApiError(403, "forbidden", "Зарим файлд хандах эрхгүй.")
         rows.append(row)
     return rows
+
+
+def _bind_attachment_to_project(attachment, project, *, task=None, version=None):
+    """Allow linking only when unset or already scoped to the destination project/brand."""
+    if attachment.archived:
+        raise ApiError(403, "forbidden", "Зарим файлд хандах эрхгүй.")
+    if attachment.project_id and str(attachment.project_id) != str(project.id):
+        raise ApiError(403, "forbidden", "Өөр төслийн файлыг холбохгүй.")
+    if attachment.brand_id and str(attachment.brand_id) != str(project.brand_id):
+        raise ApiError(403, "forbidden", "Өөр брэндийн файлыг холбохгүй.")
+    fields = []
+    if attachment.project_id is None:
+        attachment.project = project
+        fields.append("project")
+    if attachment.brand_id is None:
+        attachment.brand = project.brand
+        fields.append("brand")
+    if task is not None and attachment.task_id is None:
+        attachment.task = task
+        fields.append("task")
+    if version is not None:
+        attachment.version = max(attachment.version or 1, version)
+        fields.append("version")
+    if fields:
+        attachment.save(update_fields=fields)
+    return attachment
 
 
 def _link_task_review_deliverables(membership, task, approval, comment, attachment_ids):
@@ -717,14 +741,7 @@ def _link_task_review_deliverables(membership, task, approval, comment, attachme
         created_by=membership.user,
     )
     for attachment in _visible_attachments_for_ids(membership, attachment_ids):
-        if attachment.project_id is None:
-            attachment.project = task.project
-        if attachment.task_id is None:
-            attachment.task = task
-        if attachment.brand_id is None:
-            attachment.brand = task.project.brand
-        attachment.version = max(attachment.version or 1, version)
-        attachment.save(update_fields=["project", "task", "brand", "version"])
+        _bind_attachment_to_project(attachment, task.project, task=task, version=version)
         DeliverableSubmissionAttachment.objects.get_or_create(submission=submission, attachment=attachment)
     return submission
 
@@ -1102,7 +1119,7 @@ def _linked_project(membership, project_id):
 
 def _visible_attachment(membership, attachment_id):
     row = Attachment.objects.filter(organization=membership.organization, id=attachment_id).select_related("project", "brand").first()
-    if row is None:
+    if row is None or row.archived:
         raise ApiError(404, "not_found", "Материал олдсонгүй.")
     if membership.role in {"super_admin", "ceo"}:
         return row
@@ -1250,11 +1267,7 @@ class ChatMessageView(APIView):
         with transaction.atomic():
             row = Message.objects.create(conversation=conversation, sender=request.user, body=body)
             for attachment in _visible_attachments_for_ids(membership, attachment_ids):
-                if attachment.project_id is None:
-                    attachment.project = conversation.project
-                if attachment.brand_id is None:
-                    attachment.brand = conversation.project.brand
-                attachment.save(update_fields=["project", "brand"])
+                _bind_attachment_to_project(attachment, conversation.project)
                 MessageAttachment.objects.get_or_create(message=row, attachment=attachment)
         preview = body or "файл илгээлээ"
         for member in conversation.project.members.exclude(user=request.user):
@@ -1343,12 +1356,7 @@ class ProjectCompletionFilesView(APIView):
                 created_by=request.user,
             )
             for attachment in _visible_attachments_for_ids(membership, attachment_ids):
-                if attachment.project_id is None:
-                    attachment.project = project
-                if attachment.brand_id is None:
-                    attachment.brand = project.brand
-                attachment.version = max(attachment.version or 1, version)
-                attachment.save(update_fields=["project", "brand", "version"])
+                _bind_attachment_to_project(attachment, project, version=version)
                 DeliverableSubmissionAttachment.objects.get_or_create(submission=submission, attachment=attachment)
         return Response({"submission_id": str(submission.id), "version_number": version}, status=201)
 
@@ -1902,24 +1910,47 @@ class WrittenReportSubmitView(APIView):
             raise ApiError(400, "validation", "Тайлан бичнэ үү — файл тайланг орлохгүй.")
         if report.kind == "project_completion" and report.project_id is None:
             raise ApiError(400, "validation", "Төсөл заавал.")
-        report.status = "submitted"
-        report.submitted_at = timezone.now()
-        report.current_version += 1
-        report.revision_reason = ""
-        report.save()
-        _snapshot_written_report(report, request.user, "submitted")
-        WrittenReportDecision.objects.create(
-            report=report, action="submit", reason="", actor=request.user
-        )
-        audit(membership, "report.submit", "written_report", report.id, report.title)
-        if report.kind == "project_completion":
-            # Mirror Supabase: request project completion when manager submits completion report.
-            project = report.project
-            if project and project.status in {"in_progress", "revision"} and not project.archived:
-                require_permission(membership, "project.schedule.update")
-                if not Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
-                    project.status = "review"
-                    project.save(update_fields=["status", "updated_at"])
+        with transaction.atomic():
+            locked = (
+                WrittenReport.objects.select_for_update()
+                .select_related("project")
+                .filter(pk=report.pk)
+                .first()
+            )
+            if locked is None or locked.status not in {"draft", "revision"}:
+                raise ApiError(422, "invalid_state", "Зөвхөн ноорог/засварыг илгээнэ.")
+            project = locked.project
+            if locked.kind == "project_completion":
+                if project is None or project.archived:
+                    raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+                if project.status in {"in_progress", "revision"}:
+                    # Same gates as rpc_project_request_completion (atomic with submit).
+                    require_permission(membership, "project.schedule.update")
+                    if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                        raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул илгээхгүй.")
+                    if Approval.objects.filter(task__project=project, status="pending").exists():
+                        raise ApiError(422, "pending_approval", "Хүлээгдэж буй хяналттай тул илгээхгүй.")
+                elif project.status not in {"review", "done"}:
+                    raise ApiError(422, "invalid_state", "Төслийн төлөв буруу.")
+            locked.status = "submitted"
+            locked.submitted_at = timezone.now()
+            locked.current_version += 1
+            locked.revision_reason = ""
+            locked.save()
+            _snapshot_written_report(locked, request.user, "submitted")
+            WrittenReportDecision.objects.create(
+                report=locked, action="submit", reason="", actor=request.user
+            )
+            audit(membership, "report.submit", "written_report", locked.id, locked.title)
+            if (
+                locked.kind == "project_completion"
+                and project
+                and project.status in {"in_progress", "revision"}
+                and not project.archived
+            ):
+                project.status = "review"
+                project.save(update_fields=["status", "updated_at"])
+            report = locked
         notify(request.user, "report.submitted", f"Тайлан илгээгдлээ: {report.title[:80]}", f"/reports?report={report.id}", "")
         return Response(_written_report_payload(report, detailed=True))
 
