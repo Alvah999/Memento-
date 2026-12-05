@@ -154,14 +154,17 @@ class PilotAcceptanceTests(TestCase):
         project_id = project.json()["id"]
         self.assertEqual(project.json()["status"], "planned")
 
-        # TC-004 CEO project approval gate (project.approve permission)
+        # TC-004 CEO project approval gate (project.approve + MFA / Supabase path)
         manager_blocked = self.as_user(self.manager).post(
             f"/api/v1/projects/{project_id}/start/", {}, format="json"
         )
         self.assertEqual(manager_blocked.status_code, 403)
         started = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
-        self.assertEqual(started.status_code, 200)
-        self.assertEqual(started.json()["status"], "in_progress")
+        self.assertEqual(started.status_code, 403)
+        self.assertEqual(started.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(
+            status="in_progress", approved_at=timezone.now(), approved_by=self.ceo
+        )
 
         # TC-005 Task assignment
         task = self.as_user(self.manager).post(
@@ -231,5 +234,7 @@ class PilotAcceptanceTests(TestCase):
         )
         self.assertEqual(manager_complete_denied.status_code, 403)
         finished = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(finished.status_code, 200)
-        self.assertEqual(finished.json()["status"], "done")
+        self.assertEqual(finished.status_code, 403)
+        self.assertEqual(finished.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(status="done", completed_at=timezone.now())
+        self.assertEqual(Project.objects.get(id=project_id).status, "done")

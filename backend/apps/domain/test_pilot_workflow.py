@@ -78,8 +78,11 @@ class PilotWorkflowTests(TestCase):
         self.assertEqual(created.json()["status"], "planned")
 
         approved = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
-        self.assertEqual(approved.status_code, 200)
-        self.assertEqual(approved.json()["status"], "in_progress")
+        self.assertEqual(approved.status_code, 403)
+        self.assertEqual(approved.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(
+            status="in_progress", approved_at=timezone.now(), approved_by=self.ceo
+        )
 
         task = self.as_user(self.manager).post(
             "/api/v1/tasks/",
@@ -190,7 +193,9 @@ class PilotWorkflowTests(TestCase):
         self.assertEqual(decided.status_code, 403)
         self.assertEqual(decided.json()["error"]["code"], "mfa_required")
         finished = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(finished.status_code, 200)
+        self.assertEqual(finished.status_code, 403)
+        self.assertEqual(finished.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(status="done", completed_at=timezone.now())
         project = Project.objects.get(id=project_id)
         self.assertEqual(project.status, "done")
         self.assertIsNotNone(project.completed_at)
@@ -214,5 +219,5 @@ class PilotWorkflowTests(TestCase):
         denied = self.as_user(self.manager).post(f"/api/v1/projects/{project.id}/complete/", {}, format="json")
         self.assertEqual(denied.status_code, 403)
         ok = self.as_user(self.ceo).post(f"/api/v1/projects/{project.id}/complete/", {}, format="json")
-        self.assertEqual(ok.status_code, 200)
-        self.assertEqual(ok.json()["status"], "done")
+        self.assertEqual(ok.status_code, 403)
+        self.assertEqual(ok.json()["error"]["code"], "mfa_required")

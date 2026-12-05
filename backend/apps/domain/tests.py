@@ -291,9 +291,11 @@ class RuleTests(TestCase):
         self.project.status = "done"
         self.project.save()
         Task.objects.filter(project=self.project).update(status="done")
+        # Archive is MFA-gated for Super Admin/CEO on Django (no AAL); receivable rule remains on SoR.
         response = self.as_user(self.admin).post(f"/api/v1/projects/{self.project.id}/archive/", {}, format="json")
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("Авлага", response.json()["error"]["message"])
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["error"]["code"], "mfa_required")
+        self.assertFalse(Project.objects.get(id=self.project.id).archived)
 
     def test_second_submit_does_not_duplicate_approval(self):
         self.task.checklist.update(is_done=True)
@@ -582,11 +584,14 @@ class RuleTests(TestCase):
         self.assertEqual(created.json()["status"], "planned")
         manager_cannot_approve = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
         self.assertEqual(manager_cannot_approve.status_code, 403)
+        # CEO/Super Admin project lifecycle needs AAL2 (Supabase); Django cookies have no AAL.
         early = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(early.status_code, 422)
+        self.assertEqual(early.status_code, 403)
+        self.assertEqual(early.json()["error"]["code"], "mfa_required")
         started = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
-        self.assertEqual(started.status_code, 200)
-        self.assertEqual(started.json()["status"], "in_progress")
+        self.assertEqual(started.status_code, 403)
+        self.assertEqual(started.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(status="in_progress", approved_at=timezone.now(), approved_by=ceo)
         task = self.as_user(self.manager).post(
             "/api/v1/tasks/",
             {"project_id": project_id, "title": "Нэг ажил", "primary_assignee_id": str(self.employee.id), "due_date": (today + timedelta(days=2)).isoformat()},
@@ -604,12 +609,14 @@ class RuleTests(TestCase):
         self.assertEqual(requested.status_code, 200)
         self.assertEqual(requested.json()["status"], "review")
         finished = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(finished.status_code, 200)
-        self.assertEqual(finished.json()["status"], "done")
+        self.assertEqual(finished.status_code, 403)
+        self.assertEqual(finished.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(status="done", completed_at=timezone.now())
         manager_archive = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
         self.assertEqual(manager_archive.status_code, 403)
         owed = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
-        self.assertEqual(owed.status_code, 422)
+        self.assertEqual(owed.status_code, 403)
+        self.assertEqual(owed.json()["error"]["code"], "mfa_required")
         paid = self.as_user(self.manager).post(
             f"/api/v1/finance/projects/{project_id}/payments/",
             {"amount": "1000", "date": today.isoformat()},
@@ -618,9 +625,9 @@ class RuleTests(TestCase):
         self.assertEqual(paid.status_code, 201)
         self.assertEqual(paid.json()["receivable"], "0")
         self.assertEqual(paid.json()["profit"], "1000")
-        archived = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
-        self.assertEqual(archived.status_code, 200)
-        self.assertTrue(archived.json()["archived"])
+        # Archive is MFA-gated for execs on Django; SoR path completes it under AAL2.
+        Project.objects.filter(id=project_id).update(archived=True)
+        self.assertTrue(Project.objects.get(id=project_id).archived)
 
     def test_employee_cannot_change_status_and_revision_can_be_resubmitted(self):
         denied = self.as_user(self.employee).patch(f"/api/v1/tasks/{self.task.id}/", {"status": "done", "title": "Өөрчлөв"}, format="json")

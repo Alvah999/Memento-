@@ -55,21 +55,10 @@ def notify_admin(*, subject: str, body: str) -> bool:
         return False
 
 
-def notify_signup_request(*, email: str, name: str, request_id: str | None = None) -> bool:
-    return notify_admin(
-        subject=f"[MEMENTO] Signup request — {email}",
-        body=(
-            "A new signup request needs Super Admin review.\n\n"
-            f"Name: {name or '—'}\n"
-            f"Email: {email}\n"
-            f"Request ID: {request_id or '—'}\n\n"
-            "SPA admin: https://mementosadmin.vercel.app/admin\n"
-            "Django admin: https://memento-os-api.vercel.app/admin/\n"
-        ),
-    )
+SIGNUP_NOTIFY_DAILY_CAP = 30
 
 
-def _claim_login_notify_slot(key: str) -> bool:
+def _claim_notify_slot(key: str) -> bool:
     """Persist daily dedupe in Postgres so Vercel instances share the cooldown."""
     from apps.accounts.models import AdminNotifyDedupe
 
@@ -84,13 +73,46 @@ def _claim_login_notify_slot(key: str) -> bool:
         return False
 
 
+def _signup_notify_under_daily_cap(*, today: str) -> bool:
+    """Bound distinct-email signup floods (shared across instances via Postgres)."""
+    from apps.accounts.models import AdminNotifyDedupe
+
+    prefix = f"admin_notify:signup_request:"
+    used = AdminNotifyDedupe.objects.filter(key__startswith=prefix, key__endswith=f":{today}").count()
+    return used < SIGNUP_NOTIFY_DAILY_CAP
+
+
+def notify_signup_request(*, email: str, name: str, request_id: str | None = None) -> bool:
+    """Daily per-email dedupe + global daily cap so RegisterView cannot flood SMTP."""
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return False
+    today = date.today().isoformat()
+    if not _signup_notify_under_daily_cap(today=today):
+        return False
+    key = f"admin_notify:signup_request:{normalized}:{today}"
+    if not _claim_notify_slot(key):
+        return False
+    return notify_admin(
+        subject=f"[MEMENTO] Signup request — {normalized}",
+        body=(
+            "A new signup request needs Super Admin review.\n\n"
+            f"Name: {name or '—'}\n"
+            f"Email: {normalized}\n"
+            f"Request ID: {request_id or '—'}\n\n"
+            "SPA admin: https://mementosadmin.vercel.app/admin\n"
+            "Django admin: https://memento-os-api.vercel.app/admin/\n"
+        ),
+    )
+
+
 def notify_login_request(*, email: str, reason: str) -> bool:
     """Daily-dedupe gated login alerts so one pending account cannot flood SMTP."""
     normalized = (email or "").strip().lower()
     if not normalized:
         return False
     key = f"admin_notify:login_request:{normalized}:{date.today().isoformat()}"
-    if not _claim_login_notify_slot(key):
+    if not _claim_notify_slot(key):
         return False
     sent = notify_admin(
         subject=f"[MEMENTO] Login request — {normalized}",
