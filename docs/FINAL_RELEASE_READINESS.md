@@ -1,7 +1,7 @@
 # MEMENTOS OS — Final integration & production release readiness
 
 **QA update:** 2026-12-05 22:00 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` (tip advances with login-attempt org scope)  
+**Integrated commit:** `cursor/final-release-cc9a` @ `e00d826`  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
 **+ security:** mig `62` AAL-split + mig `63` org-scoped AAL2 `login_attempts` (applied Singapore); Django attachment ACL  
