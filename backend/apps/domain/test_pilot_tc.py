@@ -1,8 +1,8 @@
 """Pilot acceptance TC-001..TC-011 + role matrix + unauthorized access.
 
-Maps the Dec 3 pilot workflow against the Django dual-run API on main.
-CEO project-start gate from stacked PR #38 is asserted as absent on main
-(documented failure), while CEO task approval (MANAGERS) is exercised.
+Maps the Dec 3 pilot workflow against the Django dual-run API.
+CEO/Super Admin project lifecycle and approval actions require MFA
+(Supabase AAL2); managers exercise non-MFA approve/revise paths.
 """
 
 from datetime import timedelta

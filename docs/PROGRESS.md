@@ -1,5 +1,11 @@
 # Progress Log
 
+## 2026-12-03 (UTC) — Pilot readiness QA (NO-GO)
+
+- Maintained `docs/PILOT_READINESS.md` for Dec 3 18:00 deadline.
+- Local Django suite + TC-001…011 harness: PASS on SQLite; production API login FAIL (SQLite on Vercel); omega SPA WAF 403; Singapore business rows empty after wipe.
+- Agent stack #28–#40 held (no merge/deploy). Candidate SPA: `https://memento.aaminkhuslen.workers.dev` (auth E2E UNTESTED).
+
 ## 2026-11-27 (Asia/Ulaanbaatar) — Singapore permanent production SoR
 
 ### Decision
