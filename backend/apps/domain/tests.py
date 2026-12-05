@@ -197,6 +197,22 @@ class RuleTests(TestCase):
         downloaded = self.as_user(self.manager).get(f"/api/v1/attachments/{self.private.id}/download/")
         self.assertEqual(downloaded.status_code, 404)
 
+    def test_chat_hides_archived_attachment_links(self):
+        conversation = Conversation.objects.get(project=self.project)
+        linked = self.as_user(self.manager).post(
+            f"/api/v1/chats/{conversation.id}/messages/",
+            {"body": "файл", "attachment_ids": [str(self.private.id)]},
+            format="json",
+        )
+        self.assertEqual(linked.status_code, 201)
+        removed = self.as_user(self.manager).delete(f"/api/v1/attachments/{self.private.id}/")
+        self.assertEqual(removed.status_code, 200)
+        listed = self.as_user(self.manager).get(f"/api/v1/chats/{conversation.id}/messages/")
+        self.assertEqual(listed.status_code, 200)
+        messages = listed.json()["messages"]
+        self.assertTrue(messages)
+        self.assertEqual(messages[-1]["attachments"], [])
+
     def test_completion_submit_rolls_back_when_open_tasks(self):
         report = WrittenReport.objects.create(
             organization=self.org,

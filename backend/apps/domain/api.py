@@ -699,6 +699,11 @@ def _visible_attachments_for_ids(membership, ids):
     return rows
 
 
+def _live_attachment_links(links):
+    """Skip soft-deleted attachments so clients never show undownloadable links."""
+    return [link for link in links if link.attachment_id and not link.attachment.archived]
+
+
 def _bind_attachment_to_project(attachment, project, *, task=None, version=None):
     """Allow linking only when unset or already scoped to the destination project/brand."""
     if attachment.archived:
@@ -867,7 +872,7 @@ class ApprovalListView(APIView):
                                     "mime": link.attachment.mime,
                                     "size": link.attachment.size,
                                 }
-                                for link in submission.attachment_links.all()
+                                for link in _live_attachment_links(submission.attachment_links.all())
                             ],
                         }
                         for submission in approval.deliverable_submissions.all()
@@ -1206,7 +1211,7 @@ class ChatListView(APIView):
                 if last.body.strip():
                     last_message = last.body
                 else:
-                    names = [link.attachment.name for link in last.attachment_links.all()]
+                    names = [link.attachment.name for link in _live_attachment_links(last.attachment_links.all())]
                     last_message = names[0] if len(names) == 1 else ("файл илгээлээ" if names else "")
             rows.append(
                 {
@@ -1246,7 +1251,7 @@ class ChatMessageView(APIView):
                             "size": link.attachment.size,
                             "kind": link.attachment.kind,
                         }
-                        for link in row.attachment_links.all()
+                        for link in _live_attachment_links(row.attachment_links.all())
                     ],
                 }
             )
@@ -1323,7 +1328,7 @@ class DeliverableSubmissionListView(APIView):
                             "size": link.attachment.size,
                             "version": link.attachment.version,
                         }
-                        for link in submission.attachment_links.all()
+                        for link in _live_attachment_links(submission.attachment_links.all())
                     ],
                 }
             )
@@ -1784,7 +1789,9 @@ def _written_report_payload(report, detailed=False):
                         "kind": row.attachment.kind,
                         "size": row.attachment.size,
                     }
-                    for row in report.attachment_links.select_related("attachment").order_by("attachment__name")
+                    for row in _live_attachment_links(
+                        report.attachment_links.select_related("attachment").order_by("attachment__name")
+                    )
                 ],
                 "decisions": [
                     {
@@ -1971,49 +1978,62 @@ class WrittenReportDecideView(APIView):
             require_permission(membership, "project.approve")
         else:
             require_permission(membership, "report.approve")
-        if action == "request_revision":
-            reason = (request.data.get("reason") or "").strip()
-            if not reason:
-                raise ApiError(400, "validation", "Шалтгаан заавал.")
-            report.status = "revision"
-            report.revision_reason = reason[:500]
-            report.current_version += 1
-            report.save()
-            _snapshot_written_report(report, request.user, "revision_requested")
-            WrittenReportDecision.objects.create(
-                report=report, action="request_revision", reason=reason[:500], actor=request.user
+        with transaction.atomic():
+            locked = (
+                WrittenReport.objects.select_for_update()
+                .select_related("project", "author")
+                .filter(pk=report.pk)
+                .first()
             )
-            audit(membership, "report.request_revision", "written_report", report.id, reason[:200])
-            if report.kind == "project_completion" and report.project_id:
-                project = report.project
-                if project and project.status == "review" and not project.archived:
-                    project.status = "revision"
-                    project.save(update_fields=["status", "updated_at"])
+            if locked is None or locked.status != "submitted":
+                raise ApiError(422, "invalid_state", "Зөвхөн илгээсэн тайланг шийднэ.")
+            if action == "request_revision":
+                reason = (request.data.get("reason") or "").strip()
+                if not reason:
+                    raise ApiError(400, "validation", "Шалтгаан заавал.")
+                locked.status = "revision"
+                locked.revision_reason = reason[:500]
+                locked.current_version += 1
+                locked.save()
+                _snapshot_written_report(locked, request.user, "revision_requested")
+                WrittenReportDecision.objects.create(
+                    report=locked, action="request_revision", reason=reason[:500], actor=request.user
+                )
+                audit(membership, "report.request_revision", "written_report", locked.id, reason[:200])
+                if locked.kind == "project_completion" and locked.project_id:
+                    project = locked.project
+                    if project and project.status == "review" and not project.archived:
+                        project.status = "revision"
+                        project.save(update_fields=["status", "updated_at"])
+                report = locked
+            elif action == "approve":
+                if locked.kind == "project_completion" and locked.project_id:
+                    project = locked.project
+                    if project is None or project.archived:
+                        raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+                    if project.status != "review":
+                        raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
+                    if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                        raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
+                    project.status = "done"
+                    project.completed_at = timezone.now()
+                    project.save(update_fields=["status", "completed_at", "updated_at"])
+                locked.status = "approved"
+                locked.approved_at = timezone.now()
+                locked.approved_by = request.user
+                locked.published_to_management = True
+                locked.current_version += 1
+                locked.save()
+                _snapshot_written_report(locked, request.user, "approved")
+                WrittenReportDecision.objects.create(report=locked, action="approve", reason="", actor=request.user)
+                audit(membership, "report.approve", "written_report", locked.id, locked.title)
+                report = locked
+            else:
+                raise ApiError(400, "validation", "Үйлдэл буруу.")
+        if action == "request_revision":
             notify(report.author, "report.revision", f"Тайланд засвар шаардлагатай: {report.title[:80]}", f"/reports?report={report.id}", "")
-            return Response(_written_report_payload(report, detailed=True))
-        if action != "approve":
-            raise ApiError(400, "validation", "Үйлдэл буруу.")
-        if report.kind == "project_completion" and report.project_id:
-            project = report.project
-            if project is None or project.archived:
-                raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
-            if project.status != "review":
-                raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
-            if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
-                raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
-            project.status = "done"
-            project.completed_at = timezone.now()
-            project.save(update_fields=["status", "completed_at", "updated_at"])
-        report.status = "approved"
-        report.approved_at = timezone.now()
-        report.approved_by = request.user
-        report.published_to_management = True
-        report.current_version += 1
-        report.save()
-        _snapshot_written_report(report, request.user, "approved")
-        WrittenReportDecision.objects.create(report=report, action="approve", reason="", actor=request.user)
-        audit(membership, "report.approve", "written_report", report.id, report.title)
-        notify(report.author, "report.approved", f"Тайлан батлагдлаа: {report.title[:80]}", f"/reports?report={report.id}", "")
+        else:
+            notify(report.author, "report.approved", f"Тайлан батлагдлаа: {report.title[:80]}", f"/reports?report={report.id}", "")
         return Response(_written_report_payload(report, detailed=True))
 
 

@@ -1,10 +1,10 @@
 # MEMENTOS OS — Final integration & production release readiness
 
-**QA update:** 2026-12-05 23:36 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` @ tip (mig 66 + ACL/RBAC/completion fixes)  
+**QA update:** 2026-12-05 23:45 Asia/Ulaanbaatar  
+**Integrated commit:** `cursor/final-release-cc9a` @ tip (mig 66 + ACL/RBAC/completion + admin lockout / decide atomic)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
-**+ security:** migs `62`–`66` (AAL board, org-scoped login_attempts, pending profiles SELECT aal2, `has_permission` org_role cast, attachment link scope / archived); Django ACL + completion atomicity  
+**+ security:** migs `62`–`66`; Django ACL + completion/decide atomicity; admin lockout non-staff fix; hide archived attachment links  
 **Verdict:** **NO-GO for production promotion** — TC-001/seed/WAF/security follow-ups landed; `mementos.vercel.app` still off-team; TC-002 live MFA approval still blocked; owner cutover required
 
 Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
@@ -63,9 +63,11 @@ Retain current production URL until owner-approved cutover.
 | Super Admin Dashboard | **PASS (code)** / **BLOCKED (aal2 E2E)** | |
 | Separate app URLs | **PARTIAL** | `mementosadmin` + `mementos-app` OK; **`mementos.vercel.app` still off-team** |
 | Frontend build | **PASS** | `/opt/cursor/artifacts/final_frontend_build.log` |
-| Django domain tests | **PASS** | 31 OK — `/opt/cursor/artifacts/domain_tests_full.log` |
-| Security follow-up | **PASS** | mig 66 + ACL/RBAC/completion — `/opt/cursor/artifacts/security_followup_evidence.md` |
-| CI (PR #47) | **PENDING tip** | prior tip greens; re-run after this push |
+| Django domain tests | **PASS** | 32 OK + admin lockout 3 OK — `/opt/cursor/artifacts/domain_tests_full.log` |
+| Security follow-up | **PASS** | mig 66 + ACL/RBAC/completion/decide/lockout — `/opt/cursor/artifacts/security_followup_evidence.md` |
+| Tip Security Review | **PASS (reviewed)** | [Security Review](bc-04b9dde8-bf4b-5845-bd52-a3960019be33) — prior findings mitigated; no new MEDIUM/HIGH on reviewed set |
+| Tip Bugbot | **PASS (dispositioned)** | [Bugbot](bc-6ca7f350-3043-5375-b43d-90fe06cd2341) HIGH/MEDIUM fixed except dual-run brand create form **HOLD** |
+| CI (PR #47) | **PENDING tip** | re-run after tip push |
 
 ---
 

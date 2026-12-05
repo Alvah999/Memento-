@@ -57,3 +57,22 @@ class AdminLoginLockoutTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(LoginAttempt.objects.count(), 0)
+
+    def test_non_staff_correct_password_does_not_lock_api(self):
+        User = get_user_model()
+        User.objects.create_user(
+            username="member@memento.mn",
+            email="member@memento.mn",
+            password="MemberPass12Aa",
+            is_staff=False,
+        )
+        for _ in range(LOCKOUT_LIMIT):
+            response = self.client.post(
+                "/admin/login/",
+                {"username": "member@memento.mn", "password": "MemberPass12Aa", "next": "/admin/"},
+            )
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            LoginAttempt.objects.filter(email="member@memento.mn", success=False).count(),
+            0,
+        )

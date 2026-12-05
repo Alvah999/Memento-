@@ -16,8 +16,9 @@ class LockedAdminAuthenticationForm(AdminAuthenticationForm):
         try:
             cleaned = super().clean()
         except ValidationError:
-            # Only count credential failures (password was submitted).
-            if email and self.cleaned_data.get("password"):
+            # Count only failed authenticate (wrong password). Non-staff / inactive
+            # users still bind get_user() after a correct password — do not lock API.
+            if email and self.cleaned_data.get("password") and self.get_user() is None:
                 record_attempt(email, success=False)
             raise
 
