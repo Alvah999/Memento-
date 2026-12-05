@@ -1828,10 +1828,8 @@ class WrittenReportListView(APIView):
         kind = (request.data.get("kind") or "work").strip()
         if kind not in {"work", "project_completion"}:
             raise ApiError(400, "validation", "Төрөл буруу.")
-        if kind == "project_completion" and not (
-            has_permission(membership, "project.schedule.update") or membership.role in MANAGERS
-        ):
-            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if kind == "project_completion":
+            require_permission(membership, "project.schedule.update")
         project = _linked_project(membership, request.data.get("project_id")) if request.data.get("project_id") else None
         if kind == "project_completion" and project is None:
             raise ApiError(400, "validation", "Төсөл заавал.")
