@@ -135,6 +135,19 @@ def require_permission(membership, permission: str):
         raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
 
 
+def require_privileged_mfa(membership):
+    """
+    Mirror public.require_privileged_mfa(): Super Admin / CEO need AAL2.
+    Django cookie sessions have no AAL — block and force the Supabase MFA path.
+    """
+    if membership.role in {"super_admin", "ceo"}:
+        raise ApiError(
+            403,
+            "mfa_required",
+            "Энэ үйлдэлд MFA шаардлагатай — Supabase сесс ашиглана уу.",
+        )
+
+
 def me_payload(user, membership):
     role = membership.role
     matrix = rbac_matrix_for(role, membership.organization_id)

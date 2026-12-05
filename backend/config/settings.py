@@ -27,6 +27,9 @@ def _load_dotenv(path: Path) -> None:
 _load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+# ModelAdmin is password-only (no AAL2). Off in non-DEBUG unless explicitly enabled.
+_admin_default = "1" if DEBUG else "0"
+ALLOW_DJANGO_ADMIN = os.environ.get("ALLOW_DJANGO_ADMIN", _admin_default) == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if not DEBUG:

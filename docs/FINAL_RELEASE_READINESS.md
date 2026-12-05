@@ -80,6 +80,8 @@ Retain current production URL until owner-approved cutover.
 | `rpc_project_approve` | **PASS** (live CEO) |
 | Control board AAL1 PII | **PASS** — mig 62–64 |
 | Profiles PostgREST SELECT (exec) | **PASS** — mig 68 aal2 for super_admin/ceo directory |
+| Django /admin MFA gap | **PASS** — `ALLOW_DJANGO_ADMIN` default off when not DEBUG |
+| Django report decide MFA | **PASS** — ceo/super_admin → `mfa_required` (Supabase path) |
 | Auth signup email | **PASS** — Brevo SMTP |
 | Brands / projects / roles | brands=4, project `Pilot Blush Launch` `in_progress`, five active roles |
 | Pending regs | qa01 only (`c76ce19f-…`) |

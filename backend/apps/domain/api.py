@@ -45,6 +45,7 @@ from .access import (
     project_detail_qs,
     project_list_qs,
     require_permission,
+    require_privileged_mfa,
     require_roles,
     task_qs,
 )
@@ -1954,6 +1955,8 @@ class WrittenReportDecideView(APIView):
     @guard
     def post(self, request, report_id):
         membership = membership_for(request.user)
+        # Parity with rpc_report_decide → require_privileged_mfa().
+        require_privileged_mfa(membership)
         report = _written_report_visible_qs(membership).filter(id=report_id).first()
         if report is None:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")

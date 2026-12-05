@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-from django.http import HttpResponseForbidden
+from django.conf import settings
+from django.http import HttpResponseForbidden, HttpResponseNotFound
 
 
 def is_admin_path(path: str) -> bool:
@@ -28,6 +29,9 @@ class AdminBoundaryMiddleware:
 
     Admin is operated in the browser on the API host itself. SPA JavaScript must
     not be able to drive ModelAdmin with a shared staff session cookie.
+
+    When ALLOW_DJANGO_ADMIN is false (default in non-DEBUG), /admin/ is 404 —
+    ModelAdmin is password-only and must not bypass the MFA control plane.
     """
 
     def __init__(self, get_response):
@@ -35,6 +39,8 @@ class AdminBoundaryMiddleware:
 
     def __call__(self, request):
         if is_admin_path(request.path):
+            if not getattr(settings, "ALLOW_DJANGO_ADMIN", False):
+                return HttpResponseNotFound("Admin disabled.")
             origin = request.headers.get("Origin", "")
             if origin and not origin_matches_request_host(request, origin):
                 return HttpResponseForbidden("Admin is same-origin only.")

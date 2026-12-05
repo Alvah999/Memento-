@@ -6,6 +6,7 @@ from django.test import Client, TestCase, override_settings
     ALLOWED_HOSTS=["testserver", "localhost", "127.0.0.1", "memento-os-api.vercel.app"],
     CSRF_TRUSTED_ORIGINS=["https://mementosadmin.vercel.app"],
     DEBUG=False,
+    ALLOW_DJANGO_ADMIN=True,
 )
 class AdminBoundaryTests(TestCase):
     def setUp(self):
@@ -53,3 +54,15 @@ class AdminBoundaryTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Access-Control-Allow-Origin"], "https://mementosadmin.vercel.app")
+
+
+@override_settings(
+    ALLOWED_HOSTS=["testserver", "localhost", "127.0.0.1", "memento-os-api.vercel.app"],
+    DEBUG=False,
+    ALLOW_DJANGO_ADMIN=False,
+)
+class AdminDisabledTests(TestCase):
+    def test_admin_disabled_returns_404(self):
+        client = Client()
+        response = client.get("/admin/", HTTP_HOST="memento-os-api.vercel.app")
+        self.assertEqual(response.status_code, 404)
