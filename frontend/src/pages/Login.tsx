@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useRef, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { GatekeeperAuthLayout } from "../auth/gatekeeper/GatekeeperAuthLayout";
 import { extractFirstName, GatekeeperApi } from "../auth/gatekeeper/runGatekeeper";
@@ -44,7 +45,7 @@ export function LoginPage() {
         <Link to="/register">Бүртгүүлэх</Link>
       </nav>
 
-      <form id="login-form" className="gk-form" onSubmit={submit} noValidate>
+      <form id="login-form" className="gk-form" onSubmit={submit}>
         <div className="gk-field">
           <label htmlFor="gk-email">И-мэйл</label>
           <input
@@ -83,7 +84,7 @@ export function LoginPage() {
               aria-pressed={showPassword}
               onClick={() => setShowPassword((v) => !v)}
             >
-              <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+              {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -92,7 +93,7 @@ export function LoginPage() {
 
         <div>
           <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
-            Нэвтрэх
+            {busy ? "Түр хүлээнэ үү…" : "Нэвтрэх"}
           </button>
         </div>
       </form>
@@ -146,7 +147,7 @@ export function RegisterPage() {
         <Link to="/register" className="is-active">Бүртгүүлэх</Link>
       </nav>
 
-      <form id="register-form" className="gk-form is-register" onSubmit={submit} noValidate>
+      <form id="register-form" className="gk-form is-register" onSubmit={submit}>
         <div className="gk-field" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <div>
             <label htmlFor="gk-first-name">Нэр</label>
@@ -185,7 +186,7 @@ export function RegisterPage() {
               aria-pressed={showPassword}
               onClick={() => setShowPassword((v) => !v)}
             >
-              <span data-eye-icon>{showPassword ? "visibility_off" : "visibility"}</span>
+              {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -202,11 +203,11 @@ export function RegisterPage() {
         </div>
 
         {error ? <p role="alert" className="gk-error">{error}</p> : null}
-        {message ? <p className="gk-success">{message}</p> : null}
+        {message ? <p role="status" className="gk-success">{message}</p> : null}
 
         <div>
           <button id="gk-submit" type="submit" className="gk-submit" disabled={busy}>
-            Бүртгүүлэх
+            {busy ? "Түр хүлээнэ үү…" : "Бүртгүүлэх"}
           </button>
         </div>
 
