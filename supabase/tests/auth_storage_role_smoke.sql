@@ -92,6 +92,16 @@ begin
   ) then
     raise exception 'rpc_admin_control_board must AAL-split org PII behind aal2';
   end if;
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'rpc_admin_control_board'
+      and p.prosrc like '%where lower(la.email) in%'
+      and p.prosrc like '%registration_requests rr%'
+  ) then
+    raise exception 'rpc_admin_control_board AAL2 login_attempts must stay org-scoped';
+  end if;
   if exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace

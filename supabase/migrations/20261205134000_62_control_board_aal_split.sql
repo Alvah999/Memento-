@@ -122,9 +122,20 @@ begin
         'created_at', la.created_at
       ) order by la.created_at desc)
       from (
-        select id, email, success, created_at
-        from public.login_attempts
-        order by created_at desc
+        select la.id, la.email, la.success, la.created_at
+        from public.login_attempts la
+        where lower(la.email) in (
+          select lower(p.email)
+          from public.profiles p
+          join public.memberships m on m.user_id = p.id
+          where m.organization_id = org
+          union
+          select lower(p.email)
+          from public.registration_requests rr
+          join public.profiles p on p.id = rr.user_id
+          where rr.organization_id = org
+        )
+        order by la.created_at desc
         limit 40
       ) la
     ), '[]'::jsonb),
