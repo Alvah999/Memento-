@@ -102,6 +102,19 @@ begin
   ) then
     raise exception 'rpc_admin_control_board AAL2 login_attempts must stay org-scoped';
   end if;
+  if not exists (
+    select 1
+    from pg_policy pol
+    join pg_class c on c.oid = pol.polrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname = 'profiles'
+      and pol.polname = 'profiles_select_self'
+      and pg_get_expr(pol.polqual, pol.polrelid) like '%aal2%'
+      and pg_get_expr(pol.polqual, pol.polrelid) like '%registration_requests%'
+  ) then
+    raise exception 'profiles pending SELECT for Super Admin must require aal2';
+  end if;
   if exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace

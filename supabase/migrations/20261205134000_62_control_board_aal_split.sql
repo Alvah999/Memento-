@@ -184,6 +184,7 @@ using (
   )
   or (
     public.current_role() = 'super_admin'
+    and coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
     and exists (
       select 1
       from public.registration_requests rr

@@ -1,10 +1,10 @@
 # MEMENTOS OS — Final integration & production release readiness
 
-**QA update:** 2026-12-05 22:00 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` @ `e00d826`  
+**QA update:** 2026-12-05 22:05 Asia/Ulaanbaatar  
+**Integrated commit:** `cursor/final-release-cc9a` (tip advances with profiles aal2 pending gate)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
-**+ security:** mig `62` AAL-split + mig `63` org-scoped AAL2 `login_attempts` (applied Singapore); Django attachment ACL  
+**+ security:** migs `62`–`64` (AAL board, org-scoped login_attempts, pending profiles SELECT aal2); Django attachment ACL — applied Singapore  
 **Verdict:** **NO-GO — prepare for owner approval; do not promote production**
 
 Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
@@ -87,7 +87,7 @@ Retain current production URL until owner-approved cutover.
 | Migrations 58–61 present | **PASS** (`20261203031854` et al.) |
 | `rpc_project_approve` exists | **PASS** |
 | MFA on decide / brand memberships | **PASS** |
-| Control board AAL1 PII | **PASS (mitigated)** — mig 62: AAL1 triage only; mig 63: AAL2 login_attempts scoped to org emails |
+| Control board AAL1 PII | **PASS (mitigated)** — mig 62–64: AAL1 triage only; org-scoped login_attempts; pending profile REST SELECT requires aal2 |
 | Auth signup email | **FAIL** — confirmation email send error |
 | Brands / projects / managers | brands=4, projects=0, managers=0, pending_regs=1 |
 | Prod SPA SHA | `648700d` main — **behind** final-release |
