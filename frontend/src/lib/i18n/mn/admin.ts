@@ -2,6 +2,8 @@ export const admin = {
   title: "Админ",
   approvals: "Зөвшөөрөл",
   needSupabase: "Admin console requires Supabase.",
+  mfaElevateHint:
+    "Гишүүдийн жагсаалт, утас, нэвтрэлтийн бүртгэл, аудитын мэдээлэлд MFA шаардлагатай. Хүлээгдэж буй бүртгэлийн хяналт нээлттэй.",
   refresh: "Шинэчлэх",
   approve: "Зөвшөөрөх",
   reject: "Татгалзах",

@@ -80,7 +80,17 @@ begin
       and p.proname = 'rpc_admin_control_board'
       and p.prosrc like '%admin_require_super_mfa%'
   ) then
-    raise exception 'rpc_admin_control_board must stay readable without MFA step-up';
+    raise exception 'rpc_admin_control_board must stay callable without MFA step-up';
+  end if;
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'rpc_admin_control_board'
+      and p.prosrc like '%mfa_elevated%'
+      and p.prosrc like '%aal2%'
+  ) then
+    raise exception 'rpc_admin_control_board must AAL-split org PII behind aal2';
   end if;
   if exists (
     select 1 from pg_proc p

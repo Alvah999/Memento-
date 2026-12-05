@@ -231,15 +231,20 @@ function OverviewPanel({ board, t }: { board: Board; t: (k: string) => string })
     audit_events: board.recent_audit?.length || 0,
   };
   const items = [
-    { n: stats.pending_requests, label: t("admin.stats.requests") },
-    { n: stats.active_members, label: t("admin.stats.active") },
-    { n: stats.members, label: t("admin.stats.users") },
-    { n: stats.brands, label: t("admin.stats.brands") },
-    { n: stats.projects, label: t("admin.stats.projects") },
-    { n: stats.files, label: t("admin.stats.files") },
+    { n: stats.pending_requests ?? 0, label: t("admin.stats.requests") },
+    { n: stats.active_members ?? 0, label: t("admin.stats.active") },
+    { n: stats.members ?? 0, label: t("admin.stats.users") },
+    { n: stats.brands ?? board.brands?.length ?? 0, label: t("admin.stats.brands") },
+    { n: stats.projects ?? 0, label: t("admin.stats.projects") },
+    { n: stats.files ?? 0, label: t("admin.stats.files") },
   ];
   return (
     <>
+      {board.mfa_elevated === false ? (
+        <p className="sa-banner" role="status">
+          {t("admin.mfaElevateHint")}
+        </p>
+      ) : null}
       <div className="sa-stats">
         {items.map((item) => (
           <div className="sa-stat" key={item.label}>

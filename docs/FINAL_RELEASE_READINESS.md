@@ -1,9 +1,10 @@
 # MEMENTOS OS — Final integration & production release readiness
 
 **QA update:** 2026-12-05 21:45 Asia/Ulaanbaatar  
-**Integrated commit:** `96e1b22` (`cursor/final-release-cc9a`)  
+**Integrated commit:** `cursor/final-release-cc9a` (tip advances with AAL board fix)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
+**+ security:** migration `62` AAL-splits `rpc_admin_control_board` (applied Singapore)  
 **Verdict:** **NO-GO — prepare for owner approval; do not promote production**
 
 Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
@@ -86,7 +87,7 @@ Retain current production URL until owner-approved cutover.
 | Migrations 58–61 present | **PASS** (`20261203031854` et al.) |
 | `rpc_project_approve` exists | **PASS** |
 | MFA on decide / brand memberships | **PASS** |
-| Control board AAL1 PII | **HOLD** — Security Review HIGH; needs Amka accept or narrow |
+| Control board AAL1 PII | **PASS (mitigated)** — mig 62: AAL1 = pending triage only; members/login/audit/org contacts need aal2 |
 | Auth signup email | **FAIL** — confirmation email send error |
 | Brands / projects / managers | brands=4, projects=0, managers=0, pending_regs=1 |
 | Prod SPA SHA | `648700d` main — **behind** final-release |
@@ -101,8 +102,7 @@ Retain current production URL until owner-approved cutover.
 3. **Clear WAF** on `mementos-app.vercel.app` **or** drop it; keep `mementosadmin.vercel.app` as Admin/workspace alias until cutover succeeds.  
 4. **Fix Auth email** (SMTP/Resend) so signup confirmation succeeds (TC-001).  
 5. **Seed** CEO/Manager/Employee/Client active memberships + sample projects **or** provide credentials for E2E.  
-6. **Decide Security HIGH:** narrow `rpc_admin_control_board` PII or accept AAL1 triage risk.  
-7. Do **not** promote until TC-001/002 + role E2E green on preview.
+6. Do **not** promote until TC-001/002 + role E2E green on preview.
 
 ---
 

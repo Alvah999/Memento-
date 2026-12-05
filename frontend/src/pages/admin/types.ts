@@ -23,22 +23,23 @@ export type MemberRow = {
 export type BrandRow = { id: string; name: string };
 
 export type Board = {
+  mfa_elevated?: boolean;
   organization?: {
     id: string;
     name: string;
-    email: string;
+    email?: string;
     phone?: string;
     timezone?: string;
     currency?: string;
   } | null;
   stats?: {
     pending_requests: number;
-    members: number;
-    active_members: number;
-    brands: number;
-    projects: number;
-    files: number;
-    audit_events: number;
+    members?: number;
+    active_members?: number;
+    brands?: number;
+    projects?: number;
+    files?: number;
+    audit_events?: number;
   };
   pending_registrations: PendingRow[];
   members: MemberRow[];

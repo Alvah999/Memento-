@@ -2,6 +2,8 @@ export const admin = {
   title: "Admin",
   approvals: "Approvals",
   needSupabase: "Admin console requires Supabase.",
+  mfaElevateHint:
+    "MFA required for member directory, phones, login telemetry, and audit. Pending registration triage stays available.",
   refresh: "Refresh",
   approve: "Approve",
   reject: "Reject",
