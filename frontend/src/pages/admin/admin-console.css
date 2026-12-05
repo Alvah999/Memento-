@@ -213,8 +213,10 @@
 }
 
 .sa-act {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
   border: 0;
   border-radius: 10px;
   display: grid;
@@ -227,6 +229,10 @@
 .sa-act.ok { color: #1f9d63; }
 .sa-act.bad { color: #d64545; }
 .sa-act:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.sa-act:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .sa-menu {
   position: relative;

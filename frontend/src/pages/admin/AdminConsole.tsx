@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   NavLink,
   Navigate,
@@ -39,6 +40,7 @@ import {
 import { supabaseAdminSetBrandMemberships } from "../../lib/supabase/mutations";
 import { AppearanceSwitcher } from "../../appearance";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
+import { MfaGateModal } from "../../components/MfaGateModal";
 import { MementosLogo } from "../../components/brand/MementosLogo";
 import { catchError, useApp } from "../../App";
 import { APPROVE_ROLES, Board, MemberRow, PendingRow, ROLES } from "./types";
@@ -309,8 +311,9 @@ function RequestsPanel({
   const [brandIds, setBrandIds] = useState<string[]>([]);
   const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
   const [mfaCode, setMfaCode] = useState("");
-  const [pendingDecide, setPendingDecide] = useState<null | (() => Promise<void>)>(null);
+  const pendingDecideRef = useRef<null | (() => Promise<void>)>(null);
   const [busy, setBusy] = useState(false);
+  const openRow = board.pending_registrations.find((row) => row.id === openId) || null;
 
   useEffect(() => {
     if (focusId) setOpenId(focusId);
@@ -318,6 +321,12 @@ function RequestsPanel({
 
   function toggleBrand(id: string) {
     setBrandIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function clearMfaGate() {
+    pendingDecideRef.current = null;
+    setMfaGate(null);
+    setMfaCode("");
   }
 
   async function runWithMfa(action: () => Promise<void>) {
@@ -328,7 +337,7 @@ function RequestsPanel({
         await action();
         return;
       }
-      setPendingDecide(() => action);
+      pendingDecideRef.current = action;
       setMfaGate(gate);
       setMfaCode("");
     } catch (error) {
@@ -339,7 +348,7 @@ function RequestsPanel({
   }
 
   async function completeMfa() {
-    if (!mfaGate || !pendingDecide) return;
+    if (!mfaGate || !pendingDecideRef.current) return;
     setBusy(true);
     try {
       if (mfaGate.kind === "enroll") {
@@ -347,10 +356,8 @@ function RequestsPanel({
       } else {
         await supabaseMfaVerifyChallenge(mfaCode);
       }
-      setMfaGate(null);
-      setMfaCode("");
-      const action = pendingDecide;
-      setPendingDecide(null);
+      const action = pendingDecideRef.current;
+      clearMfaGate();
       await action();
     } catch (error) {
       catchError(error, toast);
@@ -387,43 +394,92 @@ function RequestsPanel({
   return (
     <div className="sa-table-wrap">
       {mfaGate && (
-        <div className="sa-pop sa-mfa-gate" role="dialog" aria-label={t("admin.mfaPrompt")}>
-          <strong>{t("admin.mfaPrompt")}</strong>
-          {mfaGate.kind === "enroll" && (
-            <>
-              <p className="muted">{t("admin.mfaEnrollHint")}</p>
-              <div dangerouslySetInnerHTML={{ __html: mfaGate.enroll.qr }} />
-              <code className="muted">{mfaGate.enroll.secret}</code>
-            </>
-          )}
-          {mfaGate.kind === "challenge" && <p className="muted">{t("admin.mfaChallengeHint")}</p>}
-          <input
-            value={mfaCode}
-            onChange={(e) => setMfaCode(e.target.value)}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="000000"
-            aria-label={t("admin.mfaCode")}
-          />
-          <div className="sa-actions">
-            <button type="button" disabled={busy || mfaCode.trim().length < 6} onClick={() => void completeMfa()}>
-              {t("admin.confirm")}
-            </button>
+        <MfaGateModal
+          gate={mfaGate}
+          code={mfaCode}
+          busy={busy}
+          title={t("admin.mfaPrompt")}
+          enrollHint={t("admin.mfaEnrollHint")}
+          challengeHint={t("admin.mfaChallengeHint")}
+          codeLabel={t("admin.mfaCode")}
+          confirmLabel={t("admin.confirm")}
+          cancelLabel={t("admin.cancel")}
+          onCodeChange={setMfaCode}
+          onConfirm={() => void completeMfa()}
+          onCancel={clearMfaGate}
+        />
+      )}
+      {openRow &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="sa-modal-root" role="presentation">
             <button
               type="button"
-              className="ghost"
+              className="sa-modal-backdrop"
+              aria-label={t("admin.cancel")}
               disabled={busy}
-              onClick={() => {
-                setMfaGate(null);
-                setPendingDecide(null);
-                setMfaCode("");
-              }}
-            >
-              {t("admin.cancel")}
-            </button>
-          </div>
-        </div>
-      )}
+              onClick={() => setOpenId(null)}
+            />
+            <div className="sa-modal" role="dialog" aria-modal="true" aria-label={t("admin.approve")}>
+              <strong>{t("admin.approve")}</strong>
+              <p className="muted">
+                {openRow.name || "—"} · {openRow.email}
+              </p>
+              <select
+                value={role}
+                onChange={(e) => {
+                  setRole(e.target.value);
+                  setBrandIds([]);
+                  setBrandId("");
+                }}
+                aria-label={t("admin.col.role")}
+              >
+                {APPROVE_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+              {role === "manager" ? (
+                <div className="sa-brand-multi" role="group" aria-label={t("admin.col.brands")}>
+                  {(board.brands || []).map((b) => (
+                    <label key={b.id}>
+                      <input
+                        type="checkbox"
+                        checked={brandIds.includes(b.id)}
+                        onChange={() => toggleBrand(b.id)}
+                      />
+                      {b.name}
+                    </label>
+                  ))}
+                  {(board.brands || []).length === 0 && <span className="muted">{t("admin.noBrand")}</span>}
+                </div>
+              ) : (
+                <select
+                  value={brandId}
+                  onChange={(e) => setBrandId(e.target.value)}
+                  aria-label={t("admin.col.brand")}
+                >
+                  <option value="">{t("admin.noBrand")}</option>
+                  {(board.brands || []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div className="sa-modal-actions">
+                <button type="button" className="btn" disabled={busy} onClick={() => void approve(openRow)}>
+                  {t("admin.confirm")}
+                </button>
+                <button type="button" className="btn ghost" disabled={busy} onClick={() => setOpenId(null)}>
+                  {t("admin.cancel")}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
       <table className="sa-table">
         <thead>
           <tr>
@@ -446,7 +502,7 @@ function RequestsPanel({
                 <span className="sa-status warn" title="pending" />
               </td>
               <td>
-                <div className="sa-actions" style={{ position: "relative" }}>
+                <div className="sa-actions">
                   <button
                     type="button"
                     className="sa-act ok"
@@ -472,56 +528,6 @@ function RequestsPanel({
                   >
                     <X size={16} />
                   </button>
-                  {openId === row.id && (
-                    <div className="sa-pop" role="dialog" aria-label={t("admin.approve")}>
-                      <select
-                        value={role}
-                        onChange={(e) => {
-                          setRole(e.target.value);
-                          setBrandIds([]);
-                          setBrandId("");
-                        }}
-                        aria-label={t("admin.col.role")}
-                      >
-                        {APPROVE_ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                      {role === "manager" ? (
-                        <div className="sa-brand-multi" role="group" aria-label={t("admin.col.brands")}>
-                          {(board.brands || []).map((b) => (
-                            <label key={b.id}>
-                              <input
-                                type="checkbox"
-                                checked={brandIds.includes(b.id)}
-                                onChange={() => toggleBrand(b.id)}
-                              />
-                              {b.name}
-                            </label>
-                          ))}
-                          {(board.brands || []).length === 0 && <span className="muted">{t("admin.noBrand")}</span>}
-                        </div>
-                      ) : (
-                        <select
-                          value={brandId}
-                          onChange={(e) => setBrandId(e.target.value)}
-                          aria-label={t("admin.col.brand")}
-                        >
-                          <option value="">{t("admin.noBrand")}</option>
-                          {(board.brands || []).map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <button type="button" disabled={busy} onClick={() => void approve(row)}>
-                        {t("admin.confirm")}
-                      </button>
-                    </div>
-                  )}
                 </div>
               </td>
             </tr>

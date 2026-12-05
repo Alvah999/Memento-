@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { AccentSwitcher, AppearanceSwitcher } from "../appearance";
 import { changePassword } from "../lib/auth";
@@ -6,15 +6,19 @@ import { decideRegistration, getOrganizationSettings, updateOrganizationSettings
 import { dataBackend, getSupabase } from "../lib/supabase/client";
 import {
   supabaseMfaCancelEnroll,
+  supabaseMfaPrepareGate,
   supabaseMfaStartEnroll,
   supabaseMfaStatus,
   supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
+  type MfaGateNeed,
   type MfaStatus,
 } from "../lib/supabase/mfa";
 import { mn } from "../lib/mn";
 import { useT } from "../lib/i18n";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
+import { MfaGateModal } from "../components/MfaGateModal";
+import { MfaQr } from "../components/MfaQr";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
@@ -29,8 +33,60 @@ export function SettingsPage() {
   const [mfa, setMfa] = useState<MfaStatus | null>(null);
   const [mfaEnroll, setMfaEnroll] = useState<{ factorId: string; qr: string; secret: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
+  const [decideGate, setDecideGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
+  const [decideCode, setDecideCode] = useState("");
+  const [decideBusy, setDecideBusy] = useState(false);
+  const pendingDecideRef = useRef<null | (() => Promise<void>)>(null);
   const supabaseMode = dataBackend() === "supabase";
   const privileged = Boolean(me && (me.role === "super_admin" || me.role === "ceo"));
+
+  function clearDecideGate() {
+    pendingDecideRef.current = null;
+    setDecideGate(null);
+    setDecideCode("");
+  }
+
+  async function runRegistrationWithMfa(action: () => Promise<void>) {
+    if (!supabaseMode) {
+      await action();
+      return;
+    }
+    setDecideBusy(true);
+    try {
+      const gate = await supabaseMfaPrepareGate();
+      if (gate.kind === "ready") {
+        await action();
+        return;
+      }
+      pendingDecideRef.current = action;
+      setDecideGate(gate);
+      setDecideCode("");
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setDecideBusy(false);
+    }
+  }
+
+  async function completeDecideMfa() {
+    if (!decideGate || !pendingDecideRef.current) return;
+    setDecideBusy(true);
+    try {
+      if (decideGate.kind === "enroll") {
+        await supabaseMfaVerifyEnroll(decideGate.enroll.factorId, decideCode);
+      } else {
+        await supabaseMfaVerifyChallenge(decideCode);
+      }
+      const action = pendingDecideRef.current;
+      clearDecideGate();
+      await action();
+      setMfa(await supabaseMfaStatus());
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setDecideBusy(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -232,6 +288,7 @@ export function SettingsPage() {
                 <button
                   className="btn"
                   type="button"
+                  disabled={mfaCode.trim().length < 6}
                   onClick={async () => {
                     try {
                       setMfa(await supabaseMfaVerifyChallenge(mfaCode));
@@ -250,15 +307,21 @@ export function SettingsPage() {
           {mfaEnroll && (
             <>
               <p className="muted">QR эсвэл нууц код</p>
-              <div dangerouslySetInnerHTML={{ __html: mfaEnroll.qr }} />
+              <MfaQr qr={mfaEnroll.qr} className="sa-mfa-qr" />
               <code className="muted">{mfaEnroll.secret}</code>
               <Field label="Код">
-                <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" />
+                <input
+                  value={mfaCode}
+                  onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 8))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                />
               </Field>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
                   className="btn"
                   type="button"
+                  disabled={mfaCode.trim().length < 6}
                   onClick={async () => {
                     try {
                       await supabaseMfaVerifyEnroll(mfaEnroll.factorId, mfaCode);
@@ -319,28 +382,54 @@ export function SettingsPage() {
             {requests.filter((row) => row.status === "pending").length === 0 && (
               <p className="muted">Хүлээгдэж буй хүсэлт алга.</p>
             )}
+            {decideGate && (
+              <MfaGateModal
+                gate={decideGate}
+                code={decideCode}
+                busy={decideBusy}
+                title={t("admin.mfaPrompt")}
+                enrollHint={t("admin.mfaEnrollHint")}
+                challengeHint={t("admin.mfaChallengeHint")}
+                codeLabel={t("admin.mfaCode")}
+                confirmLabel={t("admin.confirm")}
+                cancelLabel={t("admin.cancel")}
+                onCodeChange={setDecideCode}
+                onConfirm={() => void completeDecideMfa()}
+                onCancel={clearDecideGate}
+              />
+            )}
             {requests
               .filter((row) => row.status === "pending")
               .map((row) => (
-                <p key={row.id}>
-                  {row.name} · {row.email}
+                <p key={row.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <span>
+                    {row.name} · {row.email}
+                  </span>
                   <button
                     className="btn"
-                    onClick={async () => {
-                      await decideRegistration(row.id, "approve", { role: "employee" });
-                      toast("Ажилтан эрхээр зөвшөөрлөө.");
-                      refresh();
-                      setRequests((prev) => prev.filter((item) => item.id !== row.id));
-                    }}
+                    type="button"
+                    disabled={decideBusy}
+                    onClick={() =>
+                      void runRegistrationWithMfa(async () => {
+                        await decideRegistration(row.id, "approve", { role: "employee" });
+                        toast("Ажилтан эрхээр зөвшөөрлөө.");
+                        refresh();
+                        setRequests((prev) => prev.filter((item) => item.id !== row.id));
+                      })
+                    }
                   >
                     Ажилтан
                   </button>
                   <button
                     className="btn ghost"
-                    onClick={async () => {
-                      await decideRegistration(row.id, "reject", { reason: "Одоогоор баг дүүрсэн." });
-                      setRequests((prev) => prev.filter((item) => item.id !== row.id));
-                    }}
+                    type="button"
+                    disabled={decideBusy}
+                    onClick={() =>
+                      void runRegistrationWithMfa(async () => {
+                        await decideRegistration(row.id, "reject", { reason: "Одоогоор баг дүүрсэн." });
+                        setRequests((prev) => prev.filter((item) => item.id !== row.id));
+                      })
+                    }
                   >
                     Татгалзах
                   </button>
