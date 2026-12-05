@@ -262,6 +262,31 @@ class RuleTests(TestCase):
         self.assertIsNone(foreign.project_id)
         self.assertEqual(foreign.brand_id, other_brand.id)
 
+    def test_manager_cannot_see_unscoped_work_report_from_multi_brand_author(self):
+        other_manager = self.make_user("mgr2@memento.mn", "manager")
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нөгөө", client_name="Нөгөө ХХК", contact_email="n@m.mn",
+            primary_manager=other_manager, created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=other_manager)
+        BrandMember.objects.create(brand=self.brand, user=self.employee)
+        BrandMember.objects.create(brand=other_brand, user=self.employee)
+        report = WrittenReport.objects.create(
+            organization=self.org,
+            kind="work",
+            project=None,
+            title="Олон брэндийн ажил",
+            body_html="<p>Энэ бол хангалттай урт тайлангийн бие юм.</p>",
+            status="submitted",
+            author=self.employee,
+        )
+        listed = self.as_user(other_manager).get("/api/v1/written-reports/?scope=inbox")
+        self.assertEqual(listed.status_code, 200)
+        ids = {row["id"] for row in listed.json()["results"]}
+        self.assertNotIn(str(report.id), ids)
+        detail = self.as_user(other_manager).get(f"/api/v1/written-reports/{report.id}/")
+        self.assertEqual(detail.status_code, 404)
+
     def test_archive_blocked_while_receivable(self):
         self.project.status = "done"
         self.project.save()

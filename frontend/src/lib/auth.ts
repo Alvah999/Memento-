@@ -12,15 +12,28 @@ import {
 } from "./supabase/services";
 
 /**
- * Clear leftover Django cookies without calling the Django API.
- * In Supabase mode we must not hit /auth/csrf or /auth/logout — those
- * produce noisy 404/CORS failures on Vercel and can race with JWT auth.
+ * Best-effort clear of non-HttpOnly leftovers. Django SESSION_COOKIE_HTTPONLY
+ * means `sessionid` cannot be expired from document.cookie — server logout is required.
  */
 function clearLegacyDjangoCookies(): void {
   if (typeof document === "undefined") return;
   const expire = "Max-Age=0; Path=/; SameSite=Lax";
   for (const name of ["sessionid", "csrftoken"]) {
     document.cookie = `${name}=; ${expire}`;
+  }
+}
+
+/**
+ * Expire the first-party Django session via POST /auth/logout/ (same-origin
+ * /api rewrite). Swallows bridge failures so Supabase JWT auth is never blocked.
+ */
+async function clearLegacyDjangoSession(): Promise<void> {
+  clearLegacyDjangoCookies();
+  try {
+    await ensureCsrf();
+    await api("/auth/logout/", { method: "POST" });
+  } catch {
+    /* Django bridge absent, already logged out, or CSRF unavailable */
   }
 }
 
@@ -130,7 +143,7 @@ export async function fetchMe(): Promise<Me | null> {
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 400)) {
         await supabaseSignOut().catch(() => undefined);
-        clearLegacyDjangoCookies();
+        await clearLegacyDjangoSession();
       }
       return null;
     }
@@ -151,7 +164,7 @@ export async function signIn(email: string, password: string): Promise<Me> {
     throw new ApiError(400, "Нууц үгээ оруулна уу.");
   }
   if (dataBackend() === "supabase") {
-    clearLegacyDjangoCookies();
+    await clearLegacyDjangoSession();
     return supabaseSignIn(normalizedEmail, password);
   }
   await ensureCsrf();
@@ -179,7 +192,7 @@ export async function updatePasswordAfterRecovery(password: string): Promise<voi
 export async function signOut(): Promise<void> {
   if (dataBackend() === "supabase") {
     await supabaseSignOut();
-    clearLegacyDjangoCookies();
+    await clearLegacyDjangoSession();
     return;
   }
   await api("/auth/logout/", { method: "POST" });
@@ -246,6 +259,6 @@ export async function prepareAuthTransport(): Promise<void> {
     await ensureCsrf();
   } else {
     getSupabase();
-    clearLegacyDjangoCookies();
+    await clearLegacyDjangoSession();
   }
 }
