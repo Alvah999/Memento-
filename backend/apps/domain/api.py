@@ -2029,6 +2029,7 @@ class WrittenReportAttachmentView(APIView):
     @guard
     def post(self, request, report_id):
         membership = membership_for(request.user)
+        require_permission(membership, "report.write")
         report = _written_report_visible_qs(membership).filter(id=report_id).select_related("project").first()
         if not report:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
@@ -2050,6 +2051,7 @@ class WrittenReportAttachmentView(APIView):
     @guard
     def delete(self, request, report_id, attachment_id):
         membership = membership_for(request.user)
+        require_permission(membership, "report.write")
         report = _written_report_visible_qs(membership).filter(id=report_id).first()
         if not report:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
