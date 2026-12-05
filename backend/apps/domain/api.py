@@ -887,6 +887,8 @@ class ApprovalActionView(APIView):
     @guard
     def post(self, request, approval_id, action):
         membership = membership_for(request.user)
+        # Parity with rpc_decide_approval → require_privileged_mfa().
+        require_privileged_mfa(membership)
         if not (
             has_permission(membership, "report.approve")
             or has_permission(membership, "project.approve")

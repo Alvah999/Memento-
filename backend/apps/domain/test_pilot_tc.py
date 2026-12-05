@@ -187,8 +187,8 @@ class PilotAcceptanceTests(TestCase):
         self.assertEqual(submitted.status_code, 200)
         approval = Approval.objects.get(task_id=task_id, status="pending")
 
-        # TC-007 Revision (CEO as privileged manager)
-        revised = self.as_user(self.ceo).post(
+        # TC-007 Revision (manager; CEO needs MFA / Supabase path for approval actions)
+        revised = self.as_user(self.manager).post(
             f"/api/v1/approvals/{approval.id}/request-revision/",
             {"reason": "Tighten headline"},
             format="json",
@@ -205,8 +205,8 @@ class PilotAcceptanceTests(TestCase):
         self.assertEqual(resubmitted.status_code, 200)
         approval2 = Approval.objects.get(task_id=task_id, status="pending")
 
-        # TC-009 Task approval (CEO)
-        decided = self.as_user(self.ceo).post(f"/api/v1/approvals/{approval2.id}/approve/", {}, format="json")
+        # TC-009 Task approval (manager; CEO/Super Admin need MFA / Supabase path)
+        decided = self.as_user(self.manager).post(f"/api/v1/approvals/{approval2.id}/approve/", {}, format="json")
         self.assertEqual(decided.status_code, 200)
         self.assertEqual(Task.objects.get(id=task_id).status, "done")
 

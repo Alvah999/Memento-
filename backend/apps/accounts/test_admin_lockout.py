@@ -5,7 +5,10 @@ from apps.accounts.lockout import LOCKOUT_LIMIT, LOCKOUT_MESSAGE
 from apps.accounts.models import LoginAttempt
 
 
-@override_settings(ALLOWED_HOSTS=["testserver", "localhost", "127.0.0.1"])
+@override_settings(
+    ALLOWED_HOSTS=["testserver", "localhost", "127.0.0.1"],
+    ALLOW_DJANGO_ADMIN=True,
+)
 class AdminLoginLockoutTests(TestCase):
     def setUp(self):
         User = get_user_model()
