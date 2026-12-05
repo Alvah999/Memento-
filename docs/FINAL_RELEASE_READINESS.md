@@ -4,7 +4,7 @@
 **Integrated commit:** `cursor/final-release-cc9a` @ tip (mig 66 + ACL/RBAC/completion + admin lockout / decide atomic)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
-**+ security:** migs `62`–`67`; Django ACL + completion/decide atomicity; admin lockout non-staff fix; hide archived attachment links  
+**+ security:** migs `62`–`68`; Django ACL + completion/decide atomicity; admin lockout non-staff fix; hide archived attachment links  
 **Verdict:** **NO-GO for production promotion** — TC-001/seed/WAF/security follow-ups landed; `mementos.vercel.app` still off-team; TC-002 live MFA approval still blocked; owner cutover required
 
 Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
@@ -13,7 +13,7 @@ Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
 
 ## Executive summary
 
-Final release branch consolidates the approved stack (#28 lineage through #41 on theme-accent), Super Admin MFA/multi-brand (PR #43 tip), and pilot UI themes (PR #44). Frontend build **PASS**. Django domain suite **31 OK**. Singapore migrations through **67**.
+Final release branch consolidates the approved stack (#28 lineage through #41 on theme-accent), Super Admin MFA/multi-brand (PR #43 tip), and pilot UI themes (PR #44). Frontend build **PASS**. Django domain suite **31 OK**. Singapore migrations through **68**.
 
 Brevo SMTP unblocked Auth confirmation. TC-001 **PASS** with real verify; pending request re-verified. Pilot CEO/employee/client memberships + sample project seeded (`in_progress`). WAF deny cleared on `mementos-app.vercel.app`. Live CEO `rpc_project_approve` **PASS** after mig 65. Security/Bugbot ACL + completion defects **PASS** (tests + mig 66).
 
@@ -64,7 +64,7 @@ Retain current production URL until owner-approved cutover.
 | Separate app URLs | **PARTIAL** | `mementosadmin` + `mementos-app` OK; **`mementos.vercel.app` still off-team** |
 | Frontend build | **PASS** | `/opt/cursor/artifacts/final_frontend_build.log` |
 | Django domain + lockout tests | **PASS** | 36 OK — `/opt/cursor/artifacts/domain_tests_full.log` |
-| Security follow-up | **PASS** | mig 66–67 + ACL/RBAC/completion/decide/lockout/report-link — `/opt/cursor/artifacts/security_followup_evidence.md` |
+| Security follow-up | **PASS** | mig 66–68 + ACL/RBAC/completion/decide/lockout/report-link — `/opt/cursor/artifacts/security_followup_evidence.md` |
 | Tip Security Review | **PASS (reviewed)** | [Security Review](bc-04b9dde8-bf4b-5845-bd52-a3960019be33) — prior findings mitigated; no new MEDIUM/HIGH on reviewed set |
 | Tip Bugbot | **PASS (dispositioned)** | [Bugbot](bc-6ca7f350-3043-5375-b43d-90fe06cd2341) HIGH/MEDIUM fixed except dual-run brand create form **HOLD** |
 | CI (PR #47) | **PENDING tip** | re-run after tip push |
@@ -76,9 +76,10 @@ Retain current production URL until owner-approved cutover.
 | Check | Result |
 |-------|--------|
 | Singapore healthy | **PASS** |
-| Migrations 58–67 | **PASS** (67 applied this pass) |
+| Migrations 58–68 | **PASS** (68 applied this pass) |
 | `rpc_project_approve` | **PASS** (live CEO) |
 | Control board AAL1 PII | **PASS** — mig 62–64 |
+| Profiles PostgREST SELECT (exec) | **PASS** — mig 68 aal2 for super_admin/ceo directory |
 | Auth signup email | **PASS** — Brevo SMTP |
 | Brands / projects / roles | brands=4, project `Pilot Blush Launch` `in_progress`, five active roles |
 | Pending regs | qa01 only (`c76ce19f-…`) |
