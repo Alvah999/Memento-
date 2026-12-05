@@ -1,10 +1,10 @@
 # MEMENTOS OS — Final integration & production release readiness
 
-**QA update:** 2026-12-05 21:45 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` (tip advances with AAL board fix)  
+**QA update:** 2026-12-05 21:55 Asia/Ulaanbaatar  
+**Integrated commit:** `cursor/final-release-cc9a` (tip advances with AAL + attachment ACL)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
-**+ security:** migration `62` AAL-splits `rpc_admin_control_board` (applied Singapore)  
+**+ security:** migration `62` AAL-splits `rpc_admin_control_board` (applied Singapore); Django `_visible_attachments_for_ids` uses `_visible_attachment` ACL  
 **Verdict:** **NO-GO — prepare for owner approval; do not promote production**
 
 Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
@@ -71,7 +71,7 @@ Retain current production URL until owner-approved cutover.
 | TC-011 Project complete | **PASS (L)** | Manager `request-completion` → CEO `complete` |
 | Roles five-way live | **BLOCKED** | Only active membership: `aaminkhuslen@gmail.com` super_admin |
 | Multi-brand Manager | **BLOCKED** | managers=0; `rpc_admin_set_brand_memberships` MFA present |
-| Super Admin Dashboard | **PASS (code)** / **BLOCKED (auth E2E)** | `/admin` console in tree; Security HIGH still open on AAL1 `rpc_admin_control_board` PII |
+| Super Admin Dashboard | **PASS (code)** / **BLOCKED (auth E2E)** | `/admin` console; AAL1 board PII mitigated (mig 62); live MFA E2E still blocked |
 | Shared auth/DB/storage | **PASS (design)** | Single Singapore project `rtlmuclxvwdmoziwnzri`; SPA + admin same backend |
 | Separate app URLs | **FAIL / BLOCKED** | `mementos.vercel.app` not attached to team `mementos-admin` project; `mementos-app` WAF 403 |
 | Frontend build | **PASS** | `/opt/cursor/artifacts/final_frontend_build.log` |
@@ -97,7 +97,7 @@ Retain current production URL until owner-approved cutover.
 
 ## Remaining blockers & owner actions
 
-1. **Approve cutover** of `cursor/final-release-cc9a` @ `96e1b22` → production aliases (explicit).  
+1. **Approve cutover** of `cursor/final-release-cc9a` (tip after AAL+ACL security fixes) → production aliases (explicit).  
 2. **Attach / create** `mementos.vercel.app` under the same Singapore SPA deployment (or document intentional second project + env parity).  
 3. **Clear WAF** on `mementos-app.vercel.app` **or** drop it; keep `mementosadmin.vercel.app` as Admin/workspace alias until cutover succeeds.  
 4. **Fix Auth email** (SMTP/Resend) so signup confirmation succeeds (TC-001).  

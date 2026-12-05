@@ -688,16 +688,16 @@ class TaskStartView(APIView):
 
 
 def _visible_attachments_for_ids(membership, ids):
+    """Authorize each id with the same project/brand/uploader ACL as downloads."""
     if not ids:
         return []
-    qs = Attachment.objects.filter(
-        organization=membership.organization,
-        archived=False,
-        id__in=ids,
-    )
-    rows = list(qs)
-    if len(rows) != len(set(str(value) for value in ids)):
-        raise ApiError(403, "forbidden", "Зарим файлд хандах эрхгүй.")
+    unique = list(dict.fromkeys(str(value) for value in ids))
+    rows = []
+    for attachment_id in unique:
+        row = _visible_attachment(membership, attachment_id)
+        if row.archived:
+            raise ApiError(403, "forbidden", "Зарим файлд хандах эрхгүй.")
+        rows.append(row)
     return rows
 
 

@@ -145,6 +145,27 @@ class RuleTests(TestCase):
         self.task.refresh_from_db()
         self.assertEqual(self.task.status, "revision")
 
+    def test_submit_review_rejects_foreign_brand_attachment(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Бусад", client_name="Бусад ХХК", contact_email="o@m.mn",
+            primary_manager=self.admin, created_by=self.admin,
+        )
+        foreign = Attachment.objects.create(
+            organization=self.org, brand=other_brand, name="Гадаад", kind="link",
+            external_url="https://example.com/foreign", uploaded_by=self.admin,
+        )
+        self.task.checklist.update(is_done=True)
+        response = self.as_user(self.employee).post(
+            f"/api/v1/tasks/{self.task.id}/submit-review/",
+            {"attachment_ids": [str(foreign.id)]},
+            format="json",
+        )
+        self.assertIn(response.status_code, (403, 404))
+        self.assertFalse(foreign.project_id)
+        foreign.refresh_from_db()
+        self.assertIsNone(foreign.project_id)
+        self.assertIsNone(foreign.task_id)
+
     def test_archive_blocked_while_receivable(self):
         self.project.status = "done"
         self.project.save()
