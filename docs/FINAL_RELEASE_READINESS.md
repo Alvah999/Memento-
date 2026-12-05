@@ -63,7 +63,7 @@ Retain current production URL until owner-approved cutover.
 | Super Admin Dashboard | **PASS (code)** / **BLOCKED (aal2 E2E)** | |
 | Separate app URLs | **PARTIAL** | `mementosadmin` + `mementos-app` OK; **`mementos.vercel.app` still off-team** |
 | Frontend build | **PASS** | `/opt/cursor/artifacts/final_frontend_build.log` |
-| Django domain tests | **PASS** | 32 OK + admin lockout 3 OK — `/opt/cursor/artifacts/domain_tests_full.log` |
+| Django domain + lockout tests | **PASS** | 35 OK — `/opt/cursor/artifacts/domain_tests_full.log` |
 | Security follow-up | **PASS** | mig 66 + ACL/RBAC/completion/decide/lockout — `/opt/cursor/artifacts/security_followup_evidence.md` |
 | Tip Security Review | **PASS (reviewed)** | [Security Review](bc-04b9dde8-bf4b-5845-bd52-a3960019be33) — prior findings mitigated; no new MEDIUM/HIGH on reviewed set |
 | Tip Bugbot | **PASS (dispositioned)** | [Bugbot](bc-6ca7f350-3043-5375-b43d-90fe06cd2341) HIGH/MEDIUM fixed except dual-run brand create form **HOLD** |
