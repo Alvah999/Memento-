@@ -414,7 +414,6 @@ export type AttachmentListRow = {
   id: string;
   name: string;
   kind: string;
-  mime?: string;
   url: string;
   mime?: string;
   size?: number;
@@ -515,9 +514,8 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
       id: String(row.id),
       name,
       kind,
-      mime: guessAttachmentMime(name),
       url: String(row.external_url || ""),
-      mime: row.mime ? String(row.mime) : undefined,
+      mime: row.mime ? String(row.mime) : guessAttachmentMime(name),
       size: typeof row.size === "number" ? row.size : undefined,
       version: typeof row.version === "number" ? row.version : undefined,
       task_id: row.task_id ? String(row.task_id) : null,
