@@ -2041,7 +2041,7 @@ class WrittenReportAttachmentView(APIView):
     @guard
     def post(self, request, report_id):
         membership = membership_for(request.user)
-        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        report = _written_report_visible_qs(membership).filter(id=report_id).select_related("project").first()
         if not report:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
         if report.author_id != request.user.id and membership.role != "super_admin":
@@ -2051,6 +2051,11 @@ class WrittenReportAttachmentView(APIView):
         attachment = _visible_attachment(membership, request.data.get("attachment_id"))
         if not attachment or attachment.archived:
             raise ApiError(404, "not_found", "Файл олдсонгүй.")
+        if report.project_id:
+            _bind_attachment_to_project(attachment, report.project)
+        elif attachment.project_id or attachment.brand_id:
+            # Unscoped work reports may only link unscoped attachments.
+            raise ApiError(403, "forbidden", "Өөр брэндийн файлыг холбохгүй.")
         WrittenReportAttachment.objects.get_or_create(report=report, attachment=attachment)
         return Response(_written_report_payload(report, detailed=True))
 

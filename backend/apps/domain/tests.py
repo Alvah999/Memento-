@@ -30,6 +30,7 @@ from apps.domain.models import (
     ProjectMember,
     Task,
     WrittenReport,
+    WrittenReportAttachment,
 )
 
 
@@ -230,6 +231,36 @@ class RuleTests(TestCase):
         self.assertEqual(report.status, "draft")
         self.project.refresh_from_db()
         self.assertEqual(self.project.status, "in_progress")
+
+    def test_report_rejects_cross_brand_evidence_link(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нөгөө", client_name="Нөгөө ХХК", contact_email="n@m.mn",
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=self.manager)
+        foreign = Attachment.objects.create(
+            organization=self.org, brand=other_brand, name="Гадаад нотлох", kind="link",
+            external_url="https://example.com/evidence", uploaded_by=self.manager,
+        )
+        report = WrittenReport.objects.create(
+            organization=self.org,
+            kind="project_completion",
+            project=self.project,
+            title="Нотлох тайлан",
+            body_html="<p>Энэ бол хангалттай урт тайлангийн бие юм.</p>",
+            status="draft",
+            author=self.manager,
+        )
+        response = self.as_user(self.manager).post(
+            f"/api/v1/written-reports/{report.id}/attachments/",
+            {"attachment_id": str(foreign.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(WrittenReportAttachment.objects.filter(report=report, attachment=foreign).exists())
+        foreign.refresh_from_db()
+        self.assertIsNone(foreign.project_id)
+        self.assertEqual(foreign.brand_id, other_brand.id)
 
     def test_archive_blocked_while_receivable(self):
         self.project.status = "done"
