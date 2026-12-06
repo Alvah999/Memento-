@@ -1,11 +1,11 @@
 # MEMENTOS OS — Final integration & production release readiness
 
-**QA update:** 2026-12-05 23:45 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` @ tip (mig 66 + ACL/RBAC/completion + admin lockout / decide atomic)  
+**QA update:** 2026-12-06 09:50 Asia/Ulaanbaatar  
+**Integrated commit:** `cursor/final-release-cc9a` @ `f94a9e5` (mig 66–72 + MFA UI/recovery lockdown)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
-**+ security:** migs `62`–`72`; Django ACL + completion/decide atomicity; admin lockout non-staff fix; hide archived attachment links  
-**Verdict:** **NO-GO for production promotion** — TC-001/seed/WAF/security follow-ups landed; `mementos.vercel.app` still off-team; TC-002 live MFA approval still blocked; owner cutover required
+**+ security:** migs `62`–`72`; Django ACL + completion/decide atomicity; admin lockout non-staff fix; hide archived attachment links; AAL1 Auth Admin MFA delete bypass removed  
+**Verdict:** **NO-GO for production promotion** — TC-001/TC-002 PASS; `mementos.vercel.app` still off-team; owner cutover required
 
 Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
 
@@ -41,7 +41,7 @@ Retain current production URL until owner-approved cutover.
 |-----------------|--------|--------------------------|--------|
 | #28–#41 stack | UI / deploy / admin / lifecycle / files / pilot | Via theme-accent + tip | **PASS (code/L)** |
 | #42 QA readiness | PILOT_READINESS | On `main` | **PASS** |
-| #43 MFA + multi-brand | Migrations 58–61 + UI | Cherry-picked; SG applied | **PASS (SQL+code)** / **BLOCKED (MFA E2E approve)** |
+| #43 MFA + multi-brand | Migrations 58–61 + UI | Cherry-picked; SG applied | **PASS (SQL+code+E2E approve)** |
 | #44 Pilot UI themes | Four themes / mobile | Cherry-picked | **PASS (build)** |
 | #46 Prior integrate 01+03 | Preview only | Superseded | **HOLD** |
 
@@ -52,7 +52,7 @@ Retain current production URL until owner-approved cutover.
 | ID | Result | Evidence |
 |----|--------|----------|
 | TC-001 Registration | **PASS (P)** | Signup HTTP 200; Brevo; real `/verify`; pending `c76ce19f-…` re-verified; `/opt/cursor/artifacts/tc001_pass_evidence.md`, `tc001_pending_reverify.md` |
-| TC-002 Registration approval | **BLOCKED (P)** / **PASS (SQL)** | Needs Super Admin **aal2** session; `rpc_registration_decide` MFA-gated |
+| TC-002 Registration approval | **PASS (P)** | Owner re-enrolled TOTP `1955fb9d-…`, AAL2 via MFA-gated decide; qa01 `c76ce19f-…` **approved** → `ceo` active; evidence `/opt/cursor/artifacts/mfa_admin_recovery.md` |
 | TC-003 Project create | **PASS (L)** / **PASS (seed P)** | Seed project `Pilot Blush Launch` present |
 | TC-004 CEO project approve | **PASS (L)** / **PASS (P)** | Live CEO JWT → `rpc_project_approve` → `in_progress` after mig 65 |
 | TC-005–009 Task path | **PASS (L)** | `test_pilot_tc` / workflow |
@@ -60,7 +60,7 @@ Retain current production URL until owner-approved cutover.
 | TC-011 Project complete | **PASS (L)** | Completion submit atomicity regression OK |
 | Roles five-way live | **PASS (seed)** | super_admin, ceo, manager, employee, client active |
 | Multi-brand Manager | **PASS (seed)** | `aalvah31@gmail.com` on all 4 brands |
-| Super Admin Dashboard | **PASS (code)** / **BLOCKED (aal2 E2E)** | |
+| Super Admin Dashboard | **PASS (code)** / **PASS (aal2 E2E via TC-002)** | |
 | Separate app URLs | **PARTIAL** | `mementosadmin` + `mementos-app` OK; **`mementos.vercel.app` still off-team** |
 | Frontend build | **PASS** | `/opt/cursor/artifacts/final_frontend_build.log` |
 | Django domain + lockout tests | **PASS** | 37 OK — `/opt/cursor/artifacts/domain_tests_full.log` |
@@ -84,7 +84,7 @@ Retain current production URL until owner-approved cutover.
 | Django report decide MFA | **PASS** — ceo/super_admin → `mfa_required` (Supabase path) |
 | Auth signup email | **PASS** — Brevo SMTP |
 | Brands / projects / roles | brands=4, project `Pilot Blush Launch` `in_progress`, five active roles |
-| Pending regs | qa01 only (`c76ce19f-…`) |
+| Pending regs | **0** — qa01 (`c76ce19f-…`) approved ceo |
 | Prod SPA SHA | `648700d` main — **behind** final-release |
 | Advisors (security) | INFO/WARN only (search_path, SECURITY DEFINER execute, leaked-password protection off) — no CRITICAL stop from this pass |
 
@@ -94,9 +94,8 @@ Retain current production URL until owner-approved cutover.
 
 1. **Approve cutover** of `cursor/final-release-cc9a` tip → production aliases (explicit).  
 2. **Move** `mementos.vercel.app` from other Vercel team/project onto `mementos-admin` (409 owned-on-other-team).  
-3. **TC-002:** Super Admin completes MFA (aal2) and decides pending qa01 (`c76ce19f-…`).  
-4. Optional: keep omega / `mementos-admin-app` WAF denies (intentional).  
-5. Do **not** promote until owner signs cutover after domain move + TC-002.
+3. Optional: keep omega / `mementos-admin-app` WAF denies (intentional).  
+4. Do **not** promote until owner signs cutover after domain move.
 
 ---
 
@@ -104,5 +103,5 @@ Retain current production URL until owner-approved cutover.
 
 | Role | Status |
 |------|--------|
-| QA / integration | **NO-GO for prod promote** — security follow-ups closed; domain + MFA approval + cutover remain |
+| QA / integration | **NO-GO for prod promote** — TC-001/002 + MFA recovery closed; domain move + cutover remain |
 | Owner production approval | **Required** |
