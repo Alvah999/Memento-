@@ -2104,8 +2104,9 @@ class ReportView(APIView):
         elif kind in {"projects", "tasks"}:
             require_permission(membership, "report.write")
         elif kind == "employees":
-            # Account directory / employee roster — Super Admin only (privacy).
+            # Account directory PII — Super Admin + AAL2 (parity with rpc_report_employees_directory).
             require_roles(membership, {"super_admin"})
+            require_privileged_mfa(membership)
         elif kind in {"brands", "finance", "combined"}:
             require_roles(membership, MANAGERS)
         else:

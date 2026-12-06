@@ -728,6 +728,7 @@ class RuleTests(TestCase):
         for user in (ceo, self.manager, self.employee, self.client):
             denied = self.as_user(user).get("/api/v1/reports/employees/")
             self.assertEqual(denied.status_code, 403, user.email)
+            self.assertEqual(denied.json()["error"]["code"], "forbidden", user.email)
             export = self.as_user(user).get("/api/v1/reports/employees/?format=xlsx")
             self.assertEqual(export.status_code, 403, user.email)
             self.assertNotIn(
@@ -735,18 +736,15 @@ class RuleTests(TestCase):
                 (export.get("Content-Type") or ""),
                 user.email,
             )
-        allowed = self.as_user(self.admin).get("/api/v1/reports/employees/")
-        self.assertEqual(allowed.status_code, 200)
-        payload = allowed.json()
-        self.assertEqual(payload["header"], ["Нэр", "Имэйл", "Эрх", "Төлөв"])
-        emails = [row[1] for row in payload["rows"]]
-        self.assertIn(self.admin.email, emails)
-        self.assertIn(self.manager.email, emails)
-        self.assertIn(self.employee.email, emails)
-        self.assertNotIn(self.client.email, emails)
+        # Django cookie sessions have no AAL — fail closed like sibling privileged PII reads.
+        # Live directory export is via Supabase rpc_report_employees_directory under AAL2.
+        sa_denied = self.as_user(self.admin).get("/api/v1/reports/employees/")
+        self.assertEqual(sa_denied.status_code, 403)
+        self.assertEqual(sa_denied.json()["error"]["code"], "mfa_required")
         sa_xlsx = self.as_user(self.admin).get("/api/v1/reports/employees/?format=xlsx")
-        self.assertEqual(sa_xlsx.status_code, 200)
-        self.assertIn("spreadsheetml", sa_xlsx.get("Content-Type") or "")
+        self.assertEqual(sa_xlsx.status_code, 403)
+        self.assertEqual(sa_xlsx.json()["error"]["code"], "mfa_required")
+        self.assertNotIn("spreadsheetml", sa_xlsx.get("Content-Type") or "")
         # Other authorized reports + project reporting remain available.
         self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/finance/").status_code, 200)
         self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/brands/").status_code, 200)
