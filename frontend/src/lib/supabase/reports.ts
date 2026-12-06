@@ -1,5 +1,4 @@
-import { getSupabase } from "./client";
-import { mapSupabaseError } from "./errors";
+import { callRpc } from "./rpc";
 
 export type WrittenReportKind = "work" | "project_completion";
 export type WrittenReportStatus = "draft" | "submitted" | "revision" | "approved";
@@ -50,9 +49,7 @@ export type WrittenReportDetail = WrittenReportListItem & {
 };
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getSupabase().rpc(name as never, args as never);
-  if (error) mapSupabaseError(error);
-  return data as T;
+  return callRpc<T>(name, args);
 }
 
 export async function supabaseListWrittenReports(
