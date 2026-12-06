@@ -1,11 +1,11 @@
 # MEMENTOS OS — Final integration & production release readiness
 
-**QA update:** 2026-12-06 09:50 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` @ `f94a9e5` (mig 66–72 + MFA UI/recovery lockdown)  
+**QA update:** 2026-12-06 10:00 Asia/Ulaanbaatar  
+**Integrated commit:** `cursor/final-release-cc9a` @ `c22835b` (mig 66–73 + MFA UI/recovery + Django decide MFA)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
-**+ security:** migs `62`–`72`; Django ACL + completion/decide atomicity; admin lockout non-staff fix; hide archived attachment links; AAL1 Auth Admin MFA delete bypass removed  
-**Verdict:** **NO-GO for production promotion** — TC-001/TC-002 PASS; `mementos.vercel.app` still off-team; owner cutover required
+**+ security:** migs `62`–`73`; Django ACL + completion/decide atomicity; admin lockout; AAL1 Auth Admin MFA delete bypass removed; Django registration decide MFA-gated  
+**Verdict:** **NO-GO for production promotion** — TC-001/TC-002 + CI/Bugbot/Security **PASS**; `mementos.vercel.app` still off-team; owner cutover required
 
 Classification: `PASS` | `FAIL` | `BLOCKED` | `UNTESTED`
 
@@ -65,9 +65,9 @@ Retain current production URL until owner-approved cutover.
 | Frontend build | **PASS** | `/opt/cursor/artifacts/final_frontend_build.log` |
 | Django domain + lockout tests | **PASS** | 37 OK — `/opt/cursor/artifacts/domain_tests_full.log` |
 | Security follow-up | **PASS** | mig 66–72 + ACL/RBAC/completion/decide/lockout/report-link — `/opt/cursor/artifacts/security_followup_evidence.md` |
-| Tip Security Review | **PASS (reviewed)** | [Security Review](bc-04b9dde8-bf4b-5845-bd52-a3960019be33) — prior findings mitigated; no new MEDIUM/HIGH on reviewed set |
-| Tip Bugbot | **PASS (dispositioned)** | [Bugbot](bc-6ca7f350-3043-5375-b43d-90fe06cd2341) HIGH/MEDIUM fixed except dual-run brand create form **HOLD** |
-| CI (PR #47) | **PASS** @ `2143591` | tip green; follow-up tip pending after mig 71 |
+| Tip Security Review | **PASS** | Post-`c22835b`: no HIGH/MEDIUM; Django decide MFA + Auth Admin delete lockdown confirmed |
+| Tip Bugbot | **PASS** | Post-`c22835b`: no bugs |
+| CI (PR #47) | **PASS** @ `c22835b` | frontend + docs-guard + migrations-and-smoke green |
 
 ---
 
@@ -103,5 +103,5 @@ Retain current production URL until owner-approved cutover.
 
 | Role | Status |
 |------|--------|
-| QA / integration | **NO-GO for prod promote** — TC-001/002 + MFA recovery closed; domain move + cutover remain |
+| QA / integration | **NO-GO for prod promote** — acceptance/CI/Bugbot/Security clear; domain move + explicit cutover remain |
 | Owner production approval | **Required** |
