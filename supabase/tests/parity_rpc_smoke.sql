@@ -51,6 +51,9 @@ select has_function_privilege('authenticated', 'public.rpc_report_employees_dire
 select not has_function_privilege('anon', 'public.rpc_report_employees_directory()', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_create_project(uuid, text, uuid, date, date, uuid[], numeric, text)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_create_project(uuid, text, uuid, date, date, uuid[], numeric, text)', 'execute');
+-- Project create is RPC-only (app.project_rpc); trigger helper not callable by API roles.
+select not has_function_privilege('authenticated', 'public.projects_enforce_mutations()', 'execute');
+select not has_function_privilege('anon', 'public.projects_enforce_mutations()', 'execute');
 
 select not has_function_privilege('anon', 'public.rpc_task_start(uuid)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_task_submit_review(uuid, text, uuid[])', 'execute');
