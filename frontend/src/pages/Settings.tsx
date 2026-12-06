@@ -40,6 +40,8 @@ export function SettingsPage() {
   const pendingDecideRef = useRef<null | (() => Promise<void>)>(null);
   const supabaseMode = dataBackend() === "supabase";
   const privileged = Boolean(me && (me.role === "super_admin" || me.role === "ceo"));
+  // MFA manager is available to every active role (session enrollment policy).
+  const showMfaManager = Boolean(me && supabaseMode);
 
   function clearDecideGate() {
     pendingDecideRef.current = null;
@@ -290,7 +292,7 @@ export function SettingsPage() {
           </button>
         </form>
       </div>
-      {supabaseMode && privileged && (
+      {showMfaManager && (
         <article className="card" style={{ marginTop: 16 }}>
           <MfaManagerPanel
             toast={toast}

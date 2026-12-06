@@ -492,8 +492,8 @@ class ProjectActionView(APIView):
         # Lifecycle: Pending(planned) → Active(in_progress) → Review → Completed(done)
         # Review → Revisions(revision) → Review; Super Admin may override via approve/start.
         if action in {"start", "approve"}:
-            # Parity with rpc_project_approve → require_privileged_mfa().
-            require_privileged_mfa(membership)
+            # Dual-run Django cookies have no AAL; SoR enforces session AAL2 on RPC.
+            # No per-action TOTP prompt here — tip SPA elevates at login.
             require_permission(membership, "project.approve")
             if project.status != "planned" or project.archived:
                 raise ApiError(422, "invalid_state", "Зөвхөн хүлээгдэж буй төслийг идэвхжүүлнэ.")
@@ -511,8 +511,6 @@ class ProjectActionView(APIView):
                 raise ApiError(422, "pending_approval", "Хүлээгдэж буй хяналттай тул хаахгүй.")
             project.status = "review"
         elif action == "request-revisions":
-            # Parity with rpc_project_request_revisions → require_privileged_mfa().
-            require_privileged_mfa(membership)
             require_permission(membership, "project.approve")
             reason = (request.data.get("reason") or "").strip()
             if not reason:
@@ -521,8 +519,6 @@ class ProjectActionView(APIView):
                 raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг засварт буцаана.")
             project.status = "revision"
         elif action == "complete":
-            # Parity with rpc_project_complete → require_privileged_mfa().
-            require_privileged_mfa(membership)
             require_permission(membership, "project.approve")
             if project.status != "review" or project.archived:
                 raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
@@ -531,7 +527,6 @@ class ProjectActionView(APIView):
             project.status = "done"
             project.completed_at = timezone.now()
         elif action == "archive":
-            require_privileged_mfa(membership)
             require_roles(membership, {"super_admin", "ceo"})
             if project.status != "done":
                 raise ApiError(422, "invalid_state", "Дууссан төслийг л архивлана.")
@@ -911,8 +906,6 @@ class ApprovalActionView(APIView):
     @guard
     def post(self, request, approval_id, action):
         membership = membership_for(request.user)
-        # Parity with rpc_decide_approval → require_privileged_mfa().
-        require_privileged_mfa(membership)
         if not (
             has_permission(membership, "report.approve")
             or has_permission(membership, "project.approve")
@@ -1982,8 +1975,6 @@ class WrittenReportDecideView(APIView):
     @guard
     def post(self, request, report_id):
         membership = membership_for(request.user)
-        # Parity with rpc_report_decide → require_privileged_mfa().
-        require_privileged_mfa(membership)
         report = _written_report_visible_qs(membership).filter(id=report_id).first()
         if report is None:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")

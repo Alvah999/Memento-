@@ -187,3 +187,23 @@ export async function supabaseMfaPrepareGate(): Promise<MfaGateNeed> {
   const enroll = await supabaseMfaStartEnroll();
   return { kind: "enroll", status, enroll };
 }
+
+/**
+ * Session policy: every active role enrolls once and verifies AAL2 at auth time.
+ * Throws ApiError(428) with `.gate` when enroll/challenge is still required.
+ */
+export class MfaSessionPendingError extends ApiError {
+  gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>;
+  me?: import("../../api").Me;
+  constructor(gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>, me?: import("../../api").Me) {
+    super(428, gate.kind === "enroll" ? "MFA enrollment required." : "MFA verification required.");
+    this.gate = gate;
+    this.me = me;
+  }
+}
+
+export async function ensureSessionMfa(me?: import("../../api").Me): Promise<MfaStatus> {
+  const gate = await supabaseMfaPrepareGate();
+  if (gate.kind === "ready") return gate.status;
+  throw new MfaSessionPendingError(gate, me);
+}

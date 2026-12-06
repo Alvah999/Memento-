@@ -137,15 +137,16 @@ def require_permission(membership, permission: str):
 
 def require_privileged_mfa(membership):
     """
-    Mirror public.require_privileged_mfa(): Super Admin / CEO need AAL2.
-    Django cookie sessions have no AAL — block and force the Supabase MFA path.
+    Sensitive security ops only (registration decide, account-directory PII).
+    Django cookies have no AAL — fail closed and force the Supabase AAL2 path.
+    Ordinary approvals / project lifecycle must NOT call this.
     """
-    if membership.role in {"super_admin", "ceo"}:
-        raise ApiError(
-            403,
-            "mfa_required",
-            "Энэ үйлдэлд MFA шаардлагатай — Supabase сесс ашиглана уу.",
-        )
+    del membership  # role-agnostic: any Django cookie session lacks AAL2
+    raise ApiError(
+        403,
+        "mfa_required",
+        "Энэ үйлдэлд MFA шаардлагатай — Supabase сесс ашиглана уу.",
+    )
 
 
 def me_payload(user, membership):

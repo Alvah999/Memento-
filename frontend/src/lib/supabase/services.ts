@@ -125,9 +125,17 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
   }
   try {
     const me = await supabaseMe();
+    // Session MFA for all roles: enroll once / challenge to aal2 before workspace.
+    const { ensureSessionMfa } = await import("./mfa");
+    await ensureSessionMfa(me);
     await recordLoginAttempt(normalizedEmail, true);
     return me;
-  } catch {
+  } catch (error) {
+    const { MfaSessionPendingError } = await import("./mfa");
+    if (error instanceof MfaSessionPendingError) {
+      // Keep the password session so Login can complete enroll/challenge.
+      throw error;
+    }
     const message = await registrationGateMessage();
     await recordLoginAttempt(normalizedEmail, false);
     await getSupabase().auth.signOut().catch(() => undefined);
