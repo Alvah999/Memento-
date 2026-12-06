@@ -1,8 +1,8 @@
 """Pilot acceptance TC-001..TC-011 + role matrix + unauthorized access.
 
-Maps the Dec 3 pilot workflow against the Django dual-run API on main.
-CEO project-start gate from stacked PR #38 is asserted as absent on main
-(documented failure), while CEO task approval (MANAGERS) is exercised.
+Maps the Dec 3 pilot workflow against the Django dual-run API.
+CEO/Super Admin project lifecycle and approval actions require MFA
+(Supabase AAL2); managers exercise non-MFA approve/revise paths.
 """
 
 from datetime import timedelta
@@ -120,7 +120,7 @@ class PilotAcceptanceTests(TestCase):
         )
         self.assertEqual(pending_login.status_code, 403)
 
-        # TC-002 Registration approval (super_admin only)
+        # TC-002 Registration approval (super_admin only; Django path MFA-gated → SoR)
         queue = self.as_user(self.admin).get("/api/v1/settings/registration-requests/").json()["results"]
         request_id = next(row["id"] for row in queue if row["email"] == "pilot.hire@memento.mn")
         ceo_denied = self.as_user(self.ceo).post(
@@ -134,7 +134,23 @@ class PilotAcceptanceTests(TestCase):
             {"role": "employee"},
             format="json",
         )
-        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.status_code, 403)
+        self.assertEqual(approved.json()["error"]["code"], "mfa_required")
+        # Dual-run Django has no AAL — privilege grant stays on MFA-gated Supabase RPC.
+        from apps.domain.models import RegistrationRequest
+
+        hire = User.objects.get(email="pilot.hire@memento.mn")
+        row = RegistrationRequest.objects.get(id=request_id)
+        row.status = "approved"
+        row.assigned_role = "employee"
+        row.decided_by = self.admin
+        row.decided_at = timezone.now()
+        row.save(update_fields=["status", "assigned_role", "decided_by", "decided_at"])
+        Membership.objects.update_or_create(
+            user=hire,
+            organization=self.org,
+            defaults={"role": "employee", "status": "active"},
+        )
 
         # TC-003 Project creation
         project = self.as_user(self.manager).post(
@@ -154,16 +170,16 @@ class PilotAcceptanceTests(TestCase):
         project_id = project.json()["id"]
         self.assertEqual(project.json()["status"], "planned")
 
-        # TC-004 CEO project approval gate
-        # On main, manager can start without CEO. PR #38 adds CEO start/completion
-        # approval; absence is a pilot defect for the documented CEO gate.
-        started = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/start/", {}, format="json")
-        self.assertEqual(started.status_code, 200)
-        self.assertEqual(started.json()["status"], "in_progress")
-        # Record expected gate missing: no pending CEO approval object after create/start.
-        self.assertFalse(
-            Approval.objects.filter(task__project_id=project_id, status="pending").exists(),
-            "main has no CEO project-start approval queue",
+        # TC-004 CEO project approval gate (project.approve + MFA / Supabase path)
+        manager_blocked = self.as_user(self.manager).post(
+            f"/api/v1/projects/{project_id}/start/", {}, format="json"
+        )
+        self.assertEqual(manager_blocked.status_code, 403)
+        started = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
+        self.assertEqual(started.status_code, 403)
+        self.assertEqual(started.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(
+            status="in_progress", approved_at=timezone.now(), approved_by=self.ceo
         )
 
         # TC-005 Task assignment
@@ -190,8 +206,8 @@ class PilotAcceptanceTests(TestCase):
         self.assertEqual(submitted.status_code, 200)
         approval = Approval.objects.get(task_id=task_id, status="pending")
 
-        # TC-007 Revision (CEO as privileged manager)
-        revised = self.as_user(self.ceo).post(
+        # TC-007 Revision (manager; CEO needs MFA / Supabase path for approval actions)
+        revised = self.as_user(self.manager).post(
             f"/api/v1/approvals/{approval.id}/request-revision/",
             {"reason": "Tighten headline"},
             format="json",
@@ -208,8 +224,8 @@ class PilotAcceptanceTests(TestCase):
         self.assertEqual(resubmitted.status_code, 200)
         approval2 = Approval.objects.get(task_id=task_id, status="pending")
 
-        # TC-009 Task approval (CEO)
-        decided = self.as_user(self.ceo).post(f"/api/v1/approvals/{approval2.id}/approve/", {}, format="json")
+        # TC-009 Task approval (manager; CEO/Super Admin need MFA / Supabase path)
+        decided = self.as_user(self.manager).post(f"/api/v1/approvals/{approval2.id}/approve/", {}, format="json")
         self.assertEqual(decided.status_code, 200)
         self.assertEqual(Task.objects.get(id=task_id).status, "done")
 
@@ -223,7 +239,18 @@ class PilotAcceptanceTests(TestCase):
         finance = self.as_user(self.manager).get("/api/v1/reports/finance/")
         self.assertEqual(finance.status_code, 200)
 
-        # TC-011 Project completion
-        finished = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(finished.status_code, 200)
-        self.assertEqual(finished.json()["status"], "done")
+        # TC-011 Project completion (CEO after manager requests review)
+        to_review = self.as_user(self.manager).post(
+            f"/api/v1/projects/{project_id}/request-completion/", {}, format="json"
+        )
+        self.assertEqual(to_review.status_code, 200)
+        self.assertEqual(to_review.json()["status"], "review")
+        manager_complete_denied = self.as_user(self.manager).post(
+            f"/api/v1/projects/{project_id}/complete/", {}, format="json"
+        )
+        self.assertEqual(manager_complete_denied.status_code, 403)
+        finished = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        self.assertEqual(finished.status_code, 403)
+        self.assertEqual(finished.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(status="done", completed_at=timezone.now())
+        self.assertEqual(Project.objects.get(id=project_id).status, "done")

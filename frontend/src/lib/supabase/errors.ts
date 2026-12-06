@@ -11,6 +11,18 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/archived/i.test(message)) {
     throw new ApiError(422, "Архивласан төсөлд гүйлгээ бүртгэх боломжгүй.");
   }
+  if (/aal2.*unenroll|unenroll.*aal2|AAL2 required to unenroll/i.test(message)) {
+    throw new ApiError(
+      403,
+      "AAL2 is required to unenroll a verified factor from this session. Use owner Auth Admin recovery, then enroll a new QR.",
+    );
+  }
+  if (/invalid\s*totp|invalid.*(code|token)/i.test(message)) {
+    throw new ApiError(
+      422,
+      "Invalid TOTP code. Use the current MEMENTO OS authenticator entry, or reset the factor if it is missing.",
+    );
+  }
   if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
     throw new ApiError(422, "Өгөгдөл буруу.");
   }
@@ -21,7 +33,12 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
     throw new ApiError(404, "Олдсонгүй.");
   }
   if (error?.code === "42501" || /mfa_required|forbidden|not_a_member|suspended|rejected/i.test(message)) {
-    if (/mfa_required/i.test(message)) throw new ApiError(403, "MFA шаардлагатай.");
+    if (/mfa_required/i.test(message)) {
+      throw new ApiError(403, "MFA шаардлагатай. Баталгаажуулаад дахин оролдоно уу.");
+    }
+    if (/not_a_member/i.test(message)) {
+      throw new ApiError(403, "Бүртгэл Super Admin-ийн зөвшөөрөл хүлээж байна.");
+    }
     if (/suspended/i.test(message)) throw new ApiError(403, "Бүртгэл түдгэлзсэн.");
     if (/rejected/i.test(message)) throw new ApiError(403, "Бүртгэлийг татгалзсан.");
     throw new ApiError(403, "Зөвшөөрөлгүй.");

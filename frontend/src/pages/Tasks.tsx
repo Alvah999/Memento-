@@ -5,9 +5,12 @@ import {
   addChecklistItem,
   addTaskComment,
   createTask,
+  downloadAttachment,
   getProjectDetail,
   getTaskDetail,
   getWorkload,
+  listAttachments,
+  listDeliverableSubmissions,
   listPeople,
   listProjects,
   listTasks,
@@ -15,9 +18,12 @@ import {
   startTask,
   submitTaskReview,
   toggleChecklistItem,
+  type AttachmentListRow,
 } from "../lib/data";
 import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { canAssignTasks, canUpdateSchedule } from "../lib/authz";
+import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
 import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
 import { Field, Modal, Status } from "../ui";
 
@@ -101,7 +107,7 @@ export function TasksPage() {
               {item === "table" ? mn.label.table : item === "kanban" ? mn.label.board : mn.label.gantt}
             </button>
           ))}
-          {me?.permissions.manage && <button className="btn copper" onClick={async () => {
+          {canAssignTasks(me) && <button className="btn copper" onClick={async () => {
             const listed = (await listProjects()).filter((row) => matches(row.brand.name));
             setProjects(listed);
             if (listed[0]) {
@@ -167,10 +173,10 @@ export function TasksPage() {
           <ResourceScheduleBoard
             tasks={visible}
             people={roster}
-            canReschedule={Boolean(me?.permissions.manage)}
+            canReschedule={canUpdateSchedule(me)}
             onOpenTask={(id) => setParams({ task: id })}
             onReschedule={
-              me?.permissions.manage
+              canUpdateSchedule(me)
                 ? async (id, start, end) => {
                     try {
                       await patchTaskDates(id, start, end);
@@ -214,11 +220,32 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   const [task, setTask] = useState<Task | null>(null);
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
+  const [files, setFiles] = useState<DeliverableRef[]>([]);
+  const [uploadsBusy, setUploadsBusy] = useState(false);
+  const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
+  const [versions, setVersions] = useState<
+    { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
+  >([]);
   async function load() {
-    setTask(await getTaskDetail(id));
+    const detail = await getTaskDetail(id);
+    setTask(detail as Task);
     onChange();
+    const [allFiles, submissions] = await Promise.all([
+      listAttachments().catch(() => []),
+      listDeliverableSubmissions({ taskId: id }).catch(() => []),
+    ]);
+    setMaterials(allFiles.filter((row) => row.task_id === id || (detail as Task).project?.id && row.project_id === (detail as Task).project.id).filter((row) => row.task_id === id));
+    setVersions(
+      submissions.map((row) => ({
+        version_number: row.version_number,
+        note: row.note,
+        attachments: row.attachments.map((file) => ({ attachment_id: file.attachment_id, name: file.name })),
+      })),
+    );
   }
-  useEffect(() => { getTaskDetail(id).then(setTask).catch((error) => catchError(error, toast)); }, [id]);
+  useEffect(() => {
+    load().catch((error) => catchError(error, toast));
+  }, [id]);
   if (!task) return null;
 
   return (
@@ -253,6 +280,60 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           <button className="btn ghost" type="submit">+</button>
         </form>
         {task.subtasks.length > 0 && <div>{task.subtasks.map((row) => <p key={row.id}>{row.title} · {taskStatus[row.status]}</p>)}</div>}
+        <section className="task-materials">
+          <h3>{mn.nav.materials}</h3>
+          {(task.status === "in_progress" || task.status === "revision") && (
+            <CompactDeliverables
+              projectId={task.project.id}
+              taskId={task.id}
+              value={files}
+              onChange={setFiles}
+              onBusyChange={setUploadsBusy}
+              label="Илгээх файл"
+            />
+          )}
+          {versions.length > 0 && (
+            <details open>
+              <summary>Хувилбарууд</summary>
+              <ul className="compact-deliverables-list">
+                {versions.map((version) => (
+                  <li key={version.version_number}>
+                    <strong>v{version.version_number}</strong>
+                    <span className="muted"> · {version.note || "—"}</span>
+                    <ul>
+                      {version.attachments.map((file) => (
+                        <li key={file.attachment_id}>
+                          <button
+                            type="button"
+                            className="btn ghost"
+                            onClick={() => downloadAttachment(file.attachment_id, file.name).catch((error) => catchError(error, toast))}
+                          >
+                            {file.name}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {materials.length > 0 && (
+            <ul className="compact-deliverables-list">
+              {materials.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => downloadAttachment(row.id, row.name).catch((error) => catchError(error, toast))}
+                  >
+                    {row.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
         <div className="toolbar">
           {(task.status === "todo" || task.status === "revision") && (
             <button
@@ -273,9 +354,12 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           {(task.status === "in_progress" || task.status === "revision") && (
             <button
               className="btn copper"
+              disabled={uploadsBusy}
               onClick={async () => {
+                if (uploadsBusy) return;
                 try {
-                  await submitTaskReview(task.id);
+                  await submitTaskReview(task.id, "", deliverableIds(files));
+                  setFiles([]);
                   toast(mn.toast.saved);
                   load();
                 } catch (error) {

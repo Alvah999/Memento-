@@ -1,6 +1,12 @@
 import { ApiError, type Me } from "../../api";
+import { isPasswordPolicySatisfied, mapPasswordErrorMn } from "../passwordPolicy";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
+
+type Sb = ReturnType<typeof getSupabase>;
+function from(table: string) {
+  return (getSupabase() as Sb & { from: (name: string) => ReturnType<Sb["from"]> }).from(table);
+}
 
 export async function supabaseMe(): Promise<Me> {
   const { data, error } = await getSupabase().rpc("rpc_me");
@@ -8,13 +14,55 @@ export async function supabaseMe(): Promise<Me> {
   return data as Me;
 }
 
-export async function supabaseListBrands(): Promise<{ id: string; name: string; color?: string; status?: string }[]> {
-  const { data, error } = await getSupabase()
+export type BrandListRow = {
+  id: string;
+  name: string;
+  color?: string;
+  status?: string;
+  manager?: { id: string; name: string };
+  project_count?: number;
+};
+
+export async function supabaseListBrands(): Promise<BrandListRow[]> {
+  const client = getSupabase();
+  const { data, error } = await client
     .from("brands")
-    .select("id, name, color, status")
+    .select(
+      "id, name, color, status, primary_manager_id, manager:profiles!brands_primary_manager_id_fkey(id, first_name, last_name)",
+    )
     .order("name");
   if (error) mapSupabaseError(error);
-  return (data || []) as { id: string; name: string; color?: string; status?: string }[];
+
+  const { data: projectRows, error: projectError } = await client
+    .from("projects")
+    .select("id, brand_id")
+    .eq("archived", false);
+  if (projectError) mapSupabaseError(projectError);
+
+  const counts = new Map<string, number>();
+  for (const row of projectRows || []) {
+    const brandId = String((row as { brand_id?: string }).brand_id || "");
+    if (!brandId) continue;
+    counts.set(brandId, (counts.get(brandId) || 0) + 1);
+  }
+
+  return ((data || []) as Record<string, unknown>[]).map((row) => {
+    const manager = row.manager as { id?: string; first_name?: string; last_name?: string } | null;
+    const first = manager?.first_name || "";
+    const last = manager?.last_name || "";
+    const managerName = `${first} ${last}`.trim();
+    return {
+      id: String(row.id),
+      name: String(row.name || ""),
+      color: String(row.color || "#7148D8"),
+      status: String(row.status || "active"),
+      manager: {
+        id: String(manager?.id || row.primary_manager_id || ""),
+        name: managerName || "—",
+      },
+      project_count: counts.get(String(row.id)) || 0,
+    };
+  });
 }
 
 async function registrationGateMessage(): Promise<string> {
@@ -28,26 +76,99 @@ async function registrationGateMessage(): Promise<string> {
   return "Идэвхтэй бүртгэл алга.";
 }
 
+function mapAuthSignInError(error: { message?: string; code?: string; status?: number }): ApiError {
+  const code = (error.code || "").toLowerCase();
+  const message = error.message || "";
+  if (code === "validation_failed" || /missing email or phone/i.test(message)) {
+    return new ApiError(400, "Имэйл болон нууц үгээ оруулна уу.");
+  }
+  if (code === "email_not_confirmed" || /email not confirmed/i.test(message)) {
+    return new ApiError(403, "Имэйлээ баталгаажуулсны дараа нэвтэрнэ үү.");
+  }
+  if (code === "invalid_credentials" || /invalid login credentials/i.test(message)) {
+    return new ApiError(401, "Имэйл эсвэл нууц үг буруу.");
+  }
+  if (/too many requests|rate limit/i.test(message)) {
+    return new ApiError(429, "Хэт олон оролдлого. Түр хүлээнэ үү.");
+  }
+  return new ApiError(error.status && error.status >= 400 ? error.status : 400, message || "Нэвтэрч чадсангүй.");
+}
+
+/** Trim + normalize before Auth API — empty email triggers validation_failed. */
+export function normalizeAuthEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+async function recordLoginAttempt(email: string, success: boolean): Promise<void> {
+  try {
+    await getSupabase().rpc("rpc_record_login_attempt", {
+      p_email: email,
+      p_success: success,
+    });
+  } catch {
+    // Never block auth UX on analytics / admin notify side-effects.
+  }
+}
+
 export async function supabaseSignIn(email: string, password: string): Promise<Me> {
-  const { error } = await getSupabase().auth.signInWithPassword({ email, password });
+  const normalizedEmail = normalizeAuthEmail(email);
+  if (!normalizedEmail || !password) {
+    throw new ApiError(400, "Имэйл болон нууц үгээ оруулна уу.");
+  }
+  const { error } = await getSupabase().auth.signInWithPassword({
+    email: normalizedEmail,
+    password,
+  });
   if (error) {
-    const message = /invalid login credentials/i.test(error.message)
-      ? "Имэйл эсвэл нууц үг буруу."
-      : error.message;
-    throw new ApiError(401, message);
+    await recordLoginAttempt(normalizedEmail, false);
+    throw mapAuthSignInError(error);
   }
   try {
-    return await supabaseMe();
+    const me = await supabaseMe();
+    await recordLoginAttempt(normalizedEmail, true);
+    return me;
   } catch {
     const message = await registrationGateMessage();
+    await recordLoginAttempt(normalizedEmail, false);
     await getSupabase().auth.signOut().catch(() => undefined);
     throw new ApiError(403, message);
   }
 }
 
+export async function supabaseRequestPasswordReset(email: string): Promise<{ message: string }> {
+  const normalizedEmail = normalizeAuthEmail(email);
+  if (!normalizedEmail) {
+    throw new ApiError(400, "Имэйлээ оруулна уу.");
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new ApiError(400, "Имэйл хаяг буруу байна.");
+  }
+  // Official hosts only: mementos-app / mementosadmin. Never hardcode unowned mementos.vercel.app.
+  const redirectTo =
+    typeof window !== "undefined" ? `${window.location.origin}/login` : undefined;
+  const { error } = await getSupabase().auth.resetPasswordForEmail(normalizedEmail, {
+    redirectTo,
+  });
+  if (error) throw mapAuthSignInError(error);
+  return {
+    message: "Нууц үг сэргээх холбоосыг имэйл рүү илгээлээ. Шалгана уу.",
+  };
+}
+
+export async function supabaseUpdatePassword(newPassword: string): Promise<void> {
+  if (!isPasswordPolicySatisfied(newPassword)) {
+    throw new ApiError(400, mapPasswordErrorMn({ code: "weak_password", message: "weak_password" }));
+  }
+  const { error } = await getSupabase().auth.updateUser({ password: newPassword });
+  if (error) throw new ApiError(400, mapPasswordErrorMn(error));
+}
+
 export async function supabaseSignOut() {
-  const { error } = await getSupabase().auth.signOut();
-  if (error) mapSupabaseError(error);
+  const { error } = await getSupabase().auth.signOut({ scope: "global" });
+  if (!error) return;
+  // Global revoke can fail on network/5xx; still drop the local recovery JWT.
+  const local = await getSupabase().auth.signOut({ scope: "local" });
+  if (local.error) mapSupabaseError(local.error);
 }
 
 export async function supabaseRegister(payload: {
@@ -61,8 +182,8 @@ export async function supabaseRegister(payload: {
   if (payload.password !== payload.password_confirm) {
     throw new ApiError(400, "Нууц үг таарахгүй байна.");
   }
-  if (payload.password.length < 12) {
-    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  if (!isPasswordPolicySatisfied(payload.password)) {
+    throw new ApiError(400, mapPasswordErrorMn({ code: "weak_password", message: "weak_password" }));
   }
   const { data, error } = await getSupabase().auth.signUp({
     email: payload.email.trim().toLowerCase(),
@@ -79,7 +200,7 @@ export async function supabaseRegister(payload: {
     if (/already registered|already been registered/i.test(error.message)) {
       throw new ApiError(409, "Энэ имэйл бүртгэлтэй байна.");
     }
-    throw new ApiError(400, error.message);
+    throw new ApiError(400, mapPasswordErrorMn(error));
   }
   if (!data.session && !data.user) {
     throw new ApiError(400, "Бүртгэж чадсангүй.");
@@ -104,8 +225,8 @@ export async function supabaseRegister(payload: {
 }
 
 export async function supabaseChangePassword(currentPassword: string, newPassword: string) {
-  if (newPassword.length < 12) {
-    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  if (!isPasswordPolicySatisfied(newPassword)) {
+    throw new ApiError(400, mapPasswordErrorMn({ code: "weak_password", message: "weak_password" }));
   }
   const client = getSupabase();
   const { data: userData } = await client.auth.getUser();
@@ -117,7 +238,7 @@ export async function supabaseChangePassword(currentPassword: string, newPasswor
   });
   if (reauthError) throw new ApiError(400, "Одоогийн нууц үг буруу.");
   const { error } = await client.auth.updateUser({ password: newPassword });
-  if (error) throw new ApiError(400, error.message);
+  if (error) throw new ApiError(400, mapPasswordErrorMn(error));
 }
 
 export type ProjectListRow = {
@@ -291,31 +412,44 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   });
 }
 
-export type ApprovalListRow = {
-  id: string;
-  comment: string;
-  requested_by: { name: string };
-  task: { id: string; title: string; status: string; project: { name: string; brand: string } };
-};
-
 export type AttachmentListRow = {
   id: string;
   name: string;
   kind: string;
   url: string;
+  mime?: string;
+  size?: number;
+  version?: number;
+  task_id?: string | null;
   brand_id: string | null;
   brand_name: string | null;
+  project_id: string | null;
   project_name: string | null;
-  uploader: { name: string };
+  uploader: { id?: string; name: string };
   created_at: string;
   shared: { id: string; name: string }[];
 };
 
+export type ApprovalListRow = {
+  id: string;
+  comment: string;
+  requested_by: { name: string };
+  task: {
+    id: string;
+    title: string;
+    status: string;
+    project: { name: string; brand: string };
+  };
+  deliverables?: {
+    version_number: number;
+    attachments: { attachment_id: string; name: string; mime?: string; size?: number }[];
+  }[];
+};
+
 export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
-  const { data, error } = await getSupabase()
-    .from("approvals")
+  const { data, error } = await from("approvals")
     .select(
-      "id, comment, status, requested_by_id, tasks(id, title, status, projects(name, brands(name))), profiles:requested_by_id(first_name, last_name)",
+      "id, comment, status, requested_by_id, tasks(id, title, status, projects(name, brands(name))), profiles:requested_by_id(first_name, last_name), deliverable_submissions(id, version_number, deliverable_submission_attachments(attachment_id, attachments(id, name, mime, size)))",
     )
     .eq("status", "pending")
     .order("requested_at", { ascending: true });
@@ -325,6 +459,15 @@ export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
       | { id?: string; title?: string; status?: string; projects?: { name?: string; brands?: { name?: string } | null } | null }
       | null;
     const profile = row.profiles as { first_name?: string; last_name?: string } | null;
+    const submissions = (row.deliverable_submissions as
+      | {
+          version_number?: number;
+          deliverable_submission_attachments?: {
+            attachment_id?: string;
+            attachments?: { id?: string; name?: string; mime?: string; size?: number } | null;
+          }[];
+        }[]
+      | null) || [];
     return {
       id: String(row.id),
       comment: String(row.comment || ""),
@@ -340,16 +483,27 @@ export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
           brand: task?.projects?.brands?.name || "",
         },
       },
+      deliverables: submissions.map((submission) => ({
+        version_number: Number(submission.version_number || 1),
+        attachments: (submission.deliverable_submission_attachments || [])
+          .map((link) => ({
+            attachment_id: String(link.attachments?.id || link.attachment_id || ""),
+            name: String(link.attachments?.name || "файл"),
+            mime: link.attachments?.mime ? String(link.attachments.mime) : undefined,
+            size: typeof link.attachments?.size === "number" ? link.attachments.size : undefined,
+          }))
+          .filter((file) => file.attachment_id),
+      })),
     };
   });
 }
 
 export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
-  const { data, error } = await getSupabase()
-    .from("attachments")
+  const { data, error } = await from("attachments")
     .select(
-      "id, name, kind, external_url, storage_path, brand_id, project_id, created_at, uploaded_by_id, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
+      "id, name, kind, mime, size, version, external_url, storage_path, brand_id, project_id, task_id, created_at, uploaded_by_id, archived, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
     )
+    .eq("archived", false)
     .order("created_at", { ascending: false });
   if (error) mapSupabaseError(error);
   return ((data || []) as Record<string, unknown>[]).map((row) => {
@@ -357,21 +511,42 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
     const project = row.projects as { name?: string } | null;
     const profile = row.profiles as { first_name?: string; last_name?: string } | null;
     const kind = String(row.kind || "file");
+    const name = String(row.name);
     return {
       id: String(row.id),
-      name: String(row.name),
+      name,
       kind,
       url: String(row.external_url || ""),
+      mime: row.mime ? String(row.mime) : guessAttachmentMime(name),
+      size: typeof row.size === "number" ? row.size : undefined,
+      version: typeof row.version === "number" ? row.version : undefined,
+      task_id: row.task_id ? String(row.task_id) : null,
       brand_id: row.brand_id ? String(row.brand_id) : null,
       brand_name: brand?.name || null,
+      project_id: row.project_id ? String(row.project_id) : null,
       project_name: project?.name || null,
       uploader: {
+        id: row.uploaded_by_id ? String(row.uploaded_by_id) : undefined,
         name: profile ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—" : "—",
       },
       created_at: String(row.created_at || ""),
       shared: [],
     };
   });
+}
+
+function guessAttachmentMime(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|svg|bmp)$/.test(lower)) {
+    if (lower.endsWith(".svg")) return "image/svg+xml";
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    if (lower.endsWith(".gif")) return "image/gif";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".bmp")) return "image/bmp";
+    return "image/png";
+  }
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return undefined;
 }
 
 export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
@@ -385,6 +560,9 @@ export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
     .from("approvals")
     .select("id", { count: "exact", head: true })
     .eq("status", "pending");
+  const plannedAwaitingCeo = me.permissions.matrix?.["project.approve"]
+    ? projects.filter((row) => row.status === "planned" && !row.archived).length
+    : 0;
 
   const taskCounts: Record<string, number> = {
     todo: 0,
@@ -418,7 +596,9 @@ export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
       done: projects.filter((row) => row.status === "done").length,
     },
     tasks: taskCounts,
-    approvals_pending: me.permissions.approve ? approvalsPending || 0 : 0,
+    approvals_pending: me.permissions.approve
+      ? (approvalsPending || 0) + plannedAwaitingCeo
+      : 0,
     finance: null,
     upcoming,
     workload: { hours: "0", capacity: 40, percent: null },

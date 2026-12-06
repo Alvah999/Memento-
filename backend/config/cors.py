@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from django.http import HttpResponse
 
+from config.admin_boundary import is_admin_path
 from config.origins import is_allowed_spa_origin
 
 
@@ -11,6 +12,8 @@ class SimpleCorsMiddleware:
     """
     Must run before CommonMiddleware so OPTIONS preflight never falls through
     to APPEND_SLASH redirects without ACAO headers.
+
+    `/admin/` is excluded: admin is same-origin on the API host only.
     """
 
     def __init__(self, get_response):
@@ -18,6 +21,13 @@ class SimpleCorsMiddleware:
 
     def __call__(self, request):
         origin = request.headers.get("Origin", "")
+        admin = is_admin_path(request.path)
+
+        if admin:
+            # No CORS for admin — SPA JS must not read or preflight ModelAdmin.
+            if request.method == "OPTIONS" and origin:
+                return HttpResponse(status=403)
+            return self.get_response(request)
 
         if request.method == "OPTIONS" and origin:
             response = HttpResponse(status=204)
@@ -33,3 +43,4 @@ class SimpleCorsMiddleware:
             response["Access-Control-Max-Age"] = "600"
             response["Vary"] = "Origin"
         return response
+

@@ -3,12 +3,53 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MEMENTO OS</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237046E8'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='18' fill='white' font-family='Arial'%3EM%3C/text%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,-50..200" rel="stylesheet" />
+    <title>MEMENTO VIVERE</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237C5CE6'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='18' fill='white' font-family='Georgia,serif'%3EM%3C/text%3E%3C/svg%3E" />
+    <script>
+      /* Prevent theme/accent flash before React hydrates. */
+      (function () {
+        try {
+          var root = document.documentElement;
+          var raw = localStorage.getItem("mementos.appearance.theme") || "purple";
+          var map = { light: "purple", pure_white: "white", midnight: "dark", lavender: "purple", memento_light: "purple" };
+          var theme = map[raw] || raw;
+          var resolved = "purple";
+          if (theme === "white" || theme === "pink" || theme === "purple" || theme === "dark") resolved = theme;
+          else if (theme === "system") {
+            resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "purple";
+          } else if (theme === "dark") {
+            resolved = "dark";
+          }
+          var dark = resolved === "dark";
+          root.dataset.mementosTheme = resolved;
+          root.dataset.theme = resolved;
+          root.classList.toggle("dark", dark);
+
+          var accents = {
+            lavender: { a: "#7955BD", h: "#6845A8", fg: "#FFFFFF", softL: "#EEE7FA", softD: "rgba(139,108,232,.22)" },
+            iris: { a: "#545AE8", h: "#4349D6", fg: "#FFFFFF", softL: "#ECEEFE", softD: "rgba(94,100,236,.22)" },
+            sage: { a: "#188664", h: "#136E52", fg: "#FFFFFF", softL: "#E8F6F1", softD: "rgba(34,154,116,.22)" },
+            amber: { a: "#C46E13", h: "#A95C0E", fg: "#FFFFFF", softL: "#FBF2E6", softD: "rgba(217,123,24,.22)" },
+            rose: { a: "#CF3A63", h: "#B52D53", fg: "#FFFFFF", softL: "#FCECF1", softD: "rgba(223,72,114,.22)" },
+            slate: { a: "#3F485E", h: "#2E3648", fg: "#FFFFFF", softL: "#EEF0F4", softD: "rgba(148,163,184,.22)" }
+          };
+          var accentId = localStorage.getItem("mementos.appearance.accentId") || "lavender";
+          var p = accents[accentId] || accents.lavender;
+          var soft = dark ? p.softD : p.softL;
+          root.dataset.accent = accentId;
+          root.style.setProperty("--accent", p.a);
+          root.style.setProperty("--accent-hover", p.h);
+          root.style.setProperty("--accent-soft", soft);
+          root.style.setProperty("--accent-fg", p.fg);
+          root.style.setProperty("--purple", p.a);
+          root.style.setProperty("--purple-deep", p.h);
+          root.style.setProperty("--purple-light", soft);
+          root.style.setProperty("--logo-plate", dark ? "#F4F4F8" : "#141414");
+          root.style.setProperty("--logo-mark", dark ? "#141414" : "#FFFFFF");
+          root.style.setProperty("--logo-container-bg", "color-mix(in srgb, " + p.a + " 15%, transparent)");
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

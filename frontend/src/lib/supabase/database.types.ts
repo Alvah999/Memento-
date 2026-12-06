@@ -15,8 +15,12 @@ export type Database = {
           name: string;
           description: string;
           client_name: string;
+          contact_email: string;
+          contact_phone: string;
           status: string;
           color: string;
+          primary_manager_id: string | null;
+          created_by_id: string | null;
         };
         Insert: Partial<Database["public"]["Tables"]["brands"]["Row"]> & {
           organization_id: string;
@@ -236,6 +240,55 @@ export type Database = {
         };
         Returns: Json;
       };
+      rpc_record_login_attempt: {
+        Args: { p_email: string; p_success?: boolean };
+        Returns: Json;
+      };
+      rpc_admin_control_board: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_admin_set_membership: {
+        Args: { p_user_id: string; p_role: string; p_status: string };
+        Returns: Json;
+      };
+      rpc_registration_decide: {
+        Args: {
+          p_request_id: string;
+          p_action: string;
+          p_role?: string;
+          p_reason?: string;
+          p_brand_id?: string | null;
+          p_brand_ids?: string[] | null;
+        };
+        Returns: Json;
+      };
+      rpc_admin_set_brand_memberships: {
+        Args: { p_user_id: string; p_brand_ids: string[] };
+        Returns: Json;
+      };
+      rpc_admin_user_action: {
+        Args: {
+          p_user_id: string;
+          p_action: string;
+          p_brand_id?: string | null;
+          p_confirm?: string;
+        };
+        Returns: Json;
+      };
+      rpc_admin_list_tables: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_admin_table_rows: {
+        Args: { p_table: string; p_limit?: number; p_offset?: number; p_q?: string };
+        Returns: Json;
+      };
+      rpc_admin_table_delete: {
+        Args: { p_table: string; p_id: string; p_confirm?: string };
+        Returns: Json;
+      };
+      rpc_admin_table_upsert: {
+        Args: { p_table: string; p_row: Json; p_id?: string | null };
+        Returns: Json;
+      };
+      rpc_admin_get_role_permissions: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_admin_set_role_permissions: { Args: { p_matrix: Json }; Returns: Json };
+      rpc_admin_reset_role_permissions: { Args: Record<PropertyKey, never>; Returns: Json };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

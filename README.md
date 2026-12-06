@@ -1,19 +1,19 @@
 # MEMENTO OS
 
-Creative agency workspace for MEMENTO VIVERE. React + Vite SPA with a **dual-run** backend: Django REST (current production) and native Supabase on **Singapore** (permanent production SoR).
+Creative agency workspace for MEMENTO VIVERE. React + Vite SPA on **Vercel**, Singapore Supabase as SPA SoR, and Django on Vercel for the **Admin dashboard** + REST API.
 
 ## Production architecture
 
-**Primary backend:** Singapore Supabase `rtlmuclxvwdmoziwnzri` (`ap-southeast-1`).  
-Seoul→Singapore migration is **cancelled**; Seoul is left untouched.
+**Deploy:** Vercel only (`memento-os` SPA + `memento-os-api` Django). See [`docs/VERCEL_ONLY.md`](docs/VERCEL_ONLY.md).  
+**Primary SPA data:** Singapore Supabase `rtlmuclxvwdmoziwnzri` (`ap-southeast-1`).  
+**Admin:** SPA `/admin` Super Admin console + Django `/admin/` on `memento-os-api` (staff: `aaminkhuslen@gmail.com`).  
+Seoul project is left untouched. Hosting is Vercel-only (Cloudflare removed).
 
+- Vercel: [`docs/VERCEL_ONLY.md`](docs/VERCEL_ONLY.md)
 - Audit: [`docs/SINGAPORE_PRODUCTION_AUDIT.md`](docs/SINGAPORE_PRODUCTION_AUDIT.md)
 - Compatibility plan: [`docs/SINGAPORE_COMPATIBILITY_PLAN.md`](docs/SINGAPORE_COMPATIBILITY_PLAN.md)
 - Backup: [`docs/SINGAPORE_BACKUP_RUNBOOK.md`](docs/SINGAPORE_BACKUP_RUNBOOK.md)
-- Cloudflare Pages: [`docs/CLOUDFLARE_PAGES.md`](docs/CLOUDFLARE_PAGES.md)
-- Native SQL (apply to Singapore only after backup + approval): [`supabase/migrations/`](supabase/migrations/)
-- SPA default: `VITE_DATA_BACKEND=django` until Singapore Auth + RLS + RPC acceptance
-- Brand switcher loads brands by **UUID** from the API
+- Native SQL: [`supabase/migrations/`](supabase/migrations/)
 - Security checklist: [`docs/SECURITY_CHECKLIST.md`](docs/SECURITY_CHECKLIST.md)
 
 
@@ -35,7 +35,7 @@ Demo password: `MementoDemo12`
 
 | Email | Role |
 | --- | --- |
-| admin@memento.mn | Super Admin |
+| aaminkhuslen@gmail.com | Super Admin |
 | ceo@memento.mn | CEO |
 | manager@memento.mn | Manager (Салхи, Тэнгэр) |
 | nomin@memento.mn | Employee |

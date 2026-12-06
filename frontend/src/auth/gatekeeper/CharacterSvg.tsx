@@ -100,8 +100,8 @@ export function CharacterSvg() {
           </g>
         </g>
 
-        <text x="380" y="98" textAnchor="middle" fill="#FFFFFF" fillOpacity="0.92" fontSize="12" fontWeight="600" letterSpacing="3.6">
-          MEMENTOS
+        <text x="380" y="98" textAnchor="middle" fill="#FFFFFF" fillOpacity="0.92" fontSize="11" fontWeight="600" letterSpacing="2.4">
+          MEMENTO VIVERE
         </text>
 
         <g id="face-group" transform="translate(380, 160)">

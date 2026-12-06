@@ -1,5 +1,6 @@
 import hashlib
 import io
+import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -32,7 +33,9 @@ from .access import (
     brand_qs,
     can_detail_project,
     finance_numbers,
+    has_permission,
     is_overdue,
+    managed_brand_qs,
     membership_for,
     money,
     notify,
@@ -41,6 +44,8 @@ from .access import (
     progress_for,
     project_detail_qs,
     project_list_qs,
+    require_permission,
+    require_privileged_mfa,
     require_roles,
     task_qs,
 )
@@ -57,6 +62,8 @@ from .models import (
     ClientFeedback,
     Comment,
     Conversation,
+    DeliverableSubmission,
+    DeliverableSubmissionAttachment,
     Department,
     EmployeeProfile,
     FileBlob,
@@ -64,6 +71,7 @@ from .models import (
     LedgerEntry,
     Membership,
     Message,
+    MessageAttachment,
     Notification,
     Project,
     ProjectFinance,
@@ -72,6 +80,10 @@ from .models import (
     RegistrationRequest,
     Task,
     Team,
+    WrittenReport,
+    WrittenReportAttachment,
+    WrittenReportDecision,
+    WrittenReportVersion,
 )
 
 BLOCKED_EXTENSIONS = {"exe", "dll", "bat", "cmd", "com", "msi", "sh", "apk", "js", "html", "htm", "svg", "xhtml", "xml", "mhtml", "shtml"}
@@ -361,7 +373,7 @@ class ProjectListView(APIView):
     @guard
     def post(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        require_permission(membership, "project.create")
         data = request.data
         brand = brand_qs(membership).filter(id=data.get("brand_id")).first()
         if brand is None:
@@ -400,6 +412,23 @@ class ProjectListView(APIView):
         Conversation.objects.create(project=project)
         ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
         audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
+        # CEO / Super Admin inbox: pending project approval (parity with rpc_create_project).
+        for recipient in (
+            Membership.objects.filter(
+                organization=membership.organization,
+                status="active",
+                role__in={"ceo", "super_admin"},
+            )
+            .exclude(user_id=request.user.id)
+            .select_related("user")
+        ):
+            notify(
+                recipient.user,
+                "project.pending",
+                f"Шинэ төсөл батлах хүсэлт: {project.name}",
+                f"/projects/{project.id}",
+                f"project.pending:{project.id}:{recipient.user_id}",
+            )
         return Response(project_payload(project, membership, detailed=True), status=201)
 
 
@@ -424,7 +453,8 @@ class ProjectMemberView(APIView):
     @guard
     def post(self, request, project_id):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        if not (has_permission(membership, "task.assign") or has_permission(membership, "project.create")):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
         project = project_detail_qs(membership).filter(id=project_id).first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
@@ -456,30 +486,68 @@ class ProjectActionView(APIView):
     @guard
     def post(self, request, project_id, action):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
         project = project_detail_qs(membership).filter(id=project_id).first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
-        if action == "start":
-            if project.status != "planned":
-                raise ApiError(422, "invalid_state", "Зөвхөн төлөвлөсөн төслийг эхлүүлнэ.")
+        # Lifecycle: Pending(planned) → Active(in_progress) → Review → Completed(done)
+        # Review → Revisions(revision) → Review; Super Admin may override via approve/start.
+        if action in {"start", "approve"}:
+            # Parity with rpc_project_approve → require_privileged_mfa().
+            require_privileged_mfa(membership)
+            require_permission(membership, "project.approve")
+            if project.status != "planned" or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн хүлээгдэж буй төслийг идэвхжүүлнэ.")
             project.status = "in_progress"
-        elif action == "complete":
-            if project.status != "in_progress":
-                raise ApiError(422, "invalid_state", "Явагдаж буй төслийг л дуусгана.")
+            if getattr(project, "approved_at", None) is None:
+                project.approved_at = timezone.now()
+                project.approved_by = request.user
+        elif action == "request-completion":
+            require_permission(membership, "project.schedule.update")
+            if project.status not in {"in_progress", "revision"} or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн идэвхтэй/засварын төслийг хяналтад илгээнэ.")
             if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
                 raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
             if Approval.objects.filter(task__project=project, status="pending").exists():
                 raise ApiError(422, "pending_approval", "Хүлээгдэж буй хяналттай тул хаахгүй.")
+            project.status = "review"
+        elif action == "request-revisions":
+            # Parity with rpc_project_request_revisions → require_privileged_mfa().
+            require_privileged_mfa(membership)
+            require_permission(membership, "project.approve")
+            reason = (request.data.get("reason") or "").strip()
+            if not reason:
+                raise ApiError(400, "validation", "Засварын шалтгаан заавал.")
+            if project.status != "review" or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг засварт буцаана.")
+            project.status = "revision"
+        elif action == "complete":
+            # Parity with rpc_project_complete → require_privileged_mfa().
+            require_privileged_mfa(membership)
+            require_permission(membership, "project.approve")
+            if project.status != "review" or project.archived:
+                raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
+            if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
             project.status = "done"
             project.completed_at = timezone.now()
         elif action == "archive":
+            require_privileged_mfa(membership)
             require_roles(membership, {"super_admin", "ceo"})
             if project.status != "done":
                 raise ApiError(422, "invalid_state", "Дууссан төслийг л архивлана.")
             if Decimal(finance_numbers(project)["receivable"]) > 0:
                 raise ApiError(422, "receivable", "Авлагатай төслийг архивлахгүй.")
             project.archived = True
+        elif action == "update-schedule":
+            require_permission(membership, "project.schedule.update")
+            start = parse_date(request.data.get("start_date") or "")
+            due = parse_date(request.data.get("due_date") or "")
+            if not start or not due or due < start:
+                raise ApiError(400, "validation", "Эхлэх ба дуусах огноо буруу.")
+            if project.archived or project.status == "done":
+                raise ApiError(422, "closed", "Дууссан төслийн хуваарь засахгүй.")
+            project.start_date = start
+            project.due_date = due
         else:
             raise ApiError(404, "not_found", "Үйлдэл олдсонгүй.")
         project.save()
@@ -507,7 +575,7 @@ class TaskListView(APIView):
     @guard
     def post(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        require_permission(membership, "task.assign")
         data = request.data
         project = project_detail_qs(membership).filter(id=data.get("project_id")).select_related("brand").first()
         if project is None:
@@ -554,7 +622,11 @@ class TaskDetailView(APIView):
         require_roles(membership, INTERNAL)
         task = self._task(membership, task_id)
         payload = task_payload(task)
-        payload["can_edit"] = membership.role in MANAGERS or assigned(request.user, task)
+        payload["can_edit"] = (
+            has_permission(membership, "task.assign")
+            or has_permission(membership, "project.schedule.update")
+            or assigned(request.user, task)
+        )
         return Response(payload)
 
     @guard
@@ -565,7 +637,10 @@ class TaskDetailView(APIView):
         if task.project.archived or task.project.status == "done":
             raise ApiError(422, "closed", "Хаагдсан төслийн ажлыг засахгүй.")
         data = request.data
-        if membership.role == "employee":
+        if membership.role == "employee" or not (
+            has_permission(membership, "task.assign")
+            or has_permission(membership, "project.schedule.update")
+        ):
             if not assigned(request.user, task):
                 raise ApiError(403, "forbidden", "Зөвхөн өөрийн ажлыг засна.")
             blocked = set(data) & {
@@ -590,6 +665,8 @@ class TaskDetailView(APIView):
                 task.description = data.get("description") or ""
             if "priority" in data:
                 task.priority = data["priority"]
+            if data.get("due_date") or data.get("start_date") or data.get("estimated_hours") is not None:
+                require_permission(membership, "project.schedule.update")
             if data.get("due_date"):
                 task.due_date = parse_date(data["due_date"])
             if data.get("start_date"):
@@ -597,6 +674,7 @@ class TaskDetailView(APIView):
             if data.get("estimated_hours") is not None:
                 task.estimated_hours = Decimal(str(data["estimated_hours"]))
             if data.get("primary_assignee_id"):
+                require_permission(membership, "task.assign")
                 assignee = User.objects.filter(id=data["primary_assignee_id"]).first()
                 if assignee is None or not task.project.members.filter(user=assignee).exists():
                     raise ApiError(422, "not_member", "Хариуцагч төслийн гишүүн байх ёстой.")
@@ -634,6 +712,70 @@ class TaskStartView(APIView):
         return Response(task_payload(TaskDetailView()._task(membership, task_id)))
 
 
+def _visible_attachments_for_ids(membership, ids):
+    """Authorize each id with the same project/brand/uploader ACL as downloads."""
+    if not ids:
+        return []
+    unique = list(dict.fromkeys(str(value) for value in ids))
+    rows = []
+    for attachment_id in unique:
+        row = _visible_attachment(membership, attachment_id)
+        rows.append(row)
+    return rows
+
+
+def _live_attachment_links(links):
+    """Skip soft-deleted attachments so clients never show undownloadable links."""
+    return [link for link in links if link.attachment_id and not link.attachment.archived]
+
+
+def _bind_attachment_to_project(attachment, project, *, task=None, version=None):
+    """Allow linking only when unset or already scoped to the destination project/brand."""
+    if attachment.archived:
+        raise ApiError(403, "forbidden", "Зарим файлд хандах эрхгүй.")
+    if attachment.project_id and str(attachment.project_id) != str(project.id):
+        raise ApiError(403, "forbidden", "Өөр төслийн файлыг холбохгүй.")
+    if attachment.brand_id and str(attachment.brand_id) != str(project.brand_id):
+        raise ApiError(403, "forbidden", "Өөр брэндийн файлыг холбохгүй.")
+    fields = []
+    if attachment.project_id is None:
+        attachment.project = project
+        fields.append("project")
+    if attachment.brand_id is None:
+        attachment.brand = project.brand
+        fields.append("brand")
+    if task is not None and attachment.task_id is None:
+        attachment.task = task
+        fields.append("task")
+    if version is not None:
+        attachment.version = max(attachment.version or 1, version)
+        fields.append("version")
+    if fields:
+        attachment.save(update_fields=fields)
+    return attachment
+
+
+def _link_task_review_deliverables(membership, task, approval, comment, attachment_ids):
+    version = (
+        DeliverableSubmission.objects.filter(kind="task_review", task=task).order_by("-version_number").values_list("version_number", flat=True).first()
+        or 0
+    ) + 1
+    submission = DeliverableSubmission.objects.create(
+        organization=membership.organization,
+        kind="task_review",
+        project=task.project,
+        task=task,
+        approval=approval,
+        version_number=version,
+        note=comment or "",
+        created_by=membership.user,
+    )
+    for attachment in _visible_attachments_for_ids(membership, attachment_ids):
+        _bind_attachment_to_project(attachment, task.project, task=task, version=version)
+        DeliverableSubmissionAttachment.objects.get_or_create(submission=submission, attachment=attachment)
+    return submission
+
+
 class TaskSubmitView(APIView):
     @guard
     def post(self, request, task_id):
@@ -647,20 +789,25 @@ class TaskSubmitView(APIView):
             raise ApiError(422, "checklist", "Заавал шалгах зүйл дуусаагүй байна.")
         if task.subtasks.exclude(status="done").exists():
             raise ApiError(422, "subtasks", "Дэд ажил дуусаагүй байна.")
+        attachment_ids = request.data.get("attachment_ids") or []
+        if not isinstance(attachment_ids, list):
+            raise ApiError(400, "validation", "attachment_ids буруу.")
         with transaction.atomic():
             locked_task = Task.objects.select_for_update().get(pk=task.pk)
             if locked_task.status not in {"in_progress", "revision"} or Approval.objects.filter(task=locked_task, status="pending").exists():
                 raise ApiError(409, "conflict", "Хяналт аль хэдийн хүлээгдэж байна.")
             locked_task.status = "in_review"
             locked_task.save(update_fields=["status", "updated_at"])
+            comment = (request.data.get("comment") or "").strip()
             try:
                 approval = Approval.objects.create(
                     task=locked_task,
                     requested_by=request.user,
-                    comment=(request.data.get("comment") or "").strip(),
+                    comment=comment,
                 )
             except IntegrityError:
                 raise ApiError(409, "conflict", "Хяналт аль хэдийн хүлээгдэж байна.")
+            _link_task_review_deliverables(membership, locked_task, approval, comment, attachment_ids)
         notify(
             task.project.primary_manager,
             "approval",
@@ -722,9 +869,16 @@ class ApprovalListView(APIView):
     @guard
     def get(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        if not (
+            has_permission(membership, "report.approve")
+            or has_permission(membership, "project.approve")
+        ):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
         rows = []
-        for approval in pending_approvals(membership).prefetch_related("task__checklist"):
+        for approval in pending_approvals(membership).prefetch_related(
+            "task__checklist",
+            "deliverable_submissions__attachment_links__attachment",
+        ):
             rows.append(
                 {
                     "id": str(approval.id),
@@ -733,6 +887,21 @@ class ApprovalListView(APIView):
                     "requested_at": approval.requested_at.isoformat(),
                     "requested_by": person(approval.requested_by),
                     "task": task_payload(approval.task),
+                    "deliverables": [
+                        {
+                            "version_number": submission.version_number,
+                            "attachments": [
+                                {
+                                    "attachment_id": str(link.attachment_id),
+                                    "name": link.attachment.name,
+                                    "mime": link.attachment.mime,
+                                    "size": link.attachment.size,
+                                }
+                                for link in _live_attachment_links(submission.attachment_links.all())
+                            ],
+                        }
+                        for submission in approval.deliverable_submissions.all()
+                    ],
                 }
             )
         return Response(page(rows))
@@ -742,13 +911,24 @@ class ApprovalActionView(APIView):
     @guard
     def post(self, request, approval_id, action):
         membership = membership_for(request.user)
-        require_roles(membership, MANAGERS)
+        # Parity with rpc_decide_approval → require_privileged_mfa().
+        require_privileged_mfa(membership)
+        if not (
+            has_permission(membership, "report.approve")
+            or has_permission(membership, "project.approve")
+        ):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
         with transaction.atomic():
             approval = Approval.objects.select_for_update().select_related("task__project", "task__primary_assignee").filter(id=approval_id).first()
             if approval is None or not can_detail_project(membership, approval.task.project):
                 raise ApiError(404, "not_found", "Хүсэлт олдсонгүй.")
             if approval.status != "pending":
                 raise ApiError(409, "conflict", "Энэ хүсэлтийг аль хэдийн шийдсэн.")
+            if membership.role != "super_admin" and (
+                approval.requested_by_id == request.user.id
+                or approval.task.primary_assignee_id == request.user.id
+            ):
+                raise ApiError(403, "self_approval", "Өөрийн хүсэлтийг зөвшөөрөхгүй.")
             task = Task.objects.select_for_update().get(pk=approval.task_id)
             if task.status != "in_review":
                 raise ApiError(409, "conflict", "Энэ ажил хяналтад байхаа больсон.")
@@ -971,7 +1151,7 @@ def _linked_project(membership, project_id):
 
 def _visible_attachment(membership, attachment_id):
     row = Attachment.objects.filter(organization=membership.organization, id=attachment_id).select_related("project", "brand").first()
-    if row is None:
+    if row is None or row.archived:
         raise ApiError(404, "not_found", "Материал олдсонгүй.")
     if membership.role in {"super_admin", "ceo"}:
         return row
@@ -1002,6 +1182,7 @@ def attachment_payload(row):
         "version": row.version,
         "brand_id": str(row.brand_id) if row.brand_id else None,
         "project_id": str(row.project_id) if row.project_id else None,
+        "task_id": str(row.task_id) if row.task_id else None,
         "project_name": row.project.name if row.project_id else None,
         "brand_name": row.brand.name if row.brand_id else None,
         "uploader": person(row.uploaded_by),
@@ -1012,19 +1193,29 @@ def attachment_payload(row):
 
 class AttachmentDetailView(APIView):
     @guard
+    def patch(self, request, attachment_id):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        row = _visible_attachment(membership, attachment_id)
+        if membership.role not in MANAGERS and row.uploaded_by_id != request.user.id:
+            raise ApiError(403, "forbidden", "Энэ материалыг засах эрхгүй.")
+        name = (request.data.get("name") or "").strip()
+        if not name:
+            raise ApiError(400, "validation", "Нэр заавал.")
+        row.name = name[:200]
+        row.save(update_fields=["name"])
+        audit(membership, "attachment.rename", "attachment", row.id, row.name)
+        return Response(attachment_payload(row))
+
+    @guard
     def delete(self, request, attachment_id):
         membership = membership_for(request.user)
         require_roles(membership, INTERNAL)
         row = _visible_attachment(membership, attachment_id)
         if membership.role not in MANAGERS and row.uploaded_by_id != request.user.id:
             raise ApiError(403, "forbidden", "Энэ материалыг устгах эрхгүй.")
-        blob = row.blob
-        legacy = row.file if row.blob_id is None else None
-        with transaction.atomic():
-            row.delete()
-            if legacy:
-                legacy.delete(save=False)
-            _release_blob(blob)
+        row.archived = True
+        row.save(update_fields=["archived"])
         audit(membership, "attachment.delete", "attachment", attachment_id, row.name)
         return Response({"ok": True})
 
@@ -1037,17 +1228,28 @@ class ChatListView(APIView):
         rows = []
         conversations = Conversation.objects.filter(project__in=project_detail_qs(membership)).select_related("project__brand")
         for conversation in conversations:
-            last = conversation.messages.order_by("-created_at").first()
+            last = conversation.messages.prefetch_related("attachment_links__attachment").order_by("-created_at").first()
             cursor = ReadCursor.objects.filter(conversation=conversation, user=request.user).first()
             unread = conversation.messages.exclude(sender=request.user)
             if cursor and cursor.last_read_at:
                 unread = unread.filter(created_at__gt=cursor.last_read_at)
+            last_message = ""
+            if last:
+                if last.body.strip():
+                    last_message = last.body
+                else:
+                    names = [link.attachment.name for link in _live_attachment_links(last.attachment_links.all())]
+                    last_message = names[0] if len(names) == 1 else ("файл илгээлээ" if names else "")
             rows.append(
                 {
                     "id": str(conversation.id),
-                    "project": {"id": str(conversation.project_id), "name": conversation.project.name, "brand": conversation.project.brand.name},
+                    "project": {
+                        "id": str(conversation.project_id),
+                        "name": conversation.project.name,
+                        "brand": conversation.project.brand.name,
+                    },
                     "read_only": conversation.project.archived or conversation.project.status == "done",
-                    "last_message": last.body if last else "",
+                    "last_message": last_message,
                     "unread": unread.count(),
                 }
             )
@@ -1059,10 +1261,27 @@ class ChatMessageView(APIView):
     def get(self, request, chat_id):
         membership = membership_for(request.user)
         conversation = _conversation(membership, chat_id)
-        messages = [
-            {"id": str(row.id), "body": row.body, "sender": person(row.sender), "created_at": row.created_at.isoformat(), "mine": row.sender_id == request.user.id}
-            for row in conversation.messages.select_related("sender").order_by("created_at")
-        ]
+        messages = []
+        for row in conversation.messages.select_related("sender").prefetch_related("attachment_links__attachment").order_by("created_at"):
+            messages.append(
+                {
+                    "id": str(row.id),
+                    "body": row.body,
+                    "sender": person(row.sender),
+                    "created_at": row.created_at.isoformat(),
+                    "mine": row.sender_id == request.user.id,
+                    "attachments": [
+                        {
+                            "id": str(link.attachment_id),
+                            "name": link.attachment.name,
+                            "mime": link.attachment.mime,
+                            "size": link.attachment.size,
+                            "kind": link.attachment.kind,
+                        }
+                        for link in _live_attachment_links(row.attachment_links.all())
+                    ],
+                }
+            )
         return Response({"id": str(conversation.id), "read_only": conversation.project.archived or conversation.project.status == "done", "messages": messages})
 
     @guard
@@ -1072,12 +1291,106 @@ class ChatMessageView(APIView):
         if conversation.project.archived or conversation.project.status == "done":
             raise ApiError(422, "read_only", "Дууссан төслийн чат зөвхөн уншина.")
         body = (request.data.get("body") or "").strip()
-        if not body:
+        attachment_ids = request.data.get("attachment_ids") or []
+        if not isinstance(attachment_ids, list):
+            raise ApiError(400, "validation", "attachment_ids буруу.")
+        if not body and not attachment_ids:
             raise ApiError(400, "validation", "Мессеж хоосон байна.")
-        row = Message.objects.create(conversation=conversation, sender=request.user, body=body)
+        with transaction.atomic():
+            row = Message.objects.create(conversation=conversation, sender=request.user, body=body)
+            for attachment in _visible_attachments_for_ids(membership, attachment_ids):
+                _bind_attachment_to_project(attachment, conversation.project)
+                MessageAttachment.objects.get_or_create(message=row, attachment=attachment)
+        preview = body or "файл илгээлээ"
         for member in conversation.project.members.exclude(user=request.user):
-            notify(member.user, "chat", f"{request.user.full_name}: {body[:80]}", f"/chats?chat={conversation.id}", "")
-        return Response({"id": str(row.id), "body": row.body, "sender": person(request.user), "created_at": row.created_at.isoformat(), "mine": True}, status=201)
+            notify(member.user, "chat", f"{request.user.full_name}: {preview[:80]}", f"/chats?chat={conversation.id}", "")
+        return Response(
+            {
+                "id": str(row.id),
+                "body": row.body,
+                "sender": person(request.user),
+                "created_at": row.created_at.isoformat(),
+                "mine": True,
+                "attachments": [
+                    {"id": str(aid), "name": Attachment.objects.get(id=aid).name}
+                    for aid in attachment_ids
+                ],
+            },
+            status=201,
+        )
+
+
+class DeliverableSubmissionListView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        qs = DeliverableSubmission.objects.filter(organization=membership.organization).select_related("project", "task").prefetch_related("attachment_links__attachment")
+        project_id = request.GET.get("project_id")
+        task_id = request.GET.get("task_id")
+        if project_id:
+            qs = qs.filter(project_id=project_id)
+        if task_id:
+            qs = qs.filter(task_id=task_id)
+        allowed = project_detail_qs(membership)
+        qs = qs.filter(project__in=allowed)
+        rows = []
+        for submission in qs.order_by("-version_number", "-created_at"):
+            rows.append(
+                {
+                    "id": str(submission.id),
+                    "kind": submission.kind,
+                    "project_id": str(submission.project_id),
+                    "task_id": str(submission.task_id) if submission.task_id else None,
+                    "approval_id": str(submission.approval_id) if submission.approval_id else None,
+                    "version_number": submission.version_number,
+                    "note": submission.note,
+                    "created_at": submission.created_at.isoformat(),
+                    "attachments": [
+                        {
+                            "attachment_id": str(link.attachment_id),
+                            "name": link.attachment.name,
+                            "kind": link.attachment.kind,
+                            "mime": link.attachment.mime,
+                            "size": link.attachment.size,
+                            "version": link.attachment.version,
+                        }
+                        for link in _live_attachment_links(submission.attachment_links.all())
+                    ],
+                }
+            )
+        return Response({"results": rows})
+
+
+class ProjectCompletionFilesView(APIView):
+    @guard
+    def post(self, request, project_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "project.schedule.update")
+        project = project_detail_qs(membership).filter(id=project_id).first()
+        if project is None:
+            raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+        attachment_ids = request.data.get("attachment_ids") or []
+        if not isinstance(attachment_ids, list) or not attachment_ids:
+            raise ApiError(400, "validation", "attachment_ids заавал.")
+        note = (request.data.get("note") or "").strip()
+        version = (
+            DeliverableSubmission.objects.filter(kind="project_completion", project=project).order_by("-version_number").values_list("version_number", flat=True).first()
+            or 0
+        ) + 1
+        with transaction.atomic():
+            submission = DeliverableSubmission.objects.create(
+                organization=membership.organization,
+                kind="project_completion",
+                project=project,
+                version_number=version,
+                note=note,
+                created_by=request.user,
+            )
+            for attachment in _visible_attachments_for_ids(membership, attachment_ids):
+                _bind_attachment_to_project(attachment, project, version=version)
+                DeliverableSubmissionAttachment.objects.get_or_create(submission=submission, attachment=attachment)
+        return Response({"submission_id": str(submission.id), "version_number": version}, status=201)
 
 
 class ChatReadView(APIView):
@@ -1127,22 +1440,29 @@ class CalendarView(APIView):
         return Response({"items": items, "holidays": holidays})
 
 
+def _parse_event_bounds(data):
+    start = parse_datetime(data.get("starts_at") or "")
+    end = parse_datetime(data.get("ends_at") or "")
+    if start is None or end is None:
+        raise ApiError(400, "validation", "Эхлэх ба дуусах цаг заавал.")
+    if timezone.is_naive(start):
+        start = timezone.make_aware(start, timezone.get_current_timezone())
+    if timezone.is_naive(end):
+        end = timezone.make_aware(end, timezone.get_current_timezone())
+    if end < start:
+        raise ApiError(400, "validation", "Дуусах цаг эхлэхээс өмнө байна.")
+    return start, end
+
+
 class EventCreateView(APIView):
     @guard
     def post(self, request):
         membership = membership_for(request.user)
-        require_roles(membership, INTERNAL)
+        require_permission(membership, "calendar.update")
         title = (request.data.get("title") or "").strip()
-        start = parse_datetime(request.data.get("starts_at") or "")
-        end = parse_datetime(request.data.get("ends_at") or "")
-        if not title or start is None or end is None:
-            raise ApiError(400, "validation", "Нэр, эхлэх ба дуусах цаг заавал.")
-        if timezone.is_naive(start):
-            start = timezone.make_aware(start, timezone.get_current_timezone())
-        if timezone.is_naive(end):
-            end = timezone.make_aware(end, timezone.get_current_timezone())
-        if end < start:
-            raise ApiError(400, "validation", "Дуусах цаг эхлэхээс өмнө байна.")
+        if not title:
+            raise ApiError(400, "validation", "Нэр заавал.")
+        start, end = _parse_event_bounds(request.data)
         project = _linked_project(membership, request.data.get("project_id"))
         event = CalendarEvent.objects.create(
             organization=membership.organization,
@@ -1154,6 +1474,73 @@ class EventCreateView(APIView):
             organizer=request.user,
         )
         return Response({"id": str(event.id), "title": event.title}, status=201)
+
+
+def _visible_calendar_event(membership, event_id):
+    """Org + brand isolation: project-linked events must be in project_detail_qs."""
+    event = CalendarEvent.objects.filter(id=event_id, organization=membership.organization).first()
+    if event is None:
+        raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+    if event.project_id and not project_detail_qs(membership).filter(id=event.project_id).exists():
+        raise ApiError(404, "not_found", "Үйл явдал олдсонгүй.")
+    return event
+
+
+class EventDetailView(APIView):
+    @guard
+    def patch(self, request, event_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "calendar.update")
+        event = _visible_calendar_event(membership, event_id)
+        if "title" in request.data:
+            title = (request.data.get("title") or "").strip()
+            if not title:
+                raise ApiError(400, "validation", "Нэр заавал.")
+            event.title = title
+        if "description" in request.data:
+            event.description = (request.data.get("description") or "").strip()
+        if "starts_at" in request.data or "ends_at" in request.data:
+            data = {
+                "starts_at": request.data.get("starts_at") or event.starts_at.isoformat(),
+                "ends_at": request.data.get("ends_at") or event.ends_at.isoformat(),
+            }
+            start, end = _parse_event_bounds(data)
+            event.starts_at = start
+            event.ends_at = end
+        if "project_id" in request.data:
+            project_id = request.data.get("project_id")
+            next_project = None if not project_id else _linked_project(membership, project_id)
+            if (next_project.id if next_project else None) != event.project_id:
+                managed = managed_brand_qs(membership)
+                privileged = membership.role in {"super_admin", "ceo"}
+                if event.project_id and not privileged and not managed.filter(id=event.project.brand_id).exists():
+                    raise ApiError(403, "forbidden", "Төсөл холбоосыг солих эрхгүй.")
+                if next_project is not None and not privileged and not managed.filter(id=next_project.brand_id).exists():
+                    raise ApiError(403, "forbidden", "Төсөл холбоосыг солих эрхгүй.")
+                if next_project is None and not privileged:
+                    if event.project_id is None or not managed.filter(id=event.project.brand_id).exists():
+                        raise ApiError(403, "forbidden", "Төсөл салгах эрхгүй.")
+            event.project = next_project
+        event.save()
+        audit(membership, "calendar.update", "calendar_event", event.id, event.title)
+        return Response(
+            {
+                "id": str(event.id),
+                "title": event.title,
+                "starts_at": timezone.localtime(event.starts_at).isoformat(),
+                "ends_at": timezone.localtime(event.ends_at).isoformat(),
+                "project_id": str(event.project_id) if event.project_id else None,
+            }
+        )
+
+    @guard
+    def delete(self, request, event_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "calendar.update")
+        event = _visible_calendar_event(membership, event_id)
+        audit(membership, "calendar.delete", "calendar_event", event.id, event.title)
+        event.delete()
+        return Response({"id": str(event_id), "deleted": True})
 
 
 class NotificationListView(APIView):
@@ -1191,6 +1578,7 @@ class FinanceSummaryView(APIView):
     @guard
     def get(self, request):
         membership = membership_for(request.user)
+        # Finance ledger remains manager-tier; report.write does not unlock money reads.
         require_roles(membership, MANAGERS)
         rows = []
         totals = {key: Decimal("0") for key in ("contract_amount", "received", "receivable", "expense", "profit")}
@@ -1307,17 +1695,18 @@ def report_rows(membership, kind, date_from=None, date_to=None):
             body.append([project.name, numbers["contract_amount"], numbers["received"], numbers["receivable"], numbers["expense"], numbers["profit"]])
         return header, body
     if kind == "employees":
-        header = ["Ажилтан", "Албан тушаал", "Нээлттэй", "Дууссан", "Ачаалал"]
+        # Account directory (PII). Callers must already be Super Admin (ReportView).
+        # Workload statistics live under kind=workload / rpc_workload — not here.
+        header = ["Нэр", "Имэйл", "Эрх", "Төлөв"]
         body = []
-        for profile in EmployeeProfile.objects.filter(organization=membership.organization).select_related("user"):
-            tasks = task_qs(membership).filter(primary_assignee=profile.user, parent__isnull=True)
-            open_tasks = tasks.exclude(status="done")
-            hours = sum((row.estimated_hours for row in open_tasks), Decimal("0"))
-            if not profile.weekly_hours or open_tasks.filter(estimated_hours__lte=0).exists():
-                load = "Unknown"
-            else:
-                load = f"{round(float(hours) * 100 / profile.weekly_hours)}%"
-            body.append([profile.user.full_name, profile.position, open_tasks.count(), tasks.filter(status="done").count(), load])
+        roster = (
+            Membership.objects.filter(organization=membership.organization, status="active")
+            .exclude(role="client")
+            .select_related("user")
+            .order_by("user__last_name", "user__first_name", "user__email")
+        )
+        for row in roster:
+            body.append([row.user.full_name, row.user.email, row.role, row.status])
         return header, body
     if kind == "personal":
         tasks = (
@@ -1341,15 +1730,386 @@ def report_rows(membership, kind, date_from=None, date_to=None):
     return header, parts
 
 
+def _plain_report_text(html):
+    return re.sub(r"<[^>]+>", " ", html or "").strip()
+
+
+def _written_report_visible_qs(membership):
+    qs = WrittenReport.objects.filter(organization=membership.organization)
+    if membership.role in {"super_admin", "ceo"}:
+        return qs
+    if membership.role == "manager":
+        projects = project_detail_qs(membership)
+        # Drafts are author-private; managers only see non-draft project-scoped reports
+        # in brands they manage. Unscoped work reports are exec/author-only (no
+        # author-overlap heuristic — multi-brand authors would cross brand walls).
+        scoped = Q(author=membership.user) | (Q(project__in=projects) & ~Q(status="draft"))
+        return qs.filter(scoped).distinct()
+    return qs.filter(author=membership.user)
+
+
+def _snapshot_written_report(report, user, note=""):
+    WrittenReportVersion.objects.update_or_create(
+        report=report,
+        version_number=report.current_version,
+        defaults={
+            "title": report.title,
+            "body_html": report.body_html,
+            "body_doc": report.body_doc or {},
+            "status": report.status,
+            "note": note,
+            "created_by": user,
+        },
+    )
+
+
+def _written_report_payload(report, detailed=False):
+    data = {
+        "id": str(report.id),
+        "kind": report.kind,
+        "status": report.status,
+        "title": report.title,
+        "project_id": str(report.project_id) if report.project_id else None,
+        "author_id": str(report.author_id),
+        "current_version": report.current_version,
+        "submitted_at": report.submitted_at.isoformat() if report.submitted_at else None,
+        "approved_at": report.approved_at.isoformat() if report.approved_at else None,
+        "published_to_management": report.published_to_management,
+        "updated_at": report.updated_at.isoformat(),
+        "created_at": report.created_at.isoformat(),
+        "revision_reason": report.revision_reason,
+    }
+    if detailed:
+        data.update(
+            {
+                "body_html": report.body_html,
+                "body_doc": report.body_doc or {},
+                "task_id": str(report.task_id) if report.task_id else None,
+                "approved_by_id": str(report.approved_by_id) if report.approved_by_id else None,
+                "versions": [
+                    {
+                        "id": str(row.id),
+                        "version_number": row.version_number,
+                        "title": row.title,
+                        "body_html": row.body_html,
+                        "body_doc": row.body_doc or {},
+                        "status": row.status,
+                        "note": row.note,
+                        "created_by_id": str(row.created_by_id),
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in report.versions.order_by("-version_number")
+                ],
+                "attachments": [
+                    {
+                        "attachment_id": str(row.attachment_id),
+                        "name": row.attachment.name,
+                        "kind": row.attachment.kind,
+                        "size": row.attachment.size,
+                    }
+                    for row in _live_attachment_links(
+                        report.attachment_links.select_related("attachment").order_by("attachment__name")
+                    )
+                ],
+                "decisions": [
+                    {
+                        "id": str(row.id),
+                        "action": row.action,
+                        "reason": row.reason,
+                        "actor_id": str(row.actor_id),
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in report.decisions.order_by("-created_at")
+                ],
+            }
+        )
+    return data
+
+
+class WrittenReportListView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        scope = (request.GET.get("scope") or "mine").lower()
+        qs = _written_report_visible_qs(membership)
+        if scope == "mine":
+            qs = qs.filter(author=membership.user)
+        elif scope == "inbox":
+            if not (has_permission(membership, "report.approve") or has_permission(membership, "project.approve")):
+                raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+            qs = qs.filter(status="submitted").exclude(author=membership.user)
+        elif scope == "management":
+            if not (
+                has_permission(membership, "report.approve")
+                or has_permission(membership, "project.approve")
+                or membership.role in MANAGERS
+            ):
+                raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+            qs = qs.filter(status="approved", published_to_management=True)
+        return Response({"results": [_written_report_payload(row) for row in qs.order_by("-updated_at")[:200]]})
+
+    @guard
+    def post(self, request):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        kind = (request.data.get("kind") or "work").strip()
+        if kind not in {"work", "project_completion"}:
+            raise ApiError(400, "validation", "Төрөл буруу.")
+        if kind == "project_completion":
+            require_permission(membership, "project.schedule.update")
+        project = _linked_project(membership, request.data.get("project_id")) if request.data.get("project_id") else None
+        if kind == "project_completion" and project is None:
+            raise ApiError(400, "validation", "Төсөл заавал.")
+        report = WrittenReport.objects.create(
+            organization=membership.organization,
+            kind=kind,
+            status="draft",
+            title=(request.data.get("title") or "").strip(),
+            body_html=request.data.get("body_html") or "",
+            body_doc=request.data.get("body_doc") or {},
+            project=project,
+            author=request.user,
+        )
+        _snapshot_written_report(report, request.user, "created")
+        return Response(_written_report_payload(report, detailed=True), status=201)
+
+    @guard
+    def patch(self, request):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        report = _written_report_visible_qs(membership).filter(id=request.data.get("id")).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(422, "invalid_state", "Зөвхөн ноорог/засварыг засана.")
+        if "title" in request.data:
+            report.title = (request.data.get("title") or "").strip()
+        if "body_html" in request.data:
+            report.body_html = request.data.get("body_html") or ""
+        if "body_doc" in request.data:
+            report.body_doc = request.data.get("body_doc") or {}
+        if "project_id" in request.data:
+            report.project = _linked_project(membership, request.data.get("project_id")) if request.data.get("project_id") else None
+        report.save()
+        _snapshot_written_report(report, request.user, "autosave")
+        return Response(
+            {
+                "id": str(report.id),
+                "status": report.status,
+                "current_version": report.current_version,
+                "updated_at": report.updated_at.isoformat(),
+            }
+        )
+
+
+class WrittenReportDetailView(APIView):
+    @guard
+    def get(self, request, report_id):
+        membership = membership_for(request.user)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        return Response(_written_report_payload(report, detailed=True))
+
+
+class WrittenReportSubmitView(APIView):
+    @guard
+    def post(self, request, report_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(422, "invalid_state", "Зөвхөн ноорог/засварыг илгээнэ.")
+        if not report.title.strip():
+            raise ApiError(400, "validation", "Гарчиг заавал.")
+        if len(_plain_report_text(report.body_html)) < 20:
+            raise ApiError(400, "validation", "Тайлан бичнэ үү — файл тайланг орлохгүй.")
+        if report.kind == "project_completion" and report.project_id is None:
+            raise ApiError(400, "validation", "Төсөл заавал.")
+        with transaction.atomic():
+            locked = (
+                WrittenReport.objects.select_for_update()
+                .select_related("project")
+                .filter(pk=report.pk)
+                .first()
+            )
+            if locked is None or locked.status not in {"draft", "revision"}:
+                raise ApiError(422, "invalid_state", "Зөвхөн ноорог/засварыг илгээнэ.")
+            project = locked.project
+            if locked.kind == "project_completion":
+                if project is None or project.archived:
+                    raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+                if project.status in {"in_progress", "revision"}:
+                    # Same gates as rpc_project_request_completion (atomic with submit).
+                    require_permission(membership, "project.schedule.update")
+                    if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                        raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул илгээхгүй.")
+                    if Approval.objects.filter(task__project=project, status="pending").exists():
+                        raise ApiError(422, "pending_approval", "Хүлээгдэж буй хяналттай тул илгээхгүй.")
+                elif project.status not in {"review", "done"}:
+                    raise ApiError(422, "invalid_state", "Төслийн төлөв буруу.")
+            locked.status = "submitted"
+            locked.submitted_at = timezone.now()
+            locked.current_version += 1
+            locked.revision_reason = ""
+            locked.save()
+            _snapshot_written_report(locked, request.user, "submitted")
+            WrittenReportDecision.objects.create(
+                report=locked, action="submit", reason="", actor=request.user
+            )
+            audit(membership, "report.submit", "written_report", locked.id, locked.title)
+            if (
+                locked.kind == "project_completion"
+                and project
+                and project.status in {"in_progress", "revision"}
+                and not project.archived
+            ):
+                project.status = "review"
+                project.save(update_fields=["status", "updated_at"])
+            report = locked
+        notify(request.user, "report.submitted", f"Тайлан илгээгдлээ: {report.title[:80]}", f"/reports?report={report.id}", "")
+        return Response(_written_report_payload(report, detailed=True))
+
+
+class WrittenReportDecideView(APIView):
+    @guard
+    def post(self, request, report_id):
+        membership = membership_for(request.user)
+        # Parity with rpc_report_decide → require_privileged_mfa().
+        require_privileged_mfa(membership)
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if report is None:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id == request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "self_approval", "Өөрийн тайланг батлахгүй.")
+        if report.status != "submitted":
+            raise ApiError(422, "invalid_state", "Зөвхөн илгээсэн тайланг шийднэ.")
+        action = (request.data.get("action") or "").strip().replace("-", "_")
+        if report.kind == "project_completion":
+            require_permission(membership, "project.approve")
+        else:
+            require_permission(membership, "report.approve")
+        with transaction.atomic():
+            locked = (
+                WrittenReport.objects.select_for_update()
+                .select_related("project", "author")
+                .filter(pk=report.pk)
+                .first()
+            )
+            if locked is None or locked.status != "submitted":
+                raise ApiError(422, "invalid_state", "Зөвхөн илгээсэн тайланг шийднэ.")
+            if action == "request_revision":
+                reason = (request.data.get("reason") or "").strip()
+                if not reason:
+                    raise ApiError(400, "validation", "Шалтгаан заавал.")
+                locked.status = "revision"
+                locked.revision_reason = reason[:500]
+                locked.current_version += 1
+                locked.save()
+                _snapshot_written_report(locked, request.user, "revision_requested")
+                WrittenReportDecision.objects.create(
+                    report=locked, action="request_revision", reason=reason[:500], actor=request.user
+                )
+                audit(membership, "report.request_revision", "written_report", locked.id, reason[:200])
+                if locked.kind == "project_completion" and locked.project_id:
+                    project = locked.project
+                    if project and project.status == "review" and not project.archived:
+                        project.status = "revision"
+                        project.save(update_fields=["status", "updated_at"])
+                report = locked
+            elif action == "approve":
+                if locked.kind == "project_completion" and locked.project_id:
+                    project = locked.project
+                    if project is None or project.archived:
+                        raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+                    if project.status != "review":
+                        raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
+                    if Task.objects.filter(project=project, parent__isnull=True, archived=False).exclude(status="done").exists():
+                        raise ApiError(422, "open_tasks", "Дуусаагүй ажилтай тул хаахгүй.")
+                    project.status = "done"
+                    project.completed_at = timezone.now()
+                    project.save(update_fields=["status", "completed_at", "updated_at"])
+                locked.status = "approved"
+                locked.approved_at = timezone.now()
+                locked.approved_by = request.user
+                locked.published_to_management = True
+                locked.current_version += 1
+                locked.save()
+                _snapshot_written_report(locked, request.user, "approved")
+                WrittenReportDecision.objects.create(report=locked, action="approve", reason="", actor=request.user)
+                audit(membership, "report.approve", "written_report", locked.id, locked.title)
+                report = locked
+            else:
+                raise ApiError(400, "validation", "Үйлдэл буруу.")
+        if action == "request_revision":
+            notify(report.author, "report.revision", f"Тайланд засвар шаардлагатай: {report.title[:80]}", f"/reports?report={report.id}", "")
+        else:
+            notify(report.author, "report.approved", f"Тайлан батлагдлаа: {report.title[:80]}", f"/reports?report={report.id}", "")
+        return Response(_written_report_payload(report, detailed=True))
+
+
+class WrittenReportAttachmentView(APIView):
+    @guard
+    def post(self, request, report_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        report = _written_report_visible_qs(membership).filter(id=report_id).select_related("project").first()
+        if not report:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(400, "invalid_state", "Зөвхөн ноорог/засвар дээр файл холбоно.")
+        attachment = _visible_attachment(membership, request.data.get("attachment_id"))
+        if not attachment or attachment.archived:
+            raise ApiError(404, "not_found", "Файл олдсонгүй.")
+        if report.project_id:
+            _bind_attachment_to_project(attachment, report.project)
+        elif attachment.project_id or attachment.brand_id:
+            # Unscoped work reports may only link unscoped attachments.
+            raise ApiError(403, "forbidden", "Өөр брэндийн файлыг холбохгүй.")
+        WrittenReportAttachment.objects.get_or_create(report=report, attachment=attachment)
+        return Response(_written_report_payload(report, detailed=True))
+
+    @guard
+    def delete(self, request, report_id, attachment_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "report.write")
+        report = _written_report_visible_qs(membership).filter(id=report_id).first()
+        if not report:
+            raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
+        if report.author_id != request.user.id and membership.role != "super_admin":
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        if report.status not in {"draft", "revision"}:
+            raise ApiError(400, "invalid_state", "Зөвхөн ноорог/засвар дээр файл салгадаг.")
+        WrittenReportAttachment.objects.filter(report=report, attachment_id=attachment_id).delete()
+        return Response(_written_report_payload(report, detailed=True))
+
+
 class ReportView(APIView):
     @guard
     def get(self, request, kind):
         membership = membership_for(request.user)
+        # Match SPA: employees with report.write get projects/tasks/personal only.
+        # Finance-bearing and org-wide kinds stay manager-tier.
         if kind == "personal":
             require_roles(membership, INTERNAL)
-        else:
+        elif kind in {"projects", "tasks"}:
+            require_permission(membership, "report.write")
+        elif kind == "employees":
+            # Account directory PII — Super Admin + AAL2 (parity with rpc_report_employees_directory).
+            require_roles(membership, {"super_admin"})
+            require_privileged_mfa(membership)
+        elif kind in {"brands", "finance", "combined"}:
             require_roles(membership, MANAGERS)
-        if kind not in {"projects", "tasks", "employees", "brands", "finance", "combined", "personal"}:
+        else:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
         date_from = parse_date(request.GET.get("date_from") or "")
         date_to = parse_date(request.GET.get("date_to") or "")
@@ -1525,6 +2285,8 @@ class RegistrationDecisionView(APIView):
     def post(self, request, request_id, action):
         membership = membership_for(request.user)
         require_roles(membership, {"super_admin"})
+        # Parity with rpc_registration_decide → admin_require_super_mfa().
+        require_privileged_mfa(membership)
         row = RegistrationRequest.objects.filter(organization=membership.organization, id=request_id, status="pending").select_related("user").first()
         if row is None:
             raise ApiError(404, "not_found", "Хүсэлт олдсонгүй.")

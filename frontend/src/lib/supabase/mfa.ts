@@ -2,13 +2,38 @@ import { ApiError } from "../../api";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
 
+export type MfaFactorSummary = {
+  id: string;
+  friendlyName: string;
+  status: string;
+  factorType: string;
+};
+
 export type MfaStatus = {
   aal: "aal1" | "aal2" | string;
+  nextLevel: "aal1" | "aal2" | string | null;
   enrolled: boolean;
   factorId: string | null;
+  factorName: string | null;
+  factors: MfaFactorSummary[];
 };
 
 const FACTOR_NAME = "MEMENTO OS";
+
+export function normalizeTotpCode(raw: string): string {
+  return (raw || "").replace(/\D/g, "").slice(0, 8);
+}
+
+function throwTotpError(error: { message?: string; code?: string } | null): never {
+  const message = error?.message || "";
+  if (/invalid\s*totp|invalid.*(code|token)|otp/i.test(message)) {
+    throw new ApiError(
+      422,
+      "Invalid TOTP code. Use the current 6-digit code from the MEMENTO OS authenticator entry, or reset the factor if that entry is missing.",
+    );
+  }
+  mapSupabaseError(error);
+}
 
 export async function supabaseMfaStatus(): Promise<MfaStatus> {
   const client = getSupabase();
@@ -16,11 +41,32 @@ export async function supabaseMfaStatus(): Promise<MfaStatus> {
   if (aalError) mapSupabaseError(aalError);
   const { data: factors, error } = await client.auth.mfa.listFactors();
   if (error) mapSupabaseError(error);
-  const totp = (factors?.totp || []).find((row) => row.status === "verified") || null;
+
+  const all = (factors?.all || []) as {
+    id: string;
+    friendly_name?: string;
+    status?: string;
+    factor_type?: string;
+  }[];
+  const summaries: MfaFactorSummary[] = all.map((row) => ({
+    id: row.id,
+    friendlyName: row.friendly_name || "",
+    status: row.status || "",
+    factorType: row.factor_type || "",
+  }));
+
+  const verifiedTotp =
+    (factors?.totp || []).find((row) => row.status === "verified" && (row.friendly_name || "") === FACTOR_NAME) ||
+    (factors?.totp || []).find((row) => row.status === "verified") ||
+    null;
+
   return {
     aal: aalData?.currentLevel || "aal1",
-    enrolled: Boolean(totp),
-    factorId: totp?.id || null,
+    nextLevel: aalData?.nextLevel || null,
+    enrolled: Boolean(verifiedTotp),
+    factorId: verifiedTotp?.id || null,
+    factorName: verifiedTotp?.friendly_name || null,
+    factors: summaries,
   };
 }
 
@@ -42,33 +88,102 @@ export async function supabaseMfaStartEnroll(): Promise<{
   factorId: string;
   qr: string;
   secret: string;
+  uri: string;
 }> {
+  const status = await supabaseMfaStatus();
+  if (status.enrolled) {
+    throw new ApiError(
+      409,
+      "A verified authenticator already exists. Challenge with its code, or use authorized recovery to replace it.",
+    );
+  }
   await clearUnverifiedTotpFactors();
   const { data, error } = await getSupabase().auth.mfa.enroll({
     factorType: "totp",
     friendlyName: FACTOR_NAME,
   });
-  if (error) mapSupabaseError(error);
+  if (error) throwTotpError(error);
   if (!data?.id || !data.totp) throw new ApiError(400, "MFA enroll failed.");
   return {
     factorId: data.id,
     qr: data.totp.qr_code,
     secret: data.totp.secret,
+    uri: data.totp.uri || "",
   };
 }
 
-export async function supabaseMfaVerifyEnroll(factorId: string, code: string): Promise<void> {
+async function challengeAndVerify(factorId: string, code: string): Promise<void> {
+  const normalized = normalizeTotpCode(code);
+  if (normalized.length < 6) throw new ApiError(400, "Enter the 6-digit authenticator code.");
   const client = getSupabase();
   const challenge = await client.auth.mfa.challenge({ factorId });
-  if (challenge.error) mapSupabaseError(challenge.error);
+  if (challenge.error) throwTotpError(challenge.error);
   const verify = await client.auth.mfa.verify({
     factorId,
     challengeId: challenge.data!.id,
-    code: code.trim(),
+    code: normalized,
   });
-  if (verify.error) mapSupabaseError(verify.error);
+  if (verify.error) throwTotpError(verify.error);
+}
+
+export async function supabaseMfaVerifyEnroll(factorId: string, code: string): Promise<MfaStatus> {
+  await challengeAndVerify(factorId, code);
+  return supabaseMfaStatus();
+}
+
+/** Step-up an already-enrolled factor to aal2 for the current session. */
+export async function supabaseMfaVerifyChallenge(code: string, factorId?: string): Promise<MfaStatus> {
+  const status = await supabaseMfaStatus();
+  const id = factorId || status.factorId;
+  if (!id) throw new ApiError(400, "MFA not enrolled.");
+  await challengeAndVerify(id, code);
+  return supabaseMfaStatus();
 }
 
 export async function supabaseMfaCancelEnroll(): Promise<void> {
   await clearUnverifiedTotpFactors();
+}
+
+/**
+ * Owner-authorized recovery: remove verified TOTP factors for THIS session user only,
+ * after an explicit confirmation phrase. Does not touch other users.
+ */
+export async function supabaseMfaReplaceAuthenticator(confirmPhrase: string): Promise<MfaStatus> {
+  if ((confirmPhrase || "").trim() !== "RESET MFA") {
+    throw new ApiError(400, 'Type RESET MFA to authorize authenticator recovery.');
+  }
+  const status = await supabaseMfaStatus();
+  // Preserve GoTrue's AAL2 unenroll gate — never fall back to service-role delete from the SPA.
+  if (status.aal !== "aal2") {
+    throw new ApiError(
+      403,
+      "AAL2 is required to replace a verified authenticator. If the authenticator is lost, request owner Auth Admin recovery outside the SPA.",
+    );
+  }
+  const client = getSupabase();
+  const { data, error } = await client.auth.mfa.listFactors();
+  if (error) mapSupabaseError(error);
+  const verified = (data?.all || []).filter(
+    (row) => row.factor_type === "totp" && row.status === "verified",
+  );
+  for (const factor of verified) {
+    const { error: unenrollError } = await client.auth.mfa.unenroll({ factorId: factor.id });
+    if (unenrollError) mapSupabaseError(unenrollError);
+  }
+  await clearUnverifiedTotpFactors();
+  return supabaseMfaStatus();
+}
+
+export type MfaGateNeed =
+  | { kind: "ready"; status: MfaStatus }
+  | { kind: "challenge"; status: MfaStatus }
+  | { kind: "enroll"; status: MfaStatus; enroll: { factorId: string; qr: string; secret: string; uri: string } };
+
+/** Inspect session AAL and return the next actionable MFA step for privileged RPCs. */
+export async function supabaseMfaPrepareGate(): Promise<MfaGateNeed> {
+  const status = await supabaseMfaStatus();
+  if (status.aal === "aal2") return { kind: "ready", status };
+  if (status.enrolled && status.factorId) return { kind: "challenge", status };
+  const enroll = await supabaseMfaStartEnroll();
+  return { kind: "enroll", status, enroll };
 }

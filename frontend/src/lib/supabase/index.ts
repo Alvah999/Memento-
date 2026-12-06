@@ -34,11 +34,15 @@ export {
   supabasePortalFeedback,
   supabaseSendPortalFeedback,
   supabaseDownloadAttachment,
+  supabaseAttachmentSignedUrl,
 } from "./modules";
 export { mapSupabaseError } from "./errors";
 export {
   supabaseMfaStatus,
   supabaseMfaStartEnroll,
   supabaseMfaVerifyEnroll,
+  supabaseMfaVerifyChallenge,
+  supabaseMfaPrepareGate,
   supabaseMfaCancelEnroll,
 } from "./mfa";
+export { supabaseAdminSetBrandMemberships } from "./mutations";

@@ -14,6 +14,7 @@ from apps.domain.models import (
     Attachment,
     AuditLog,
     Brand,
+    BrandMember,
     ChecklistItem,
     ClientBrand,
     Conversation,
@@ -28,6 +29,8 @@ from apps.domain.models import (
     ProjectFinance,
     ProjectMember,
     Task,
+    WrittenReport,
+    WrittenReportAttachment,
 )
 
 
@@ -145,13 +148,154 @@ class RuleTests(TestCase):
         self.task.refresh_from_db()
         self.assertEqual(self.task.status, "revision")
 
+    def test_submit_review_rejects_foreign_brand_attachment(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Бусад", client_name="Бусад ХХК", contact_email="o@m.mn",
+            primary_manager=self.admin, created_by=self.admin,
+        )
+        foreign = Attachment.objects.create(
+            organization=self.org, brand=other_brand, name="Гадаад", kind="link",
+            external_url="https://example.com/foreign", uploaded_by=self.admin,
+        )
+        self.task.checklist.update(is_done=True)
+        response = self.as_user(self.employee).post(
+            f"/api/v1/tasks/{self.task.id}/submit-review/",
+            {"attachment_ids": [str(foreign.id)]},
+            format="json",
+        )
+        self.assertIn(response.status_code, (403, 404))
+        self.assertFalse(foreign.project_id)
+        foreign.refresh_from_db()
+        self.assertIsNone(foreign.project_id)
+        self.assertIsNone(foreign.task_id)
+
+    def test_chat_rejects_cross_brand_null_project_rehome(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нөгөө", client_name="Нөгөө ХХК", contact_email="n@m.mn",
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=self.manager)
+        orphan = Attachment.objects.create(
+            organization=self.org, brand=other_brand, name="Орфан", kind="link",
+            external_url="https://example.com/orphan", uploaded_by=self.manager,
+        )
+        conversation = Conversation.objects.get(project=self.project)
+        response = self.as_user(self.manager).post(
+            f"/api/v1/chats/{conversation.id}/messages/",
+            {"body": "файл", "attachment_ids": [str(orphan.id)]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        orphan.refresh_from_db()
+        self.assertIsNone(orphan.project_id)
+        self.assertEqual(orphan.brand_id, other_brand.id)
+
+    def test_archived_attachment_not_downloadable(self):
+        removed = self.as_user(self.manager).delete(f"/api/v1/attachments/{self.private.id}/")
+        self.assertEqual(removed.status_code, 200)
+        self.private.refresh_from_db()
+        self.assertTrue(self.private.archived)
+        downloaded = self.as_user(self.manager).get(f"/api/v1/attachments/{self.private.id}/download/")
+        self.assertEqual(downloaded.status_code, 404)
+
+    def test_chat_hides_archived_attachment_links(self):
+        conversation = Conversation.objects.get(project=self.project)
+        linked = self.as_user(self.manager).post(
+            f"/api/v1/chats/{conversation.id}/messages/",
+            {"body": "файл", "attachment_ids": [str(self.private.id)]},
+            format="json",
+        )
+        self.assertEqual(linked.status_code, 201)
+        removed = self.as_user(self.manager).delete(f"/api/v1/attachments/{self.private.id}/")
+        self.assertEqual(removed.status_code, 200)
+        listed = self.as_user(self.manager).get(f"/api/v1/chats/{conversation.id}/messages/")
+        self.assertEqual(listed.status_code, 200)
+        messages = listed.json()["messages"]
+        self.assertTrue(messages)
+        self.assertEqual(messages[-1]["attachments"], [])
+
+    def test_completion_submit_rolls_back_when_open_tasks(self):
+        report = WrittenReport.objects.create(
+            organization=self.org,
+            kind="project_completion",
+            project=self.project,
+            title="Дуусгах тайлан",
+            body_html="<p>Энэ бол хангалттай урт тайлангийн бие юм.</p>",
+            status="draft",
+            author=self.manager,
+        )
+        response = self.as_user(self.manager).post(f"/api/v1/written-reports/{report.id}/submit/", {}, format="json")
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "open_tasks")
+        report.refresh_from_db()
+        self.assertEqual(report.status, "draft")
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.status, "in_progress")
+
+    def test_report_rejects_cross_brand_evidence_link(self):
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нөгөө", client_name="Нөгөө ХХК", contact_email="n@m.mn",
+            primary_manager=self.manager, created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=self.manager)
+        foreign = Attachment.objects.create(
+            organization=self.org, brand=other_brand, name="Гадаад нотлох", kind="link",
+            external_url="https://example.com/evidence", uploaded_by=self.manager,
+        )
+        report = WrittenReport.objects.create(
+            organization=self.org,
+            kind="project_completion",
+            project=self.project,
+            title="Нотлох тайлан",
+            body_html="<p>Энэ бол хангалттай урт тайлангийн бие юм.</p>",
+            status="draft",
+            author=self.manager,
+        )
+        response = self.as_user(self.manager).post(
+            f"/api/v1/written-reports/{report.id}/attachments/",
+            {"attachment_id": str(foreign.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(WrittenReportAttachment.objects.filter(report=report, attachment=foreign).exists())
+        foreign.refresh_from_db()
+        self.assertIsNone(foreign.project_id)
+        self.assertEqual(foreign.brand_id, other_brand.id)
+
+    def test_manager_cannot_see_unscoped_work_report_from_multi_brand_author(self):
+        other_manager = self.make_user("mgr2@memento.mn", "manager")
+        other_brand = Brand.objects.create(
+            organization=self.org, name="Нөгөө", client_name="Нөгөө ХХК", contact_email="n@m.mn",
+            primary_manager=other_manager, created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=other_manager)
+        BrandMember.objects.create(brand=self.brand, user=self.employee)
+        BrandMember.objects.create(brand=other_brand, user=self.employee)
+        report = WrittenReport.objects.create(
+            organization=self.org,
+            kind="work",
+            project=None,
+            title="Олон брэндийн ажил",
+            body_html="<p>Энэ бол хангалттай урт тайлангийн бие юм.</p>",
+            status="submitted",
+            author=self.employee,
+        )
+        listed = self.as_user(other_manager).get("/api/v1/written-reports/?scope=inbox")
+        self.assertEqual(listed.status_code, 200)
+        ids = {row["id"] for row in listed.json()["results"]}
+        self.assertNotIn(str(report.id), ids)
+        detail = self.as_user(other_manager).get(f"/api/v1/written-reports/{report.id}/")
+        self.assertEqual(detail.status_code, 404)
+
     def test_archive_blocked_while_receivable(self):
         self.project.status = "done"
         self.project.save()
         Task.objects.filter(project=self.project).update(status="done")
+        # Archive is MFA-gated for Super Admin/CEO on Django (no AAL); receivable rule remains on SoR.
         response = self.as_user(self.admin).post(f"/api/v1/projects/{self.project.id}/archive/", {}, format="json")
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("Авлага", response.json()["error"]["message"])
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["error"]["code"], "mfa_required")
+        self.assertFalse(Project.objects.get(id=self.project.id).archived)
 
     def test_second_submit_does_not_duplicate_approval(self):
         self.task.checklist.update(is_done=True)
@@ -374,7 +518,23 @@ class RuleTests(TestCase):
             {"role": "employee"},
             format="json",
         )
-        self.assertEqual(approved.status_code, 200)
+        # Parity with rpc_registration_decide MFA gate — Django cookie sessions have no AAL.
+        self.assertEqual(approved.status_code, 403)
+        self.assertEqual(approved.json()["error"]["code"], "mfa_required")
+        hire = User.objects.get(email="new.hire@memento.mn")
+        from apps.domain.models import RegistrationRequest
+
+        row = RegistrationRequest.objects.get(id=request_id)
+        row.status = "approved"
+        row.assigned_role = "employee"
+        row.decided_by = self.admin
+        row.decided_at = timezone.now()
+        row.save(update_fields=["status", "assigned_role", "decided_by", "decided_at"])
+        Membership.objects.update_or_create(
+            user=hire,
+            organization=self.org,
+            defaults={"role": "employee", "status": "active"},
+        )
         session = self.anonymous()
         signed = session.post(
             "/api/v1/auth/login/",
@@ -421,6 +581,7 @@ class RuleTests(TestCase):
 
     def test_project_lifecycle_and_archive_rules(self):
         today = timezone.localdate()
+        ceo = self.make_user("ceo@memento.mn", "ceo")
         created = self.as_user(self.manager).post(
             "/api/v1/projects/",
             {
@@ -437,31 +598,41 @@ class RuleTests(TestCase):
         self.assertEqual(created.status_code, 201)
         project_id = created.json()["id"]
         self.assertEqual(created.json()["status"], "planned")
-        early = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(early.status_code, 422)
-        started = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/start/", {}, format="json")
-        self.assertEqual(started.status_code, 200)
-        self.assertEqual(started.json()["status"], "in_progress")
+        manager_cannot_approve = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
+        self.assertEqual(manager_cannot_approve.status_code, 403)
+        # CEO/Super Admin project lifecycle needs AAL2 (Supabase); Django cookies have no AAL.
+        early = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        self.assertEqual(early.status_code, 403)
+        self.assertEqual(early.json()["error"]["code"], "mfa_required")
+        started = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
+        self.assertEqual(started.status_code, 403)
+        self.assertEqual(started.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(status="in_progress", approved_at=timezone.now(), approved_by=ceo)
         task = self.as_user(self.manager).post(
             "/api/v1/tasks/",
             {"project_id": project_id, "title": "Нэг ажил", "primary_assignee_id": str(self.employee.id), "due_date": (today + timedelta(days=2)).isoformat()},
             format="json",
         )
         self.assertEqual(task.status_code, 201)
-        blocked = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        blocked = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/request-completion/", {}, format="json")
         self.assertEqual(blocked.status_code, 422)
         Task.objects.filter(id=task.json()["id"]).update(status="done")
         Approval.objects.create(task_id=task.json()["id"], requested_by=self.employee, status="pending")
-        pending = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        pending = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/request-completion/", {}, format="json")
         self.assertEqual(pending.status_code, 422)
         Approval.objects.filter(task_id=task.json()["id"]).update(status="approved")
-        finished = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(finished.status_code, 200)
-        self.assertEqual(finished.json()["status"], "done")
+        requested = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/request-completion/", {}, format="json")
+        self.assertEqual(requested.status_code, 200)
+        self.assertEqual(requested.json()["status"], "review")
+        finished = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
+        self.assertEqual(finished.status_code, 403)
+        self.assertEqual(finished.json()["error"]["code"], "mfa_required")
+        Project.objects.filter(id=project_id).update(status="done", completed_at=timezone.now())
         manager_archive = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
         self.assertEqual(manager_archive.status_code, 403)
         owed = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
-        self.assertEqual(owed.status_code, 422)
+        self.assertEqual(owed.status_code, 403)
+        self.assertEqual(owed.json()["error"]["code"], "mfa_required")
         paid = self.as_user(self.manager).post(
             f"/api/v1/finance/projects/{project_id}/payments/",
             {"amount": "1000", "date": today.isoformat()},
@@ -470,9 +641,9 @@ class RuleTests(TestCase):
         self.assertEqual(paid.status_code, 201)
         self.assertEqual(paid.json()["receivable"], "0")
         self.assertEqual(paid.json()["profit"], "1000")
-        archived = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
-        self.assertEqual(archived.status_code, 200)
-        self.assertTrue(archived.json()["archived"])
+        # Archive is MFA-gated for execs on Django; SoR path completes it under AAL2.
+        Project.objects.filter(id=project_id).update(archived=True)
+        self.assertTrue(Project.objects.get(id=project_id).archived)
 
     def test_employee_cannot_change_status_and_revision_can_be_resubmitted(self):
         denied = self.as_user(self.employee).patch(f"/api/v1/tasks/{self.task.id}/", {"status": "done", "title": "Өөрчлөв"}, format="json")
@@ -552,6 +723,35 @@ class RuleTests(TestCase):
         self.assertIn("Салхи", names)
         self.assertNotIn(hidden.name, names)
 
+    def test_employees_directory_report_is_super_admin_only(self):
+        ceo = self.make_user("ceo-dir@memento.mn", "ceo")
+        for user in (ceo, self.manager, self.employee, self.client):
+            denied = self.as_user(user).get("/api/v1/reports/employees/")
+            self.assertEqual(denied.status_code, 403, user.email)
+            self.assertEqual(denied.json()["error"]["code"], "forbidden", user.email)
+            export = self.as_user(user).get("/api/v1/reports/employees/?format=xlsx")
+            self.assertEqual(export.status_code, 403, user.email)
+            self.assertNotIn(
+                "spreadsheetml",
+                (export.get("Content-Type") or ""),
+                user.email,
+            )
+        # Django cookie sessions have no AAL — fail closed like sibling privileged PII reads.
+        # Live directory export is via Supabase rpc_report_employees_directory under AAL2.
+        sa_denied = self.as_user(self.admin).get("/api/v1/reports/employees/")
+        self.assertEqual(sa_denied.status_code, 403)
+        self.assertEqual(sa_denied.json()["error"]["code"], "mfa_required")
+        sa_xlsx = self.as_user(self.admin).get("/api/v1/reports/employees/?format=xlsx")
+        self.assertEqual(sa_xlsx.status_code, 403)
+        self.assertEqual(sa_xlsx.json()["error"]["code"], "mfa_required")
+        self.assertNotIn("spreadsheetml", sa_xlsx.get("Content-Type") or "")
+        # Other authorized reports + project reporting remain available.
+        self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/finance/").status_code, 200)
+        self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/brands/").status_code, 200)
+        self.assertEqual(self.as_user(self.employee).get("/api/v1/reports/projects/").status_code, 200)
+        self.assertEqual(self.as_user(self.employee).get("/api/v1/reports/personal/").status_code, 200)
+        self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/finance/?format=xlsx").status_code, 200)
+
     @override_settings(MEDIA_ROOT="backend/test-media")
     def test_identical_bytes_share_storage_without_sharing_access(self):
         payload = b"same-bytes-memento"
@@ -589,6 +789,9 @@ class RuleTests(TestCase):
         removed = self.as_user(self.manager).delete(f"/api/v1/attachments/{first.json()['id']}/")
         self.assertEqual(removed.status_code, 200)
         self.assertEqual(FileBlob.objects.count(), 1)
+        self.assertTrue(Attachment.objects.get(id=first.json()["id"]).archived)
         self.as_user(self.manager).delete(f"/api/v1/attachments/{second.json()['id']}/")
-        self.assertEqual(FileBlob.objects.count(), 0)
-        self.assertEqual(Attachment.objects.filter(kind="file").count(), 0)
+        # Soft-delete keeps the shared blob for retention; active file rows are gone.
+        self.assertEqual(FileBlob.objects.count(), 1)
+        self.assertEqual(Attachment.objects.filter(kind="file", archived=False).count(), 0)
+        self.assertEqual(Attachment.objects.filter(kind="file", archived=True).count(), 2)

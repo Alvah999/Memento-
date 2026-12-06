@@ -47,10 +47,10 @@ Critical production blockers from the prior pass still stand:
 | Dark theme (login/register) | **PASS** | Four theme controls; dark → `html.dark` / `data-theme=dark`; body bg ≈ `rgb(11,12,18)`; persists to `/register` |
 | Mobile cards / responsive shell | **PARTIAL / BLOCKED (authed)** | Logged-out 390×844: login/register no horizontal overflow. **FAIL UX:** after TC-001 error, mobile register card clips fields/error. Bottom nav / list cards **BLOCKED** (login wall; no session) |
 | MFA (Agent 01) | **PASS (SQL gate)** / **BLOCKED (UI E2E)** | Singapore: `rpc_registration_decide`, `rpc_admin_table_rows`, `rpc_admin_list_tables`, `rpc_admin_get_role_permissions`, `rpc_admin_set_membership` call `admin_require_super_mfa`; `rpc_admin_control_board` remains **without** MFA (triage). UI enroll/aal2 **BLOCKED** — no Super Admin password for this agent |
-| Registration approval (TC-002) | **PASS (SQL gate)** / **BLOCKED (E2E)** | Decide requires `admin_require_super_mfa()` and supports `p_brand_ids uuid[]`. Live approve UI **BLOCKED** (auth). Pending rows exist (`pending_regs=1`) but signup path currently broken for new applicants |
+| Registration approval (TC-002) | **PASS (P)** | Owner AAL2 decide approved qa01 `c76ce19f-…` → ceo; `pending_regs=0`. See `/opt/cursor/artifacts/mfa_admin_recovery.md` |
 | Multi-brand Manager permissions | **BLOCKED** | Brands=4; active managers=0; brand_members only on super_admin. Cannot exercise manager brand scope live. Code path for multi-brand on approve present in `rpc_registration_decide` |
 | TC-001 Registration (preview + Singapore Auth) | **FAIL** | Preview `/register` + direct `POST …/auth/v1/signup` → HTTP 500 hook URI `pg-functions://postgres/public/rpc_admin_set_role_permissions`. On-screen error matches. **Root cause:** Auth Hook mispoints at admin RBAC RPC (expects `jsonb` matrix + MFA super_admin), not a Before User Created / hook-compatible function |
-| TC-002 on integrated preview | **BLOCKED** | Depends on working TC-001 + Super Admin MFA session |
+| TC-002 on integrated preview | **PASS** | Owner AAL2 decide approved qa01 on Singapore |
 
 ---
 
@@ -75,7 +75,7 @@ Evidence scopes: **L** = local Django SQLite suite. **P** = production/live Sing
 | ID | Flow | Result | Evidence |
 |----|------|--------|----------|
 | TC-001 | Registration | **PASS (L prior)** / **FAIL (P integrate)** | Integrate preview + Singapore Auth signup 500 (hook). Artifacts: `integrate-tc001-fail-*.png`, `tc001_signup.json` |
-| TC-002 | Registration approval | **PASS (L prior)** / **BLOCKED (P)** | MFA gate present on decide; E2E blocked (no session; signup broken) |
+| TC-002 | Registration approval | **PASS (P)** | Owner AAL2 decide; qa01 approved ceo |
 | TC-003 | Project creation | **PASS (L)** / **BLOCKED (P)** | `projects=0`; no manager |
 | TC-004 | CEO approval (project start/complete gate) | **FAIL (L main)** / **UNTESTED (P native)** | Gate on stack only |
 | TC-005 | Task assignment | **PASS (L)** / **BLOCKED (P)** | |
@@ -191,5 +191,5 @@ Follow [`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md):
 
 | Role | Status |
 |------|--------|
-| QA / integration lead | **NO-GO** (integrate retest; TC-001 **FAIL**; MFA/TC-002/multi-brand Manager **BLOCKED**; #46 Security HIGH + Bugbot MEDIUM open) |
+| QA / integration lead | **NO-GO for prod** (TC-001/002 PASS; owner domains `mementosadmin`+`mementos-app`; explicit tip cutover remain) |
 | Owner deploy approval | **Required — not granted this cycle** |

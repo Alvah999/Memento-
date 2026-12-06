@@ -1,0 +1,15 @@
+export const dashboard = {
+  title: "Dashboard",
+  activeProjects: "Active projects",
+  brands: "Brands",
+  myTasks: "My tasks",
+  upcoming: "Upcoming",
+  notes: "Notes",
+  notesPlaceholder: "Personal notes…",
+  customize: "Customize board",
+  done: "Done",
+  widgets: "Widgets",
+  widgetsHint: "Drag to reorder, resize, or hide widgets.",
+  reset: "Reset",
+  details: "Details",
+} as const;

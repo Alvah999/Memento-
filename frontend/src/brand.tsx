@@ -1,5 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "./api";
+import { createBrand } from "./lib/data";
 import { dataBackend, supabaseListBrands } from "./lib/supabase";
 
 export type BrandChoice = { id: string; name: string };
@@ -21,6 +23,7 @@ type BrandState = {
   /** Match by brand UUID when available. */
   matchesId: (id?: string | null) => boolean;
   loading: boolean;
+  refreshBrands: () => void;
 };
 
 const BrandCtx = createContext<BrandState | null>(null);
@@ -40,6 +43,8 @@ export function BrandProvider({
   const [brands, setBrands] = useState<BrandChoice[]>([ALL]);
   const [brandId, setBrandIdState] = useState<string>(() => readStoredId());
   const [loading, setLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshBrands = useCallback(() => setRefreshKey((n) => n + 1), []);
 
   const setBrandId = useCallback((id: string) => {
     setBrandIdState(id);
@@ -77,7 +82,7 @@ export function BrandProvider({
     return () => {
       cancelled = true;
     };
-  }, [authUserId]);
+  }, [authUserId, refreshKey]);
 
   const selected = brands.find((row) => row.id === brandId) || ALL;
 
@@ -95,8 +100,9 @@ export function BrandProvider({
       matches: (name?: string | null) => selected.id === "all" || (name || "").trim().toLowerCase() === selected.name.toLowerCase(),
       matchesId: (id?: string | null) => selected.id === "all" || (!!id && id === selected.id),
       loading,
+      refreshBrands,
     }),
-    [selected, brands, setBrandId, loading],
+    [selected, brands, setBrandId, loading, refreshBrands],
   );
 
   return <BrandCtx.Provider value={value}>{children}</BrandCtx.Provider>;
@@ -183,3 +189,67 @@ export function BrandSwitcher() {
 /** Legacy export for any leftover imports */
 export const BRAND_OPTIONS = ["All Brands"] as const;
 export type BrandOption = string;
+
+
+/** Uses the existing protected create-brand endpoint: no demo records or privileged keys. */
+export function BrandCreateButton() {
+  const { setBrandId, refreshBrands } = useBrand();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const name = String(form.get("name") || "").trim();
+    if (!name) return;
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const created = await createBrand({
+        name,
+        color: String(form.get("color") || "#7C5CE6"),
+        description: String(form.get("description") || ""),
+        client_name: String(form.get("client_name") || ""),
+        email: String(form.get("email") || ""),
+        phone: String(form.get("phone") || ""),
+      });
+      refreshBrands();
+      if (created?.id) setBrandId(created.id);
+      setSuccess("Брэнд үүслээ.");
+      window.setTimeout(() => setOpen(false), 450);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Брэнд үүсгэж чадсангүй.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="mementos-brand-add" title="Брэнд нэмэх" aria-label="Брэнд нэмэх" onClick={() => setOpen(true)}>+</button>
+      {open && createPortal(
+        <div className="modal-back" onMouseDown={() => !busy && setOpen(false)}>
+          <form className="modal mementos-create-brand" aria-label="Шинэ брэнд" onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
+            <div className="page-head"><h2>Брэнд нэмэх</h2><button className="btn ghost" type="button" onClick={() => setOpen(false)}>Хаах</button></div>
+            <label className="field"><span>Брэндийн нэр *</span><input name="name" required autoFocus maxLength={80} placeholder="Шинэ брэнд" /></label>
+            <details><summary>Нэмэлт мэдээлэл</summary>
+              <div className="mementos-extra-fields">
+                <label className="field"><span>Брэндийн өнгө</span><input name="color" type="color" defaultValue="#7C5CE6" /></label>
+                <label className="field"><span>Тайлбар</span><textarea name="description" /></label>
+                <label className="field"><span>Харилцагч</span><input name="client_name" /></label>
+                <label className="field"><span>Имэйл</span><input name="email" type="email" /></label>
+                <label className="field"><span>Утас</span><input name="phone" /></label>
+              </div>
+            </details>
+            {error && <p role="alert" className="mementos-form-error">{error}</p>}
+            {success && <p role="status" className="mementos-form-success">{success}</p>}
+            <button className="btn" type="submit" disabled={busy}>{busy ? "Үүсгэж байна..." : "Брэнд үүсгэх"}</button>
+          </form>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}

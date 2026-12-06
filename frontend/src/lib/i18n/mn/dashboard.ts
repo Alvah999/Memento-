@@ -1,0 +1,15 @@
+export const dashboard = {
+  title: "Хяналтын самбар",
+  activeProjects: "Идэвхтэй төсөл",
+  brands: "Брэндүүд",
+  myTasks: "Миний ажлууд",
+  upcoming: "Ойрын хугацаа",
+  notes: "Тэмдэглэл",
+  notesPlaceholder: "Хувийн тэмдэглэл…",
+  customize: "Самбар тохируулах",
+  done: "Дуусгах",
+  widgets: "Виджетүүд",
+  widgetsHint: "Чирж зөөх, томруулах эсвэл нуух боломжтой.",
+  reset: "Анхны байдал",
+  details: "Дэлгэрэнгүй",
+} as const;

@@ -17,8 +17,78 @@ export async function supabaseTaskStart(taskId: string): Promise<void> {
   await rpc("rpc_task_start", { p_task_id: taskId });
 }
 
-export async function supabaseTaskSubmitReview(taskId: string, comment = ""): Promise<void> {
-  await rpc("rpc_task_submit_review", { p_task_id: taskId, p_comment: comment });
+export async function supabaseTaskSubmitReview(
+  taskId: string,
+  comment = "",
+  attachmentIds: string[] = [],
+): Promise<void> {
+  await rpc("rpc_task_submit_review", {
+    p_task_id: taskId,
+    p_comment: comment,
+    p_attachment_ids: attachmentIds.length ? attachmentIds : null,
+  });
+}
+
+export async function supabaseLinkProjectCompletionFiles(
+  projectId: string,
+  attachmentIds: string[],
+  note = "",
+): Promise<void> {
+  await rpc("rpc_link_project_completion_files", {
+    p_project_id: projectId,
+    p_attachment_ids: attachmentIds,
+    p_note: note,
+  });
+}
+
+export async function supabaseListDeliverableSubmissions(opts?: {
+  projectId?: string | null;
+  taskId?: string | null;
+}): Promise<
+  {
+    id: string;
+    kind: string;
+    project_id: string;
+    task_id: string | null;
+    approval_id: string | null;
+    version_number: number;
+    note: string;
+    created_at: string;
+    attachments: {
+      attachment_id: string;
+      name: string;
+      kind: string;
+      mime: string;
+      size: number;
+      version: number;
+    }[];
+  }[]
+> {
+  const data = await rpc<unknown>("rpc_list_deliverable_submissions", {
+    p_project_id: opts?.projectId || null,
+    p_task_id: opts?.taskId || null,
+  });
+  return Array.isArray(data) ? (data as never) : [];
+}
+
+export async function supabaseRenameAttachment(attachmentId: string, name: string): Promise<void> {
+  await rpc("rpc_rename_attachment", { p_attachment_id: attachmentId, p_name: name });
+}
+
+export async function supabaseDeleteAttachment(attachmentId: string): Promise<void> {
+  await rpc("rpc_delete_attachment", { p_attachment_id: attachmentId });
+}
+
+export async function supabaseSendChatMessage(
+  conversationId: string,
+  body: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
+  await rpc("rpc_send_chat_message", {
+    p_conversation_id: conversationId,
+    p_body: body,
+    p_attachment_ids: attachmentIds.length ? attachmentIds : null,
+  });
 }
 
 export async function supabaseCreateTask(input: {
@@ -43,17 +113,140 @@ export async function supabaseCreateTask(input: {
   });
 }
 
+export type ProjectAction =
+  | "start"
+  | "approve"
+  | "request-completion"
+  | "request-revisions"
+  | "complete"
+  | "archive"
+  | "update-schedule";
+
 export async function supabaseProjectAction(
   projectId: string,
-  action: "start" | "complete" | "archive",
+  action: ProjectAction,
+  payload: Record<string, unknown> = {},
 ): Promise<void> {
+  if (action === "update-schedule") {
+    await rpc("rpc_project_update_schedule", {
+      p_project_id: projectId,
+      p_start_date: payload.start_date,
+      p_due_date: payload.due_date,
+    });
+    return;
+  }
   const name =
-    action === "start"
-      ? "rpc_project_start"
-      : action === "complete"
-        ? "rpc_project_complete"
-        : "rpc_project_archive";
-  await rpc(name, { p_project_id: projectId });
+    action === "start" || action === "approve"
+      ? "rpc_project_approve"
+      : action === "request-completion"
+        ? "rpc_project_request_completion"
+        : action === "request-revisions"
+          ? "rpc_project_request_revisions"
+          : action === "complete"
+            ? "rpc_project_complete"
+            : "rpc_project_archive";
+  const args: Record<string, unknown> = { p_project_id: projectId };
+  if (action === "request-revisions") args.p_reason = payload.reason || "";
+  await rpc(name, args);
+}
+
+export async function supabaseUpdateCalendarEvent(
+  eventId: string,
+  input: {
+    title?: string;
+    startsAt?: string;
+    endsAt?: string;
+    projectId?: string | null;
+    description?: string;
+  },
+): Promise<void> {
+  await rpc("rpc_update_calendar_event", {
+    p_event_id: eventId,
+    p_title: input.title ?? null,
+    p_starts_at: input.startsAt ?? null,
+    p_ends_at: input.endsAt ?? null,
+    p_project_id: input.projectId === undefined ? null : input.projectId,
+    p_description: input.description ?? null,
+    p_clear_project: input.projectId === null,
+  });
+}
+
+export async function supabaseDeleteCalendarEvent(eventId: string): Promise<void> {
+  await rpc("rpc_delete_calendar_event", { p_event_id: eventId });
+}
+
+export async function supabaseSetProjectRecurrence(
+  projectId: string,
+  input: {
+    frequency: string;
+    interval?: number;
+    byweekday?: number[] | null;
+    endsOn?: string | null;
+    countLimit?: number | null;
+    timezone?: string;
+  },
+): Promise<void> {
+  await rpc("rpc_set_project_recurrence", {
+    p_project_id: projectId,
+    p_frequency: input.frequency,
+    p_interval: input.interval ?? 1,
+    p_byweekday: input.byweekday ?? null,
+    p_ends_on: input.endsOn ?? null,
+    p_count_limit: input.countLimit ?? null,
+    p_timezone: input.timezone || "Asia/Ulaanbaatar",
+    p_materialize: true,
+  });
+}
+
+export async function supabaseSetCalendarRecurrence(
+  eventId: string,
+  input: {
+    frequency: string;
+    interval?: number;
+    byweekday?: number[] | null;
+    endsOn?: string | null;
+    countLimit?: number | null;
+    timezone?: string;
+  },
+): Promise<void> {
+  await rpc("rpc_set_calendar_recurrence", {
+    p_event_id: eventId,
+    p_frequency: input.frequency,
+    p_interval: input.interval ?? 1,
+    p_byweekday: input.byweekday ?? null,
+    p_ends_on: input.endsOn ?? null,
+    p_count_limit: input.countLimit ?? null,
+    p_timezone: input.timezone || "Asia/Ulaanbaatar",
+    p_materialize: true,
+  });
+}
+
+export async function supabaseEditProjectOccurrence(
+  projectId: string,
+  scope: "this" | "future" | "all",
+  input: { startDate?: string; dueDate?: string; name?: string } = {},
+): Promise<void> {
+  await rpc("rpc_edit_project_occurrence", {
+    p_project_id: projectId,
+    p_scope: scope,
+    p_start_date: input.startDate ?? null,
+    p_due_date: input.dueDate ?? null,
+    p_name: input.name ?? null,
+  });
+}
+
+export async function supabaseEditCalendarOccurrence(
+  eventId: string,
+  scope: "this" | "future" | "all",
+  input: { title?: string; startsAt?: string; endsAt?: string } = {},
+): Promise<void> {
+  await rpc("rpc_edit_calendar_occurrence", {
+    p_event_id: eventId,
+    p_scope: scope,
+    p_title: input.title ?? null,
+    p_starts_at: input.startsAt ?? null,
+    p_ends_at: input.endsAt ?? null,
+  });
 }
 
 export async function supabaseCreateBrand(input: {
@@ -101,13 +294,26 @@ export async function supabaseShareAttachment(attachmentId: string, userId: stri
 export async function supabaseRegistrationDecide(
   requestId: string,
   action: "approve" | "reject",
-  opts?: { role?: string; reason?: string },
+  opts?: { role?: string; reason?: string; brandId?: string; brandIds?: string[] },
 ): Promise<void> {
+  const brandIds = (opts?.brandIds || []).filter(Boolean);
   await rpc("rpc_registration_decide", {
     p_request_id: requestId,
     p_action: action,
     p_role: opts?.role || "employee",
     p_reason: opts?.reason || "",
+    p_brand_id: opts?.brandId || null,
+    p_brand_ids: brandIds.length ? brandIds : null,
+  });
+}
+
+export async function supabaseAdminSetBrandMemberships(
+  userId: string,
+  brandIds: string[],
+): Promise<{ user_id: string; brand_ids: string[]; inserted: number }> {
+  return rpc("rpc_admin_set_brand_memberships", {
+    p_user_id: userId,
+    p_brand_ids: brandIds.filter(Boolean),
   });
 }
 
@@ -188,11 +394,15 @@ export async function supabaseUploadAttachment(
   options: {
     name: string;
     projectId?: string | null;
+    taskId?: string | null;
+    signal?: AbortSignal;
     onProgress: (percent: number) => void;
   },
 ): Promise<AttachmentCreateResult> {
+  if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   options.onProgress(5);
   const hash = await sha256Hex(file);
+  if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   options.onProgress(15);
   const meta = await supabaseCreateAttachmentMeta({
     name: options.name,
@@ -200,20 +410,51 @@ export async function supabaseUploadAttachment(
     size: file.size,
     mime: file.type || "",
     projectId: options.projectId,
+    taskId: options.taskId,
     ext: fileExt(file.name),
   });
   options.onProgress(meta.upload_required ? 35 : 100);
   if (!meta.upload_required) return meta;
+  if (options.signal?.aborted) {
+    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    throw new DOMException("Aborted", "AbortError");
+  }
 
   const client = getSupabase();
-  const { error } = await client.storage.from("materials").upload(meta.storage_path, file, {
+  const signal = options.signal;
+  const uploadPromise = client.storage.from("materials").upload(meta.storage_path, file, {
     upsert: false,
     contentType: file.type || undefined,
   });
-  if (error) {
+  let abortWait: Promise<never> | null = null;
+  if (signal) {
+    abortWait = new Promise((_, reject) => {
+      if (signal.aborted) {
+        reject(new DOMException("Aborted", "AbortError"));
+        return;
+      }
+      signal.addEventListener(
+        "abort",
+        () => reject(new DOMException("Aborted", "AbortError")),
+        { once: true },
+      );
+    });
+  }
+  let result: Awaited<typeof uploadPromise>;
+  try {
+    result = abortWait ? await Promise.race([uploadPromise, abortWait]) : await uploadPromise;
+  } catch (error) {
+    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    throw error;
+  }
+  if (signal?.aborted) {
+    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    throw new DOMException("Aborted", "AbortError");
+  }
+  if (result.error) {
     // Best-effort soft delete so a failed upload does not orphan ACL rows forever.
     await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
-    throw new ApiError(400, error.message || "Файл байршуулахад алдаа гарлаа.");
+    throw new ApiError(400, result.error.message || "Файл байршуулахад алдаа гарлаа.");
   }
   options.onProgress(100);
   return meta;

@@ -19,7 +19,7 @@ Paths below omit `/api/v1` prefix.
 |-----|----------|
 | `GET/POST brands` | `from('brands')` + RLS |
 | `GET brands/:id` | `from('brands').eq('id', uuid)` |
-| `GET/POST projects` | `projects` + insert conversation/finance via RPC `create_project` |
+| `GET/POST projects` | `rpc_create_project` (planned + members + finance + CEO notify); list via `projects` RLS |
 | `POST projects/:id/{start,complete,archive}` | RPC `project_action` |
 | `GET/POST/PATCH tasks…` | `tasks` + RPCs for start/submit |
 | `GET approvals` / action | RPC `list_pending_approvals`, `decide_approval` |
@@ -28,6 +28,7 @@ Paths below omit `/api/v1` prefix.
 | `finance/*` | RPC `post_ledger`, `reverse_ledger`, view `finance_summary` |
 | `reports/:kind` | Edge `reports-export` |
 | `settings/*` | tables + RPC; MFA for privileged |
+| registration decide / multi-brand | `rpc_registration_decide(..., p_brand_ids uuid[])` + `rpc_admin_set_brand_memberships` (aal2); see `docs/AGENT03_AUTH_APPROVAL_CONTRACT.md` |
 | `client-portal/*` | RLS policies for `client` role |
 | `workload/*` | SQL view / Edge (port from `workload.py`) |
 

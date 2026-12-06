@@ -29,13 +29,12 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose]);
   return (
     <div className="modal-back" onMouseDown={onClose}>
-      <form
+      <div
         className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-        }}
       >
         <div className="page-head">
           <h2>{title}</h2>
@@ -44,7 +43,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
           </button>
         </div>
         {children}
-      </form>
+      </div>
     </div>
   );
 }

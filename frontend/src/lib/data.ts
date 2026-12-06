@@ -1,4 +1,4 @@
-import { api, download, type Me } from "../api";
+import { ApiError, api, apiUrl, download, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
 import {
   supabaseCalendarFeed,
@@ -12,6 +12,7 @@ import {
   supabaseListNotifications,
   supabaseMarkChatRead,
   supabaseMarkNotificationsRead,
+  supabaseAttachmentSignedUrl,
   supabaseDownloadAttachment,
   supabaseOrganizationSettings,
   supabasePortalFeedback,
@@ -53,15 +54,37 @@ import {
   supabaseCreateBrand,
   supabaseCreateExternalLink,
   supabaseCreateTask,
+  supabaseDeleteCalendarEvent,
+  supabaseEditProjectOccurrence,
   supabaseProjectAction,
+  supabaseSetCalendarRecurrence,
+  supabaseSetProjectRecurrence,
+  supabaseUpdateCalendarEvent,
   supabaseRegistrationDecide,
   supabaseSearch,
+  supabaseDeleteAttachment,
+  supabaseLinkProjectCompletionFiles,
+  supabaseListDeliverableSubmissions,
+  supabaseRenameAttachment,
   supabaseShareAttachment,
   supabaseTaskStart,
   supabaseTaskSubmitReview,
   supabaseUploadAttachment,
   supabaseWorkload,
 } from "./supabase/mutations";
+import {
+  supabaseDecideWrittenReport,
+  supabaseGetWrittenReport,
+  supabaseLinkReportAttachment,
+  supabaseListWrittenReports,
+  supabaseSaveWrittenReport,
+  supabaseSubmitWrittenReport,
+  supabaseUnlinkReportAttachment,
+  type WrittenReportDetail,
+  type WrittenReportKind,
+  type WrittenReportListItem,
+  type WrittenReportStatus,
+} from "./supabase/reports";
 import {
   supabaseDashboardSummary,
   supabaseListApprovals,
@@ -226,25 +249,207 @@ export async function createCalendarEvent(input: {
   startsAt: string;
   endsAt: string;
   projectId?: string | null;
-}): Promise<void> {
+  description?: string;
+  recurrence?: RecurrenceInput | null;
+}): Promise<{ id?: string }> {
   if (dataBackend() === "supabase") {
-    await supabaseCreateCalendarEvent(input);
-    return;
+    const created = await supabaseCreateCalendarEvent(input);
+    if (created.id && input.recurrence && input.recurrence.frequency !== "none") {
+      try {
+        await supabaseSetCalendarRecurrence(created.id, input.recurrence);
+      } catch (error) {
+        // Roll back the parent event so retry does not create a duplicate series root.
+        try {
+          await supabaseDeleteCalendarEvent(created.id);
+        } catch {
+          /* best-effort */
+        }
+        throw error;
+      }
+    }
+    return created;
   }
-  await api("/calendar/events/", {
+  const created = await api<{ id: string }>("/calendar/events/", {
     method: "POST",
     body: {
       title: input.title,
       project_id: input.projectId || null,
       starts_at: input.startsAt,
       ends_at: input.endsAt,
+      description: input.description || "",
+    },
+  });
+  return created;
+}
+
+export async function updateCalendarEvent(
+  eventId: string,
+  input: {
+    title?: string;
+    startsAt?: string;
+    endsAt?: string;
+    projectId?: string | null;
+    description?: string;
+  },
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseUpdateCalendarEvent(eventId, input);
+    return;
+  }
+  await api(`/calendar/events/${eventId}/`, {
+    method: "PATCH",
+    body: {
+      title: input.title,
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+      project_id: input.projectId,
+      description: input.description,
     },
   });
 }
 
+export async function deleteCalendarEvent(eventId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDeleteCalendarEvent(eventId);
+    return;
+  }
+  await api(`/calendar/events/${eventId}/`, { method: "DELETE" });
+}
+
+export type RecurrenceInput = {
+  frequency: "none" | "daily" | "weekly" | "monthly" | "yearly";
+  interval?: number;
+  byweekday?: number[] | null;
+  endsOn?: string | null;
+  countLimit?: number | null;
+};
+
+export async function setProjectRecurrence(projectId: string, input: RecurrenceInput): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSetProjectRecurrence(projectId, input);
+  }
+}
+
+export async function setCalendarRecurrence(eventId: string, input: RecurrenceInput): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSetCalendarRecurrence(eventId, input);
+  }
+}
+
+export async function updateProjectSchedule(
+  projectId: string,
+  startDate: string,
+  dueDate: string,
+  scope: "this" | "future" | "all" = "this",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    if (scope === "this") {
+      await supabaseProjectAction(projectId, "update-schedule", {
+        start_date: startDate,
+        due_date: dueDate,
+      });
+    } else {
+      await supabaseEditProjectOccurrence(projectId, scope, { startDate, dueDate });
+    }
+    return;
+  }
+  await api(`/projects/${projectId}/update-schedule/`, {
+    method: "POST",
+    body: { start_date: startDate, due_date: dueDate },
+  });
+}
+
 export async function getReportTable(kind: string): Promise<{ header: string[]; rows: string[][] }> {
+  // employees: Django ReportView + rpc_report_employees_directory enforce Super Admin.
   if (dataBackend() === "supabase") return supabaseReportTable(kind);
   return api(`/reports/${kind}/`);
+}
+
+export type { WrittenReportDetail, WrittenReportKind, WrittenReportListItem, WrittenReportStatus };
+
+export async function listWrittenReports(
+  scope: "mine" | "inbox" | "management" | "all" = "mine",
+): Promise<WrittenReportListItem[]> {
+  if (dataBackend() === "supabase") return supabaseListWrittenReports(scope);
+  const data = await api<{ results: WrittenReportListItem[] }>(`/written-reports/?scope=${scope}`);
+  return data.results;
+}
+
+export async function getWrittenReport(reportId: string): Promise<WrittenReportDetail> {
+  if (dataBackend() === "supabase") return supabaseGetWrittenReport(reportId);
+  return api(`/written-reports/${reportId}/`);
+}
+
+export async function saveWrittenReport(input: {
+  reportId?: string | null;
+  title: string;
+  bodyHtml: string;
+  bodyDoc?: unknown;
+  kind?: WrittenReportKind;
+  projectId?: string | null;
+  taskId?: string | null;
+}): Promise<{ id: string; status: WrittenReportStatus; current_version: number; updated_at: string }> {
+  if (dataBackend() === "supabase") return supabaseSaveWrittenReport(input);
+  return api("/written-reports/", {
+    method: input.reportId ? "PATCH" : "POST",
+    body: {
+      id: input.reportId,
+      title: input.title,
+      body_html: input.bodyHtml,
+      body_doc: input.bodyDoc || {},
+      kind: input.kind || "work",
+      project_id: input.projectId || null,
+      task_id: input.taskId || null,
+    },
+  });
+}
+
+export async function submitWrittenReport(reportId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseSubmitWrittenReport(reportId);
+    return;
+  }
+  await api(`/written-reports/${reportId}/submit/`, { method: "POST", body: {} });
+}
+
+export async function decideWrittenReport(
+  reportId: string,
+  action: "approve" | "request_revision",
+  reason = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDecideWrittenReport(reportId, action, reason);
+    return;
+  }
+  await api(`/written-reports/${reportId}/decide/`, {
+    method: "POST",
+    body: { action, reason },
+  });
+}
+
+export async function linkWrittenReportAttachment(
+  reportId: string,
+  attachmentId: string,
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseLinkReportAttachment(reportId, attachmentId);
+    return;
+  }
+  await api(`/written-reports/${reportId}/attachments/`, {
+    method: "POST",
+    body: { attachment_id: attachmentId },
+  });
+}
+
+export async function unlinkWrittenReportAttachment(
+  reportId: string,
+  attachmentId: string,
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseUnlinkReportAttachment(reportId, attachmentId);
+    return;
+  }
+  await api(`/written-reports/${reportId}/attachments/${attachmentId}/`, { method: "DELETE" });
 }
 
 export async function listAttachments(): Promise<AttachmentListRow[]> {
@@ -267,12 +472,19 @@ export async function listChatMessages(conversationId: string): Promise<{
   return api(`/chats/${conversationId}/messages/`);
 }
 
-export async function sendChatMessage(conversationId: string, body: string): Promise<void> {
+export async function sendChatMessage(
+  conversationId: string,
+  body: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseSendMessage(conversationId, body);
+    await supabaseSendMessage(conversationId, body, attachmentIds);
     return;
   }
-  await api(`/chats/${conversationId}/messages/`, { method: "POST", body: { body } });
+  await api(`/chats/${conversationId}/messages/`, {
+    method: "POST",
+    body: { body, attachment_ids: attachmentIds },
+  });
 }
 
 export async function markChatRead(conversationId: string): Promise<void> {
@@ -334,7 +546,42 @@ export async function downloadAttachment(attachmentId: string, filename: string)
   await download(`/attachments/${attachmentId}/download/`, filename);
 }
 
-export async function listBrands(): Promise<{ id: string; name: string; color?: string; status?: string }[]> {
+/** Signed/object URL for in-app preview (images/PDF). Caller must revoke blob URLs. */
+export async function previewAttachment(attachmentId: string): Promise<{
+  url: string;
+  name: string;
+  kind: string;
+  mime?: string;
+  revoke?: () => void;
+}> {
+  if (dataBackend() === "supabase") return supabaseAttachmentSignedUrl(attachmentId);
+  const response = await fetch(apiUrl(`/attachments/${attachmentId}/download/`), { credentials: "include" });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(
+      response.status,
+      (data as { error?: { message?: string } }).error?.message || "Preview failed",
+    );
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  return {
+    url,
+    name: attachmentId,
+    kind: "file",
+    mime: blob.type || undefined,
+    revoke: () => URL.revokeObjectURL(url),
+  };
+}
+
+export async function listBrands(): Promise<{
+  id: string;
+  name: string;
+  color?: string;
+  status?: string;
+  manager?: { id: string; name: string };
+  project_count?: number;
+}[]> {
   if (dataBackend() === "supabase") return supabaseListBrands();
   const data = await api<{ results: { id: string; name: string; color?: string; status?: string }[] }>("/brands/");
   return data.results;
@@ -348,9 +595,9 @@ export async function createBrand(input: {
   email?: string;
   phone?: string;
   primary_manager_id?: string;
-}): Promise<void> {
+}): Promise<{ id: string; name: string }> {
   if (dataBackend() === "supabase") {
-    await supabaseCreateBrand({
+    return supabaseCreateBrand({
       name: input.name,
       description: input.description,
       color: input.color,
@@ -359,9 +606,9 @@ export async function createBrand(input: {
       contactPhone: input.phone,
       primaryManagerId: input.primary_manager_id,
     });
-    return;
   }
-  await api("/brands/", { method: "POST", body: input });
+  const created = await api<{ id: string; name: string }>("/brands/", { method: "POST", body: input });
+  return { id: String(created.id), name: String(created.name || input.name) };
 }
 
 export async function createTask(input: Record<string, FormDataEntryValue | null>): Promise<void> {
@@ -389,23 +636,102 @@ export async function startTask(taskId: string): Promise<void> {
   await api(`/tasks/${taskId}/start/`, { method: "POST", body: {} });
 }
 
-export async function submitTaskReview(taskId: string, comment = ""): Promise<void> {
+export async function submitTaskReview(
+  taskId: string,
+  comment = "",
+  attachmentIds: string[] = [],
+): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseTaskSubmitReview(taskId, comment);
+    await supabaseTaskSubmitReview(taskId, comment, attachmentIds);
     return;
   }
-  await api(`/tasks/${taskId}/submit-review/`, { method: "POST", body: { comment } });
+  await api(`/tasks/${taskId}/submit-review/`, {
+    method: "POST",
+    body: { comment, attachment_ids: attachmentIds },
+  });
+}
+
+export async function linkProjectCompletionFiles(
+  projectId: string,
+  attachmentIds: string[],
+  note = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseLinkProjectCompletionFiles(projectId, attachmentIds, note);
+    return;
+  }
+  await api(`/projects/${projectId}/completion-files/`, {
+    method: "POST",
+    body: { attachment_ids: attachmentIds, note },
+  });
+}
+
+export async function listDeliverableSubmissions(opts?: {
+  projectId?: string | null;
+  taskId?: string | null;
+}): Promise<
+  {
+    id: string;
+    kind: string;
+    project_id: string;
+    task_id: string | null;
+    approval_id: string | null;
+    version_number: number;
+    note: string;
+    created_at: string;
+    attachments: {
+      attachment_id: string;
+      name: string;
+      kind: string;
+      mime: string;
+      size: number;
+      version: number;
+    }[];
+  }[]
+> {
+  if (dataBackend() === "supabase") return supabaseListDeliverableSubmissions(opts);
+  const query = new URLSearchParams();
+  if (opts?.projectId) query.set("project_id", opts.projectId);
+  if (opts?.taskId) query.set("task_id", opts.taskId);
+  const data = await api<{ results: Awaited<ReturnType<typeof listDeliverableSubmissions>> }>(
+    `/deliverable-submissions/?${query.toString()}`,
+  );
+  return data.results || [];
+}
+
+export async function renameAttachment(attachmentId: string, name: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseRenameAttachment(attachmentId, name);
+    return;
+  }
+  await api(`/attachments/${attachmentId}/`, { method: "PATCH", body: { name } });
+}
+
+export async function deleteAttachment(attachmentId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDeleteAttachment(attachmentId);
+    return;
+  }
+  await api(`/attachments/${attachmentId}/`, { method: "DELETE" });
 }
 
 export async function runProjectAction(
   projectId: string,
-  action: "start" | "complete" | "archive",
+  action:
+    | "start"
+    | "approve"
+    | "request-completion"
+    | "request-revisions"
+    | "complete"
+    | "archive"
+    | "update-schedule",
+  payload: Record<string, unknown> = {},
 ): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseProjectAction(projectId, action);
+    await supabaseProjectAction(projectId, action, payload);
     return;
   }
-  await api(`/projects/${projectId}/${action}/`, { method: "POST", body: {} });
+  await api(`/projects/${projectId}/${action}/`, { method: "POST", body: payload });
 }
 
 export async function createExternalLink(input: {
@@ -442,7 +768,7 @@ export async function shareAttachment(attachmentId: string, userId: string): Pro
 export async function decideRegistration(
   requestId: string,
   action: "approve" | "reject",
-  opts?: { role?: string; reason?: string },
+  opts?: { role?: string; reason?: string; brandId?: string; brandIds?: string[] },
 ): Promise<void> {
   if (dataBackend() === "supabase") {
     await supabaseRegistrationDecide(requestId, action, opts);
@@ -538,9 +864,10 @@ export async function createProject(input: {
   due_date: string;
   contract_amount?: string | number | null;
   description?: string;
+  recurrence?: RecurrenceInput | null;
 }): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseCreateProject({
+    const created = await supabaseCreateProject({
       brandId: input.brand_id,
       name: input.name,
       primaryManagerId: input.primary_manager_id,
@@ -550,6 +877,18 @@ export async function createProject(input: {
       contractAmount: input.contract_amount,
       description: input.description,
     });
+    if (created?.id && input.recurrence && input.recurrence.frequency !== "none") {
+      try {
+        await supabaseSetProjectRecurrence(created.id, input.recurrence);
+      } catch (error) {
+        // Retry once; project rows are kept (history) but surface the failure so the user can re-open settings.
+        try {
+          await supabaseSetProjectRecurrence(created.id, input.recurrence);
+        } catch {
+          throw error;
+        }
+      }
+    }
     return;
   }
   await api("/projects/", { method: "POST", body: input });

@@ -1,31 +1,93 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { AccentSwitcher, AppearanceSwitcher } from "../appearance";
 import { changePassword } from "../lib/auth";
 import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
+import {
+  firstPasswordFailure,
+  localizePasswordError,
+  PASSWORD_MIN_LENGTH,
+} from "../lib/passwordPolicy";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
 import {
-  supabaseMfaCancelEnroll,
-  supabaseMfaStartEnroll,
+  supabaseMfaPrepareGate,
   supabaseMfaStatus,
+  supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
-  type MfaStatus,
+  type MfaGateNeed,
 } from "../lib/supabase/mfa";
-import { mn } from "../lib/mn";
+import { useT } from "../lib/i18n";
+import { LanguageSwitcher } from "../components/LanguageSwitcher";
+import { MfaGateModal } from "../components/MfaGateModal";
+import { MfaManagerPanel } from "../components/MfaManagerPanel";
+import { PasswordRequirements } from "../components/PasswordRequirements";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
 export function SettingsPage() {
   const { me, toast, refresh } = useApp();
+  const t = useT();
   const [org, setOrg] = useState<Record<string, string> | null>(null);
   const [orgReady, setOrgReady] = useState(false);
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
   const [audit, setAudit] = useState<{ id: string; action: string; message: string; actor: string; created_at: string }[]>([]);
   const [backups, setBackups] = useState<{ id: string; created_at: string; path: string }[]>([]);
-  const [mfa, setMfa] = useState<MfaStatus | null>(null);
-  const [mfaEnroll, setMfaEnroll] = useState<{ factorId: string; qr: string; secret: string } | null>(null);
-  const [mfaCode, setMfaCode] = useState("");
+  const [decideGate, setDecideGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
+  const [decideCode, setDecideCode] = useState("");
+  const [decideBusy, setDecideBusy] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
+  const pendingDecideRef = useRef<null | (() => Promise<void>)>(null);
   const supabaseMode = dataBackend() === "supabase";
   const privileged = Boolean(me && (me.role === "super_admin" || me.role === "ceo"));
+
+  function clearDecideGate() {
+    pendingDecideRef.current = null;
+    setDecideGate(null);
+    setDecideCode("");
+  }
+
+  async function runRegistrationWithMfa(action: () => Promise<void>) {
+    if (!supabaseMode) {
+      await action();
+      return;
+    }
+    setDecideBusy(true);
+    try {
+      const gate = await supabaseMfaPrepareGate();
+      if (gate.kind === "ready") {
+        await action();
+        return;
+      }
+      pendingDecideRef.current = action;
+      setDecideGate(gate);
+      setDecideCode("");
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setDecideBusy(false);
+    }
+  }
+
+  async function completeDecideMfa() {
+    if (!decideGate || !pendingDecideRef.current) return;
+    setDecideBusy(true);
+    try {
+      if (decideGate.kind === "enroll") {
+        await supabaseMfaVerifyEnroll(decideGate.enroll.factorId, decideCode);
+      } else {
+        await supabaseMfaVerifyChallenge(decideCode);
+      }
+      const action = pendingDecideRef.current;
+      clearDecideGate();
+      await action();
+      await supabaseMfaStatus();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setDecideBusy(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -59,6 +121,20 @@ export function SettingsPage() {
       if (supabaseMode) {
         void (async () => {
           try {
+            // Prefer SECURITY DEFINER board RPC so pending applicants are visible
+            // even when profiles RLS blocks nested PostgREST embeds.
+            const { data: board, error: boardError } = await getSupabase().rpc("rpc_admin_control_board");
+            if (!boardError && board) {
+              const pending = ((board as { pending_registrations?: { id: string; status: string; name?: string; email?: string }[] })
+                .pending_registrations || []).map((row) => ({
+                id: row.id,
+                status: row.status || "pending",
+                name: (row.name || "").trim() || "—",
+                email: row.email || "",
+              }));
+              if (!cancelled) setRequests(pending);
+              return;
+            }
             const { data, error } = await getSupabase()
               .from("registration_requests")
               .select("id, status, profiles(first_name, last_name, email)")
@@ -87,13 +163,6 @@ export function SettingsPage() {
         api<{ results: typeof backups }>("/settings/backups/").then((data) => setBackups(data.results));
       }
     }
-    if (supabaseMode && privileged) {
-      supabaseMfaStatus()
-        .then((status) => {
-          if (!cancelled) setMfa(status);
-        })
-        .catch((error) => catchError(error, toast));
-    }
     return () => {
       cancelled = true;
     };
@@ -113,124 +182,129 @@ export function SettingsPage() {
   async function password(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const next = String(form.get("password") || "");
+    const confirm = String(form.get("password_confirm") || "");
+    const failure = firstPasswordFailure(next);
+    if (failure === "empty") {
+      toast(t("auth.passwordRequired"), true);
+      return;
+    }
+    if (failure === "length") {
+      toast(t("auth.passwordTooShort"), true);
+      return;
+    }
+    if (failure) {
+      toast(t("auth.passwordPolicyFailed"), true);
+      return;
+    }
+    if (next !== confirm) {
+      toast(t("auth.passwordMismatch"), true);
+      return;
+    }
     try {
       await changePassword(Object.fromEntries(form.entries()));
-      toast("Нууц үг солигдлоо.");
+      setNewPassword("");
+      setNewPasswordConfirm("");
+      event.currentTarget.reset();
+      toast(t("settings.passwordChanged"));
     } catch (error) {
-      catchError(error, toast);
+      const raw = error instanceof Error ? error.message : "";
+      toast(localizePasswordError(raw, t) || t("auth.passwordPolicyFailed"), true);
     }
   }
 
-  if (!me || !orgReady || !org) return <div className="page" role="status">Ачаалж байна…</div>;
+  if (!me || !orgReady || !org) return <div className="page" role="status">{t("toast.loading")}</div>;
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Тохиргоо</h1>
+        <h1>{t("settings.title")}</h1>
       </div>
       <div className="grid-2">
+        <article className="card" style={{ display: "grid", gap: 16 }}>
+          <h2>{t("settings.appearance")}</h2>
+          <div>
+            <p className="muted" style={{ marginBottom: 10 }}>{t("theme.colorMode")}</p>
+            <AppearanceSwitcher size="comfortable" />
+          </div>
+          <div>
+            <p className="muted" style={{ marginBottom: 10 }}>{t("theme.accent")}</p>
+            <AccentSwitcher />
+          </div>
+          <div>
+            <p className="muted" style={{ marginBottom: 10 }}>{t("theme.language")}</p>
+            <LanguageSwitcher />
+          </div>
+          <p className="muted">{t("settings.colorModeHint")}</p>
+        </article>
         <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
-          <h2>Байгууллага</h2>
-          {!me.permissions.org_settings && <p className="muted">Зөвхөн удирдлага засна.</p>}
-          <Field label="Нэр">
+          <h2>{t("settings.organization")}</h2>
+          {!me.permissions.org_settings && <p className="muted">{t("settings.orgReadOnly")}</p>}
+          <Field label={t("field.name")}>
             <input name="name" defaultValue={org.name} disabled={!me.permissions.org_settings} />
           </Field>
-          <Field label="Имэйл">
+          <Field label={t("field.email")}>
             <input name="email" defaultValue={org.email} disabled={!me.permissions.org_settings} />
           </Field>
-          <Field label="Утас">
+          <Field label={t("field.phone")}>
             <input name="phone" defaultValue={org.phone} disabled={!me.permissions.org_settings} />
           </Field>
-          <Field label="Хаяг">
+          <Field label={t("field.address")}>
             <input name="address" defaultValue={org.address} disabled={!me.permissions.org_settings} />
           </Field>
           {me.permissions.org_settings && (
             <button className="btn" type="submit">
-              Хадгалах
+              {t("action.save")}
             </button>
           )}
         </form>
         <form className="card" onSubmit={password} style={{ display: "grid", gap: 8 }}>
-          <h2>Нууц үг</h2>
-          <Field label="Одоогийн">
-            <input name="current_password" type="password" required />
+          <h2>{t("settings.passwordTitle")}</h2>
+          <Field label={t("settings.passwordCurrent")}>
+            <input name="current_password" type="password" required autoComplete="current-password" />
           </Field>
-          <Field label="Шинэ">
-            <input name="password" type="password" minLength={12} required />
+          <Field label={t("settings.passwordNew")}>
+            <input
+              name="password"
+              type="password"
+              minLength={PASSWORD_MIN_LENGTH}
+              required
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
           </Field>
-          <Field label="Давтах">
-            <input name="password_confirm" type="password" minLength={12} required />
+          <Field label={t("settings.passwordConfirm")}>
+            <input
+              name="password_confirm"
+              type="password"
+              minLength={PASSWORD_MIN_LENGTH}
+              required
+              autoComplete="new-password"
+              value={newPasswordConfirm}
+              onChange={(event) => setNewPasswordConfirm(event.target.value)}
+            />
           </Field>
+          <PasswordRequirements password={newPassword} confirm={newPasswordConfirm} />
           <button className="btn" type="submit">
-            Солих
+            {t("settings.passwordChange")}
           </button>
         </form>
       </div>
       {supabaseMode && privileged && (
-        <article className="card" style={{ display: "grid", gap: 8, marginTop: 16 }}>
-          <h2>MFA</h2>
-          <p className="muted">
-            {mfa?.enrolled ? "Баталгаажсан" : "Бүртгээгүй"}
-          </p>
-          {!mfa?.enrolled && !mfaEnroll && (
-            <button
-              className="btn"
-              type="button"
-              onClick={async () => {
-                try {
-                  setMfaEnroll(await supabaseMfaStartEnroll());
-                } catch (error) {
-                  catchError(error, toast);
-                }
-              }}
-            >
-              Бүртгэх
-            </button>
-          )}
-          {mfaEnroll && (
-            <>
-              <p className="muted">QR эсвэл нууц код</p>
-              <div dangerouslySetInnerHTML={{ __html: mfaEnroll.qr }} />
-              <code className="muted">{mfaEnroll.secret}</code>
-              <Field label="Код">
-                <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" />
-              </Field>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  className="btn"
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await supabaseMfaVerifyEnroll(mfaEnroll.factorId, mfaCode);
-                      toast("MFA баталгаажлаа.");
-                      setMfaEnroll(null);
-                      setMfaCode("");
-                      setMfa(await supabaseMfaStatus());
-                    } catch (error) {
-                      catchError(error, toast);
-                    }
-                  }}
-                >
-                  Баталгаажуулах
-                </button>
-                <button
-                  className="btn ghost"
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await supabaseMfaCancelEnroll();
-                      setMfaEnroll(null);
-                      setMfaCode("");
-                      toast("MFA бүртгэлийг цуцаллаа. Дахин оролдоно уу.");
-                    } catch (error) {
-                      catchError(error, toast);
-                    }
-                  }}
-                >
-                  {mn.action.cancel}
-                </button>
-              </div>
-            </>
-          )}
+        <article className="card" style={{ marginTop: 16 }}>
+          <MfaManagerPanel
+            toast={toast}
+            labels={{
+              title: t("admin.mfaManagerTitle"),
+              refresh: t("admin.mfaRefresh"),
+              enroll: t("admin.mfaEnroll"),
+              verify: t("admin.mfaVerify"),
+              cancel: t("admin.cancel"),
+              recovery: t("admin.mfaRecovery"),
+              recoveryConfirm: t("admin.mfaRecoveryConfirm"),
+              recoveryHint: t("admin.mfaRecoveryHint"),
+            }}
+          />
         </article>
       )}
       {me.permissions.audit && (
@@ -258,28 +332,54 @@ export function SettingsPage() {
             {requests.filter((row) => row.status === "pending").length === 0 && (
               <p className="muted">Хүлээгдэж буй хүсэлт алга.</p>
             )}
+            {decideGate && (
+              <MfaGateModal
+                gate={decideGate}
+                code={decideCode}
+                busy={decideBusy}
+                title={t("admin.mfaPrompt")}
+                enrollHint={t("admin.mfaEnrollHint")}
+                challengeHint={t("admin.mfaChallengeHint")}
+                codeLabel={t("admin.mfaCode")}
+                confirmLabel={t("admin.confirm")}
+                cancelLabel={t("admin.cancel")}
+                onCodeChange={setDecideCode}
+                onConfirm={() => void completeDecideMfa()}
+                onCancel={clearDecideGate}
+              />
+            )}
             {requests
               .filter((row) => row.status === "pending")
               .map((row) => (
-                <p key={row.id}>
-                  {row.name} · {row.email}
+                <p key={row.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <span>
+                    {row.name} · {row.email}
+                  </span>
                   <button
                     className="btn"
-                    onClick={async () => {
-                      await decideRegistration(row.id, "approve", { role: "employee" });
-                      toast("Ажилтан эрхээр зөвшөөрлөө.");
-                      refresh();
-                      setRequests((prev) => prev.filter((item) => item.id !== row.id));
-                    }}
+                    type="button"
+                    disabled={decideBusy}
+                    onClick={() =>
+                      void runRegistrationWithMfa(async () => {
+                        await decideRegistration(row.id, "approve", { role: "employee" });
+                        toast("Ажилтан эрхээр зөвшөөрлөө.");
+                        refresh();
+                        setRequests((prev) => prev.filter((item) => item.id !== row.id));
+                      })
+                    }
                   >
                     Ажилтан
                   </button>
                   <button
                     className="btn ghost"
-                    onClick={async () => {
-                      await decideRegistration(row.id, "reject", { reason: "Одоогоор баг дүүрсэн." });
-                      setRequests((prev) => prev.filter((item) => item.id !== row.id));
-                    }}
+                    type="button"
+                    disabled={decideBusy}
+                    onClick={() =>
+                      void runRegistrationWithMfa(async () => {
+                        await decideRegistration(row.id, "reject", { reason: "Одоогоор баг дүүрсэн." });
+                        setRequests((prev) => prev.filter((item) => item.id !== row.id));
+                      })
+                    }
                   >
                     Татгалзах
                   </button>

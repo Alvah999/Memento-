@@ -1,34 +1,32 @@
 .venv/
-__pycache__/
-*.pyc
-backend/db.sqlite3
-backend/media/
-backend/staticfiles/
 backend/backups/
-frontend/node_modules/
-frontend/dist/
-.env
-.env.*
-!.env.example
-frontend/.env
-frontend/.env.*
-!frontend/.env.example
-!frontend/.env.supabase.local.example
-!frontend/.env.production.supabase.example
+backend/db.sqlite3
 backend/.env
 backend/.env.*
 !backend/.env.example
-*.log
-.DS_Store
-
-frontend/.vite/
-
-# Supabase CLI local metadata (never commit)
-supabase/.temp/
-
-# Local migration rehearsal artifacts (synthetic dumps, encrypted backups, keys)
+backend/media/
 backend/migration_artifacts/
-migration_artifacts/
+backend/staticfiles/
 **/BACKUP_PASSPHRASE.txt
+.DS_Store
+.env
+.env.*
+!.env.example
+frontend/dist/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+!frontend/.env.production.supabase.example
+!frontend/.env.supabase.local.example
+frontend/node_modules/
+frontend/.vite/
+# Local migration rehearsal artifacts (synthetic dumps, encrypted backups, keys)
+*.log
 *.memento.bak.enc
 *.memento.key
+migration_artifacts/
+*.pyc
+__pycache__/
+# Supabase CLI local metadata (never commit)
+supabase/.temp/
+backend/supabase/.temp/

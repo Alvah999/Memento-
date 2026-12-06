@@ -27,6 +27,8 @@ def _load_dotenv(path: Path) -> None:
 _load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+# ModelAdmin is password-only (no AAL2). Opt-in only — never default on from DEBUG.
+ALLOW_DJANGO_ADMIN = os.environ.get("ALLOW_DJANGO_ADMIN", "0") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if not DEBUG:
@@ -54,8 +56,11 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     # CORS before CommonMiddleware so preflight never hits APPEND_SLASH without ACAO.
     "config.cors.SimpleCorsMiddleware",
+    # Block cross-origin /admin/ before session/CSRF (SPA must not drive ModelAdmin).
+    "config.admin_boundary.AdminBoundaryMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "config.csrf.SpaCsrfViewMiddleware",
@@ -126,6 +131,18 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if not DEBUG
+            else "django.contrib.staticfiles.storage.StaticFilesStorage"
+        ),
+    },
+}
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 BACKUP_ROOT = BASE_DIR / "backups"
@@ -153,18 +170,27 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
+    # ReportView uses ?format=xlsx|pdf for file export. Keep DRF's content-negotiation
+    # override off so unknown suffixes do not 404 before role checks run.
+    "URL_FORMAT_OVERRIDE": None,
 }
 
-# Production CSRF origins: only MEMENTO SPA/API hosts. Localhost is DEBUG-only.
+# Production CSRF origins: permanent official SPA hosts + API. Localhost is DEBUG-only.
 # Do NOT trust https://memento-os.vercel.app — that project is an unrelated wallet dapp.
+# Owner-approved permanent pair (2026-12-06): mementosadmin + mementos-app.
+# Unowned mementos.vercel.app is never an auth/CORS target (blocklisted below).
 _csrf_defaults = [
-    "https://memento-os-omega.vercel.app",
+    "https://mementosadmin.vercel.app",
+    "https://mementos-app.vercel.app",
     "https://memento-os-api.vercel.app",
-    "https://memento-os-aaminkhuslen-gmailcoms-projects.vercel.app",
+    "https://mementos-admin-aaminkhuslen-gmailcoms-projects.vercel.app",
     "https://memento-os-api-aaminkhuslen-gmailcoms-projects.vercel.app",
 ]
 _csrf_blocklist = {
     "https://memento-os.vercel.app",
+    "https://memento-os-omega.vercel.app",
+    "https://mementos-admin-app.vercel.app",
+    "https://mementos.vercel.app",
 }
 if DEBUG:
     _csrf_defaults = ["http://127.0.0.1:5173", "http://localhost:5173", *_csrf_defaults]
@@ -183,7 +209,7 @@ if not DEBUG:
 # Optional exact CORS extras (comma-separated). Prefer DJANGO_CSRF_TRUSTED_ORIGINS.
 _cors_extra = [o.strip() for o in os.environ.get("DJANGO_CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
 CORS_ALLOWED_ORIGINS = [o for o in _cors_extra if o.rstrip("/") not in _csrf_blocklist]
-# Cross-site SPA (memento-os-omega) → API (memento-os-api) needs SameSite=None on HTTPS.
+# Cross-site SPA (mementos-admin-app) → API (memento-os-api) needs SameSite=None on HTTPS.
 # Opt-in via env (set DJANGO_CROSS_SITE_COOKIES=1 on the dual-host Vercel API).
 _cross_site = os.environ.get("DJANGO_CROSS_SITE_COOKIES", "0") == "1"
 CSRF_COOKIE_SAMESITE = "None" if _cross_site else "Lax"
@@ -205,3 +231,21 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024
 # Logout flushes the session immediately.
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
 SESSION_SAVE_EVERY_REQUEST = True
+
+# Admin inbox for signup / gated login alerts (default: Amka Gmail).
+ADMIN_NOTIFY_EMAIL = os.environ.get("ADMIN_NOTIFY_EMAIL", "aaminkhuslen@gmail.com").strip().lower()
+DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", f"MEMENTO OS <{ADMIN_NOTIFY_EMAIL}>")
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587") or "587")
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+if EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+elif os.environ.get("EMAIL_BACKEND"):
+    EMAIL_BACKEND = os.environ["EMAIL_BACKEND"]
+elif DEBUG:
+    # Local-only sink. Never default to console in production (Vercel logs are shared).
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"

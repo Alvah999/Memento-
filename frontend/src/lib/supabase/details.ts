@@ -3,6 +3,7 @@
  * Call only when dataBackend() === "supabase". Never use service_role here.
  */
 import { ApiError } from "../../api";
+import { canCreateProject } from "../authz";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
 import { supabaseMe } from "./services";
@@ -304,46 +305,25 @@ export async function supabaseCreateProject(input: {
   description?: string;
 }): Promise<{ id: string }> {
   const me = await supabaseMe();
-  const organizationId = me.organization?.id;
-  if (!organizationId) throw new ApiError(400, "Байгууллага олдсонгүй.");
-
-  const { data, error } = await from("projects")
-    .insert({
-      organization_id: organizationId,
-      brand_id: input.brandId,
-      name: input.name.trim(),
-      description: input.description || "",
-      primary_manager_id: input.primaryManagerId,
-      created_by_id: me.id,
-      start_date: input.startDate,
-      due_date: input.dueDate,
-      status: "planned",
-    })
-    .select("id")
-    .single();
+  if (!canCreateProject(me)) {
+    throw new ApiError(403, "Энэ үйлдэлд эрхгүй.");
+  }
+  // SECURITY DEFINER rpc_create_project: permission + brand scope + finance + CEO notify.
+  // Direct PostgREST project_finances INSERT is SELECT-only (ledger RPCs own writes).
+  const { data, error } = await getSupabase().rpc("rpc_create_project" as never, {
+    p_brand_id: input.brandId,
+    p_name: input.name.trim(),
+    p_primary_manager_id: input.primaryManagerId,
+    p_start_date: input.startDate,
+    p_due_date: input.dueDate,
+    p_member_ids: input.memberIds?.length ? input.memberIds : [],
+    p_contract_amount: Number(input.contractAmount || 0) || 0,
+    p_description: input.description || "",
+  } as never);
   if (error) mapSupabaseError(error);
-  const projectId = String((data as { id: string }).id);
-
-  const memberIds = new Set([input.primaryManagerId, ...(input.memberIds || [])]);
-  const members = [...memberIds].map((userId) => ({
-    project_id: projectId,
-    user_id: userId,
-    project_role: userId === input.primaryManagerId ? "manager" : "member",
-  }));
-  if (members.length) {
-    const { error: memErr } = await from("project_members").insert(members);
-    if (memErr) mapSupabaseError(memErr);
-  }
-
-  const contract = Number(input.contractAmount || 0);
-  if (contract > 0) {
-    const { error: finErr } = await from("project_finances").insert({
-      project_id: projectId,
-      contract_amount: Math.trunc(contract),
-    });
-    if (finErr) mapSupabaseError(finErr);
-  }
-
+  const payload = data as { id?: string } | null;
+  const projectId = String(payload?.id || "");
+  if (!projectId) throw new ApiError(500, "Төсөл үүсгэж чадсангүй.");
   return { id: projectId };
 }
 

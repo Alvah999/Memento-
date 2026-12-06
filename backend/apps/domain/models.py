@@ -129,18 +129,36 @@ class ClientBrand(models.Model):
 
 
 class Project(models.Model):
+    # Lifecycle: planned(Pending) → in_progress(Active) → review → done(Completed);
+    # review → revision → review. completed history is preserved (status=done).
+    STATUSES = [
+        ("planned", "Pending"),
+        ("in_progress", "Active"),
+        ("review", "Review"),
+        ("revision", "Revisions required"),
+        ("done", "Completed"),
+    ]
     id = models.UUIDField(primary_key=True, default=uid, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="projects")
     brand = models.ForeignKey(Brand, on_delete=models.PROTECT, related_name="projects")
     name = models.CharField(max_length=180)
     description = models.TextField(blank=True)
-    status = models.CharField(max_length=20, default="planned")
+    status = models.CharField(max_length=20, choices=STATUSES, default="planned")
     priority = models.CharField(max_length=20, default="medium")
     start_date = models.DateField()
     due_date = models.DateField()
     primary_manager = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="managed_projects")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     completed_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    recurrence_rule_id = models.UUIDField(null=True, blank=True)
+    recurrence_parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="recurrence_children"
+    )
+    recurrence_occurrence_date = models.DateField(null=True, blank=True)
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -280,6 +298,36 @@ class Message(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class MessageAttachment(models.Model):
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="attachment_links")
+    attachment = models.ForeignKey(Attachment, on_delete=models.CASCADE, related_name="message_links")
+
+    class Meta:
+        unique_together = [("message", "attachment")]
+
+
+class DeliverableSubmission(models.Model):
+    KINDS = [("task_review", "Task review"), ("project_completion", "Project completion")]
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="deliverable_submissions")
+    kind = models.CharField(max_length=32, choices=KINDS)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="deliverable_submissions")
+    task = models.ForeignKey(Task, null=True, blank=True, on_delete=models.CASCADE, related_name="deliverable_submissions")
+    approval = models.ForeignKey(Approval, null=True, blank=True, on_delete=models.SET_NULL, related_name="deliverable_submissions")
+    version_number = models.PositiveIntegerField(default=1)
+    note = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="deliverable_submissions")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class DeliverableSubmissionAttachment(models.Model):
+    submission = models.ForeignKey(DeliverableSubmission, on_delete=models.CASCADE, related_name="attachment_links")
+    attachment = models.ForeignKey(Attachment, on_delete=models.CASCADE, related_name="deliverable_links")
+
+    class Meta:
+        unique_together = [("submission", "attachment")]
+
+
 class ReadCursor(models.Model):
     id = models.UUIDField(primary_key=True, default=uid, editable=False)
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="cursors")
@@ -299,7 +347,13 @@ class CalendarEvent(models.Model):
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recurrence_rule_id = models.UUIDField(null=True, blank=True)
+    recurrence_parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="recurrence_children"
+    )
+    recurrence_occurrence_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class Notification(models.Model):
@@ -311,6 +365,69 @@ class Notification(models.Model):
     dedup_key = models.CharField(max_length=160, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class WrittenReport(models.Model):
+    KINDS = [("work", "Work"), ("project_completion", "Project completion")]
+    STATUSES = [
+        ("draft", "Draft"),
+        ("submitted", "Submitted"),
+        ("revision", "Revisions required"),
+        ("approved", "Approved"),
+    ]
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="written_reports")
+    kind = models.CharField(max_length=32, choices=KINDS, default="work")
+    status = models.CharField(max_length=20, choices=STATUSES, default="draft")
+    title = models.CharField(max_length=240, blank=True)
+    body_html = models.TextField(blank=True)
+    body_doc = models.JSONField(default=dict, blank=True)
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="written_reports")
+    task = models.ForeignKey(Task, null=True, blank=True, on_delete=models.SET_NULL, related_name="written_reports")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="written_reports")
+    current_version = models.PositiveIntegerField(default=1)
+    revision_reason = models.TextField(blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    published_to_management = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class WrittenReportVersion(models.Model):
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    report = models.ForeignKey(WrittenReport, on_delete=models.CASCADE, related_name="versions")
+    version_number = models.PositiveIntegerField()
+    title = models.CharField(max_length=240, blank=True)
+    body_html = models.TextField(blank=True)
+    body_doc = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=20)
+    note = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("report", "version_number")]
+
+
+class WrittenReportDecision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uid, editable=False)
+    report = models.ForeignKey(WrittenReport, on_delete=models.CASCADE, related_name="decisions")
+    action = models.CharField(max_length=32)
+    reason = models.TextField(blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class WrittenReportAttachment(models.Model):
+    report = models.ForeignKey(WrittenReport, on_delete=models.CASCADE, related_name="attachment_links")
+    attachment = models.ForeignKey(Attachment, on_delete=models.CASCADE, related_name="written_report_links")
+
+    class Meta:
+        unique_together = [("report", "attachment")]
 
 
 class ProjectFinance(models.Model):
