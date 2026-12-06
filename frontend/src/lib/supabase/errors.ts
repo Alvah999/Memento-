@@ -11,6 +11,12 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/archived/i.test(message)) {
     throw new ApiError(422, "Архивласан төсөлд гүйлгээ бүртгэх боломжгүй.");
   }
+  if (/aal2.*unenroll|unenroll.*aal2|AAL2 required to unenroll/i.test(message)) {
+    throw new ApiError(
+      403,
+      "AAL2 is required to unenroll a verified factor from this session. Use owner Auth Admin recovery, then enroll a new QR.",
+    );
+  }
   if (/invalid\s*totp|invalid.*(code|token)/i.test(message)) {
     throw new ApiError(
       422,

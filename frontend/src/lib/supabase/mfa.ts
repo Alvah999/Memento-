@@ -148,11 +148,34 @@ export async function supabaseMfaCancelEnroll(): Promise<void> {
  * Owner-authorized recovery: remove verified TOTP factors for THIS session user only,
  * after an explicit confirmation phrase. Does not touch other users.
  */
+async function adminDeleteFactor(factorId: string, userId: string): Promise<void> {
+  const client = getSupabase();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError) mapSupabaseError(sessionError);
+  const token = sessionData.session?.access_token;
+  if (!token) throw new ApiError(401, "Not signed in.");
+  const { data, error } = await client.functions.invoke("mfa-admin-delete-factor", {
+    body: { user_id: userId, factor_id: factorId, confirm: "RESET MFA" },
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (error) {
+    throw new ApiError(502, error.message || "Admin MFA recovery failed.");
+  }
+  if (data && typeof data === "object" && "error" in data && (data as { error?: string }).error) {
+    throw new ApiError(502, String((data as { error: string }).error));
+  }
+}
+
 export async function supabaseMfaReplaceAuthenticator(confirmPhrase: string): Promise<MfaStatus> {
   if ((confirmPhrase || "").trim() !== "RESET MFA") {
     throw new ApiError(400, 'Type RESET MFA to authorize authenticator recovery.');
   }
   const client = getSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError) mapSupabaseError(userError);
+  const userId = userData.user?.id;
+  if (!userId) throw new ApiError(401, "Not signed in.");
+
   const { data, error } = await client.auth.mfa.listFactors();
   if (error) mapSupabaseError(error);
   const verified = (data?.all || []).filter(
@@ -160,7 +183,15 @@ export async function supabaseMfaReplaceAuthenticator(confirmPhrase: string): Pr
   );
   for (const factor of verified) {
     const { error: unenrollError } = await client.auth.mfa.unenroll({ factorId: factor.id });
-    if (unenrollError) mapSupabaseError(unenrollError);
+    if (unenrollError) {
+      const message = unenrollError.message || "";
+      if (/aal2|assurance|unenroll/i.test(message)) {
+        // Auth Admin API path — works at AAL1 for the account owner.
+        await adminDeleteFactor(factor.id, userId);
+        continue;
+      }
+      mapSupabaseError(unenrollError);
+    }
   }
   await clearUnverifiedTotpFactors();
   return supabaseMfaStatus();
