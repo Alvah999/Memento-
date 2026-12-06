@@ -155,13 +155,20 @@ export function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
           <Route path="/admin/*" element={<Guard><AdminConsole /></Guard>} />
-          <Route path="/control/*" element={<Navigate to="/admin/overview" replace />} />
+          <Route path="/control/*" element={<ControlToAdminRedirect />} />
           <Route path="/*" element={<Guard><Shell /></Guard>} />
         </Routes>
         {note && <div className={`toast ${note.bad ? "bad" : ""}`} role="status">{note.text}</div>}
       </BrandProvider>
     </Ctx.Provider>
   );
+}
+
+/** Legacy /control deep links → /admin, preserving path/query/hash. */
+function ControlToAdminRedirect() {
+  const { pathname, search, hash } = useLocation();
+  const rest = pathname.replace(/^\/control\/?/, "") || "overview";
+  return <Navigate to={`/admin/${rest}${search}${hash}`} replace />;
 }
 
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
