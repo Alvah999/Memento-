@@ -67,4 +67,13 @@ export const admin = {
   mfaEnrollHint: "Scan the QR or enter the secret, then enter a 6-digit code.",
   mfaChallengeHint: "Enter the 6-digit code from your authenticator.",
   mfaCode: "MFA code",
+  mfaManagerTitle: "Authenticator (MFA)",
+  mfaRefresh: "Refresh status",
+  mfaEnroll: "Enroll authenticator",
+  mfaVerify: "Verify",
+  mfaRecovery: "Lost authenticator — reset factor",
+  mfaRecoveryConfirm: "Reset and show new QR",
+  mfaRecoveryHint:
+    "Removes your verified MEMENTO OS factor for this account only, then shows a new QR. Type RESET MFA to authorize. Do not use this to bypass MFA on approvals.",
+  mfaElevatedOk: "Control-board PII is available for this aal2 session.",
 } as const;

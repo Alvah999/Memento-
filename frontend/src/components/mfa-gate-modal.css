@@ -87,3 +87,56 @@
   flex: 1 1 auto;
   min-height: 40px;
 }
+
+.sa-mfa-manager {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--border, #ddd) 85%, transparent);
+  background: color-mix(in srgb, var(--surface, #fff) 96%, transparent);
+  color: var(--text-primary, var(--ink, #1b1630));
+}
+
+.sa-mfa-manager-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sa-mfa-manager-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sa-mfa-manager-row input,
+.sa-mfa-recovery input,
+.sa-mfa-enroll-block input {
+  flex: 1 1 140px;
+  min-height: 40px;
+  padding: 0.45rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border, #ddd) 90%, transparent);
+  background: color-mix(in srgb, var(--surface, #fff) 92%, transparent);
+  color: var(--text-primary, var(--ink, #1b1630));
+}
+
+.sa-mfa-factor-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+}
+
+.sa-mfa-factor-id {
+  opacity: 0.7;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.sa-mfa-enroll-block {
+  display: grid;
+  gap: 0.55rem;
+}

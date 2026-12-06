@@ -11,6 +11,12 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/archived/i.test(message)) {
     throw new ApiError(422, "Архивласан төсөлд гүйлгээ бүртгэх боломжгүй.");
   }
+  if (/invalid\s*totp|invalid.*(code|token)/i.test(message)) {
+    throw new ApiError(
+      422,
+      "Invalid TOTP code. Use the current MEMENTO OS authenticator entry, or reset the factor if it is missing.",
+    );
+  }
   if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
     throw new ApiError(422, "Өгөгдөл буруу.");
   }

@@ -41,6 +41,7 @@ import { supabaseAdminSetBrandMemberships } from "../../lib/supabase/mutations";
 import { AppearanceSwitcher } from "../../appearance";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { MfaGateModal } from "../../components/MfaGateModal";
+import { MfaManagerPanel } from "../../components/MfaManagerPanel";
 import { MementosLogo } from "../../components/brand/MementosLogo";
 import { catchError, useApp } from "../../App";
 import { APPROVE_ROLES, Board, MemberRow, PendingRow, ROLES } from "./types";
@@ -212,7 +213,7 @@ export function AdminConsole() {
             <Route path="database" element={<DatabasePanel toast={toast} t={t} />} />
             <Route path="files" element={<FilesPanel toast={toast} t={t} />} />
             <Route path="activity" element={<ActivityPanel board={board} t={t} />} />
-            <Route path="settings" element={<SettingsPanel board={board} t={t} />} />
+            <Route path="settings" element={<SettingsPanel board={board} toast={toast} t={t} />} />
             <Route path="settings/access" element={<AccessPanel toast={toast} t={t} />} />
             <Route path="*" element={<Navigate to="overview" replace />} />
           </Routes>
@@ -1162,46 +1163,72 @@ function ActivityPanel({ board, t }: { board: Board; t: (k: string) => string })
   );
 }
 
-function SettingsPanel({ board, t }: { board: Board; t: (k: string) => string }) {
+function SettingsPanel({
+  board,
+  toast,
+  t,
+}: {
+  board: Board;
+  toast: (text: string, bad?: boolean) => void;
+  t: (k: string) => string;
+}) {
   const navigate = useNavigate();
   return (
-    <div className="sa-table-wrap">
-      <table className="sa-table">
-        <tbody>
-          <tr>
-            <th>{t("admin.col.org")}</th>
-            <td>{board.organization?.name || "—"}</td>
-          </tr>
-          <tr>
-            <th>email</th>
-            <td>{board.organization?.email || "—"}</td>
-          </tr>
-          <tr>
-            <th>tz</th>
-            <td>{board.organization?.timezone || "—"}</td>
-          </tr>
-          <tr>
-            <th>{t("admin.authNote")}</th>
-            <td>MFA aal2</td>
-          </tr>
-          <tr>
-            <th>{t("admin.notifyChannel")}</th>
-            <td>{board.notify?.channel || "—"}</td>
-          </tr>
-          <tr>
-            <th>RBAC</th>
-            <td>
-              <button type="button" className="sa-act" onClick={() => navigate("/admin/settings/access")}>
-                {t("admin.access")}
-              </button>
-            </td>
-          </tr>
-          <tr>
-            <th>path</th>
-            <td>/admin</td>
-          </tr>
-        </tbody>
-      </table>
+    <div className="sa-settings-stack">
+      <div className="sa-table-wrap">
+        <table className="sa-table">
+          <tbody>
+            <tr>
+              <th>{t("admin.col.org")}</th>
+              <td>{board.organization?.name || "—"}</td>
+            </tr>
+            <tr>
+              <th>email</th>
+              <td>{board.organization?.email || "—"}</td>
+            </tr>
+            <tr>
+              <th>tz</th>
+              <td>{board.organization?.timezone || "—"}</td>
+            </tr>
+            <tr>
+              <th>{t("admin.notifyChannel")}</th>
+              <td>{board.notify?.channel || "—"}</td>
+            </tr>
+            <tr>
+              <th>RBAC</th>
+              <td>
+                <button type="button" className="sa-act" onClick={() => navigate("/admin/settings/access")}>
+                  {t("admin.access")}
+                </button>
+              </td>
+            </tr>
+            <tr>
+              <th>path</th>
+              <td>/admin</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div style={{ padding: "0.75rem" }}>
+        <MfaManagerPanel
+          toast={toast}
+          labels={{
+            title: t("admin.mfaManagerTitle"),
+            refresh: t("admin.mfaRefresh"),
+            enroll: t("admin.mfaEnroll"),
+            verify: t("admin.mfaVerify"),
+            cancel: t("admin.cancel"),
+            recovery: t("admin.mfaRecovery"),
+            recoveryConfirm: t("admin.mfaRecoveryConfirm"),
+            recoveryHint: t("admin.mfaRecoveryHint"),
+          }}
+        />
+        <p className="muted" style={{ marginTop: "0.65rem" }}>
+          {board.mfa_elevated === false
+            ? t("admin.mfaElevateHint")
+            : t("admin.mfaElevatedOk")}
+        </p>
+      </div>
       <div className="sa-toolbar" style={{ padding: "0.75rem" }}>
         <LanguageSwitcher />
         <AppearanceSwitcher />

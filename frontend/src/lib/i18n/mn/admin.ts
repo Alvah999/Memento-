@@ -67,4 +67,13 @@ export const admin = {
   mfaEnrollHint: "QR эсвэл нууц кодыг оруулаад 6 оронтой код оруулна уу.",
   mfaChallengeHint: "Authenticator-ийн 6 оронтой кодыг оруулна уу.",
   mfaCode: "MFA код",
+  mfaManagerTitle: "Authenticator (MFA)",
+  mfaRefresh: "Төлөв шинэчлэх",
+  mfaEnroll: "Authenticator бүртгэх",
+  mfaVerify: "Баталгаажуулах",
+  mfaRecovery: "Authenticator алдсан — хүчин зүйлийг дахин тохируулах",
+  mfaRecoveryConfirm: "Дахин тохируулаад шинэ QR харуулах",
+  mfaRecoveryHint:
+    "Зөвхөн таны бүртгэлийн баталгаажсан MEMENTO OS хүчин зүйлийг устгаад шинэ QR гаргана. Зөвшөөрөхийн тулд RESET MFA гэж бичнэ үү. Зөвшөөрлийн MFA-г тойрч болохгүй.",
+  mfaElevatedOk: "Энэ aal2 сессэд control-board PII нээлттэй.",
 } as const;

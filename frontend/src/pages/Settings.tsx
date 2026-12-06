@@ -5,20 +5,16 @@ import { changePassword } from "../lib/auth";
 import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
 import {
-  supabaseMfaCancelEnroll,
   supabaseMfaPrepareGate,
-  supabaseMfaStartEnroll,
   supabaseMfaStatus,
   supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
   type MfaGateNeed,
-  type MfaStatus,
 } from "../lib/supabase/mfa";
-import { mn } from "../lib/mn";
 import { useT } from "../lib/i18n";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { MfaGateModal } from "../components/MfaGateModal";
-import { MfaQr } from "../components/MfaQr";
+import { MfaManagerPanel } from "../components/MfaManagerPanel";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
@@ -30,9 +26,6 @@ export function SettingsPage() {
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
   const [audit, setAudit] = useState<{ id: string; action: string; message: string; actor: string; created_at: string }[]>([]);
   const [backups, setBackups] = useState<{ id: string; created_at: string; path: string }[]>([]);
-  const [mfa, setMfa] = useState<MfaStatus | null>(null);
-  const [mfaEnroll, setMfaEnroll] = useState<{ factorId: string; qr: string; secret: string } | null>(null);
-  const [mfaCode, setMfaCode] = useState("");
   const [decideGate, setDecideGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
   const [decideCode, setDecideCode] = useState("");
   const [decideBusy, setDecideBusy] = useState(false);
@@ -80,7 +73,7 @@ export function SettingsPage() {
       const action = pendingDecideRef.current;
       clearDecideGate();
       await action();
-      setMfa(await supabaseMfaStatus());
+      await supabaseMfaStatus();
     } catch (error) {
       catchError(error, toast);
     } finally {
@@ -161,13 +154,6 @@ export function SettingsPage() {
         api<{ results: typeof audit }>("/settings/audit-logs/").then((data) => setAudit(data.results));
         api<{ results: typeof backups }>("/settings/backups/").then((data) => setBackups(data.results));
       }
-    }
-    if (supabaseMode && privileged) {
-      supabaseMfaStatus()
-        .then((status) => {
-          if (!cancelled) setMfa(status);
-        })
-        .catch((error) => catchError(error, toast));
     }
     return () => {
       cancelled = true;
@@ -257,104 +243,20 @@ export function SettingsPage() {
         </form>
       </div>
       {supabaseMode && privileged && (
-        <article className="card" style={{ display: "grid", gap: 8, marginTop: 16 }}>
-          <h2>MFA</h2>
-          <p className="muted">
-            {mfa?.enrolled
-              ? mfa.aal === "aal2"
-                ? "Баталгаажсан (aal2)"
-                : "Бүртгэлтэй — session aal1 (код оруулна уу)"
-              : "Бүртгээгүй"}
-          </p>
-          {!mfa?.enrolled && !mfaEnroll && (
-            <button
-              className="btn"
-              type="button"
-              onClick={async () => {
-                try {
-                  setMfaEnroll(await supabaseMfaStartEnroll());
-                } catch (error) {
-                  catchError(error, toast);
-                }
-              }}
-            >
-              Бүртгэх
-            </button>
-          )}
-          {mfa?.enrolled && mfa.aal !== "aal2" && !mfaEnroll && (
-            <Field label="Код">
-              <div style={{ display: "flex", gap: 8 }}>
-                <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" />
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={mfaCode.trim().length < 6}
-                  onClick={async () => {
-                    try {
-                      setMfa(await supabaseMfaVerifyChallenge(mfaCode));
-                      setMfaCode("");
-                      toast("MFA баталгаажлаа.");
-                    } catch (error) {
-                      catchError(error, toast);
-                    }
-                  }}
-                >
-                  Баталгаажуулах
-                </button>
-              </div>
-            </Field>
-          )}
-          {mfaEnroll && (
-            <>
-              <p className="muted">QR эсвэл нууц код</p>
-              <MfaQr qr={mfaEnroll.qr} className="sa-mfa-qr" />
-              <code className="muted">{mfaEnroll.secret}</code>
-              <Field label="Код">
-                <input
-                  value={mfaCode}
-                  onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 8))}
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                />
-              </Field>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={mfaCode.trim().length < 6}
-                  onClick={async () => {
-                    try {
-                      await supabaseMfaVerifyEnroll(mfaEnroll.factorId, mfaCode);
-                      toast("MFA баталгаажлаа.");
-                      setMfaEnroll(null);
-                      setMfaCode("");
-                      setMfa(await supabaseMfaStatus());
-                    } catch (error) {
-                      catchError(error, toast);
-                    }
-                  }}
-                >
-                  Баталгаажуулах
-                </button>
-                <button
-                  className="btn ghost"
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await supabaseMfaCancelEnroll();
-                      setMfaEnroll(null);
-                      setMfaCode("");
-                      toast("MFA бүртгэлийг цуцаллаа. Дахин оролдоно уу.");
-                    } catch (error) {
-                      catchError(error, toast);
-                    }
-                  }}
-                >
-                  {mn.action.cancel}
-                </button>
-              </div>
-            </>
-          )}
+        <article className="card" style={{ marginTop: 16 }}>
+          <MfaManagerPanel
+            toast={toast}
+            labels={{
+              title: t("admin.mfaManagerTitle"),
+              refresh: t("admin.mfaRefresh"),
+              enroll: t("admin.mfaEnroll"),
+              verify: t("admin.mfaVerify"),
+              cancel: t("admin.cancel"),
+              recovery: t("admin.mfaRecovery"),
+              recoveryConfirm: t("admin.mfaRecoveryConfirm"),
+              recoveryHint: t("admin.mfaRecoveryHint"),
+            }}
+          />
         </article>
       )}
       {me.permissions.audit && (
