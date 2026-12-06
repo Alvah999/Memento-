@@ -36,7 +36,8 @@ export const theme = {
   system: "Систем",
   light: "Цайвар",
   language: "Хэл",
-  colorMode: "Системийн өнгөний горим",
+  colorMode: "Загвар",
+  accent: "Өргөлтийн өнгө",
 } as const;
 
 export const label = {
@@ -88,6 +89,7 @@ export const action = {
   readAll: "Бүгдийг уншсан",
   submitReview: "Хянуулах",
   chooseFile: "Файл сонгох",
+  preview: "Урьдчилан харах",
 } as const;
 
 export const field = {
@@ -113,4 +115,5 @@ export const field = {
   comment: "Сэтгэгдэл",
   message: "Мессеж",
   url: "Холбоос",
+  address: "Хаяг",
 } as const;

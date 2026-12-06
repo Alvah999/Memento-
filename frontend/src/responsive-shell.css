@@ -162,6 +162,13 @@
   box-shadow: var(--card-shadow, 0 1px 2px rgba(21, 20, 28, 0.06));
 }
 
+.theme-mode-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  display: block;
+}
+
 .theme-mode-switch.is-comfortable {
   width: 100%;
   gap: 4px;
@@ -440,6 +447,48 @@
 
   .top-actions .who {
     display: none;
+  }
+
+  .top {
+    gap: 8px;
+    padding: 10px 12px;
+    min-height: 56px;
+  }
+
+  .top-search {
+    display: none;
+  }
+
+  .top-brand-tools {
+    display: none !important;
+  }
+
+  .top-actions {
+    margin-left: auto;
+    gap: 4px;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .theme-mode-switch {
+    gap: 1px;
+    padding: 2px;
+  }
+
+  .theme-mode-switch button {
+    width: 28px;
+    height: 28px;
+  }
+
+  .top-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .menu-btn {
+    flex-shrink: 0;
+    padding: 8px 10px;
   }
 }
 

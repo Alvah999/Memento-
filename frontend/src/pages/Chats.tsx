@@ -9,24 +9,40 @@ import {
   type ChatListRow,
   type ChatMessage,
 } from "../lib/data";
+import { mn } from "../lib/mn";
+import { useT } from "../lib/i18n";
 import { catchError, useApp } from "../App";
 import { dataBackend } from "../lib/supabase/client";
 
 export function ChatsPage() {
   const { toast } = useApp();
+  const t = useT();
   const { matches } = useBrand();
   const [chats, setChats] = useState<ChatListRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [current, setCurrent] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
   const [body, setBody] = useState("");
   const visible = useMemo(() => chats.filter((row) => matches(row.project.brand)), [chats, matches]);
 
   async function loadChats() {
-    setChats(await listChats());
+    setLoading(true);
+    setError("");
+    try {
+      setChats(await listChats());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : mn.toast.error);
+      setChats([]);
+    } finally {
+      setLoading(false);
+    }
   }
+
   useEffect(() => {
-    loadChats().catch((error) => catchError(error, toast));
+    void loadChats();
   }, []);
 
   useEffect(() => {
@@ -44,24 +60,32 @@ export function ChatsPage() {
     if (!current) {
       setMessages([]);
       setReadOnly(true);
+      setThreadLoading(false);
       return;
     }
     let stop = false;
     let markedThrough = "";
-    async function pull() {
-      const data = await listChatMessages(current!);
-      if (stop) return;
-      setMessages(data.messages);
-      setReadOnly(data.read_only);
-      const newest = data.messages[data.messages.length - 1]?.id ?? "";
-      if (newest === markedThrough) return;
-      markedThrough = newest;
-      await markChatRead(current!).catch(() => undefined);
+    async function pull(initial = false) {
+      if (initial) setThreadLoading(true);
+      try {
+        const data = await listChatMessages(current!);
+        if (stop) return;
+        setMessages(data.messages);
+        setReadOnly(data.read_only);
+        const newest = data.messages[data.messages.length - 1]?.id ?? "";
+        if (newest === markedThrough) return;
+        markedThrough = newest;
+        await markChatRead(current!).catch(() => undefined);
+      } catch (reason) {
+        if (!stop) catchError(reason, toast);
+      } finally {
+        if (!stop && initial) setThreadLoading(false);
+      }
     }
-    pull().catch((error) => catchError(error, toast));
+    void pull(true);
     const unsubscribe = subscribeChatMessages(current, () => {
       if (document.hidden) return;
-      pull().catch(() => undefined);
+      void pull(false);
     });
     const pollMs = dataBackend() === "supabase" ? 60000 : 15000;
     let timer = 0;
@@ -71,7 +95,7 @@ export function ChatsPage() {
       if (document.hidden) return;
       timer = window.setInterval(() => {
         if (document.hidden) return;
-        pull().catch(() => undefined);
+        void pull(false);
       }, pollMs);
     }
     function onVisibility() {
@@ -80,7 +104,7 @@ export function ChatsPage() {
         timer = 0;
         return;
       }
-      pull().catch(() => undefined);
+      void pull(false);
       arm();
     }
     document.addEventListener("visibilitychange", onVisibility);
@@ -101,9 +125,9 @@ export function ChatsPage() {
       setBody("");
       const data = await listChatMessages(current);
       setMessages(data.messages);
-      loadChats();
-    } catch (error) {
-      catchError(error, toast);
+      void loadChats();
+    } catch (reason) {
+      catchError(reason, toast);
     }
   }
 
@@ -112,58 +136,66 @@ export function ChatsPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Чат</h1>
+        <h1>{t("chats.title")}</h1>
       </div>
-      <div className="mementos-chat-shell">
-        <div className="mementos-chat-list" role="listbox" aria-label="Ярианууд">
-          {visible.map((chat) => (
-            <button
-              key={chat.id}
-              type="button"
-              role="option"
-              aria-selected={current === chat.id}
-              className={`mementos-chat-list-item${current === chat.id ? " active" : ""}`}
-              onClick={() => setCurrent(chat.id)}
-            >
-              <strong>{chat.project.name}</strong>
-              <span className="muted" style={{ fontSize: 11 }}>
-                {chat.unread ? `${chat.unread} шинэ` : chat.last_message || "Мессеж алга"}
-              </span>
-            </button>
-          ))}
-          {visible.length === 0 && <p className="empty" style={{ padding: 16 }}>Чат алга</p>}
-        </div>
-        <div className="mementos-chat-pane">
-          <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-hairline)" }}>
-            <strong>{active?.project.name || "Яриа сонгоно уу"}</strong>
-          </div>
-          <div className="mementos-chat-messages">
-            {messages.map((message) => (
-              <div key={message.id} className={`mementos-bubble ${message.mine ? "mine" : "theirs"}`}>
-                {!message.mine && (
-                  <div className="meta" style={{ opacity: 0.85, marginBottom: 4, whiteSpace: "nowrap" }}>
-                    {message.sender.name}
-                  </div>
-                )}
-                <div className="message-body">{message.body}</div>
-              </div>
+      {loading ? <div className="card empty" role="status">{t("toast.loading")}</div> : null}
+      {error ? <div className="card mementos-form-error" role="alert">{error}</div> : null}
+      {!loading && !error && (
+        <div className="mementos-chat-shell">
+          <div className="mementos-chat-list" role="listbox" aria-label={t("chats.title")}>
+            {visible.map((chat) => (
+              <button
+                key={chat.id}
+                type="button"
+                role="option"
+                aria-selected={current === chat.id}
+                className={`mementos-chat-list-item${current === chat.id ? " active" : ""}`}
+                onClick={() => setCurrent(chat.id)}
+              >
+                <strong className="truncate-1" title={chat.project.name}>{chat.project.name}</strong>
+                <span className="muted truncate-1" style={{ fontSize: 11 }}>
+                  {chat.unread ? `${chat.unread}` : chat.last_message || t("chats.noMessages")}
+                </span>
+              </button>
             ))}
-            {messages.length === 0 && <p className="empty">Мессеж алга</p>}
+            {visible.length === 0 && <p className="empty" style={{ padding: 16 }}>{t("chats.empty")}</p>}
           </div>
-          <form className="mementos-chat-composer" onSubmit={send}>
-            <input
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-              disabled={readOnly || !current}
-              placeholder={readOnly ? "Зөвхөн унших" : "Мессеж бичих…"}
-              aria-label="Мессеж"
-            />
-            <button className="btn" disabled={readOnly || !current}>
-              Илгээх
-            </button>
-          </form>
+          <div className="mementos-chat-pane">
+            <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-hairline)" }}>
+              <strong className="truncate-1" title={active?.project.name || undefined}>
+                {active?.project.name || t("chats.empty")}
+              </strong>
+            </div>
+            <div className="mementos-chat-messages">
+              {threadLoading ? <p className="empty" role="status">{t("toast.loading")}</p> : null}
+              {!threadLoading &&
+                messages.map((message) => (
+                  <div key={message.id} className={`mementos-bubble ${message.mine ? "mine" : "theirs"}`}>
+                    {!message.mine && (
+                      <div className="meta" style={{ opacity: 0.85, marginBottom: 4 }}>
+                        {message.sender.name}
+                      </div>
+                    )}
+                    <div className="message-body">{message.body}</div>
+                  </div>
+                ))}
+              {!threadLoading && messages.length === 0 && <p className="empty">{t("chats.noMessages")}</p>}
+            </div>
+            <form className="mementos-chat-composer" onSubmit={send}>
+              <input
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+                disabled={readOnly || !current}
+                placeholder={readOnly ? t("chats.readOnly") : t("field.message")}
+                aria-label={t("field.message")}
+              />
+              <button className="btn" disabled={readOnly || !current}>
+                {t("action.send")}
+              </button>
+            </form>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

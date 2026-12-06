@@ -416,6 +416,7 @@ export type AttachmentListRow = {
   id: string;
   name: string;
   kind: string;
+  mime?: string;
   url: string;
   brand_id: string | null;
   brand_name: string | null;
@@ -472,10 +473,12 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
     const project = row.projects as { name?: string } | null;
     const profile = row.profiles as { first_name?: string; last_name?: string } | null;
     const kind = String(row.kind || "file");
+    const name = String(row.name);
     return {
       id: String(row.id),
-      name: String(row.name),
+      name,
       kind,
+      mime: guessAttachmentMime(name),
       url: String(row.external_url || ""),
       brand_id: row.brand_id ? String(row.brand_id) : null,
       brand_name: brand?.name || null,
@@ -488,6 +491,20 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
       shared: [],
     };
   });
+}
+
+function guessAttachmentMime(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|svg|bmp)$/.test(lower)) {
+    if (lower.endsWith(".svg")) return "image/svg+xml";
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    if (lower.endsWith(".gif")) return "image/gif";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".bmp")) return "image/bmp";
+    return "image/png";
+  }
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return undefined;
 }
 
 export async function supabaseDashboardSummary(): Promise<DashboardSummary> {

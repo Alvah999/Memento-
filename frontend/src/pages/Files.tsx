@@ -8,10 +8,12 @@ import {
   listAttachments,
   listDirectoryClients,
   listProjects,
+  previewAttachment,
   shareAttachment,
   type AttachmentListRow,
 } from "../lib/data";
 import { mn } from "../lib/mn";
+import { useT } from "../lib/i18n";
 import { catchError, useApp } from "../App";
 import { canManage } from "../lib/authz";
 import { GoldenRetrieverUploader } from "../components/GoldenRetrieverUploader";
@@ -35,6 +37,7 @@ function FileNameLabel({ name }: { name: string }) {
 
 export function FilesPage() {
   const { me, toast } = useApp();
+  const t = useT();
   const { matches, isAll } = useBrand();
   const [params] = useSearchParams();
   const projectFilter = params.get("project") || "";
@@ -49,6 +52,37 @@ export function FilesPage() {
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid");
   const [uploadProjectId, setUploadProjectId] = useState<string | null>(projectIdParam || null);
+  const [preview, setPreview] = useState<{
+    id: string;
+    name: string;
+    url: string;
+    mime?: string;
+    revoke?: () => void;
+  } | null>(null);
+
+  function closePreview() {
+    preview?.revoke?.();
+    setPreview(null);
+  }
+
+  async function openPreview(row: FileRow) {
+    try {
+      if (row.kind === "link") {
+        window.open(row.url, "_blank", "noopener,noreferrer");
+        return;
+      }
+      const signed = await previewAttachment(row.id);
+      setPreview({
+        id: row.id,
+        name: row.name,
+        url: signed.url,
+        mime: signed.mime || row.mime,
+        revoke: signed.revoke,
+      });
+    } catch (err) {
+      catchError(err, toast);
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -122,7 +156,7 @@ export function FilesPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>{mn.nav.materials}</h1>
+          <h1>{t("nav.materials")}</h1>
           {projectFilter ? <p className="muted">{projectFilter}</p> : null}
         </div>
         <button
@@ -196,16 +230,21 @@ export function FilesPage() {
               <div className="mementos-material-actions">
                 {row.kind === "link" ? (
                   <a href={row.url} target="_blank" rel="noreferrer" className="btn ghost">
-                    Нээх
+                    {t("action.preview")}
                   </a>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() => downloadAttachment(row.id, row.name).catch((err) => catchError(err, toast))}
-                  >
-                    {mn.action.download}
-                  </button>
+                  <>
+                    <button type="button" className="btn ghost" onClick={() => void openPreview(row)}>
+                      {t("action.preview")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => downloadAttachment(row.id, row.name).catch((err) => catchError(err, toast))}
+                    >
+                      {mn.action.download}
+                    </button>
+                  </>
                 )}
               </div>
             </article>
@@ -234,12 +273,7 @@ export function FilesPage() {
                         {row.name}
                       </a>
                     ) : (
-                      <button
-                        type="button"
-                        className="btn ghost"
-                        title={row.name}
-                        onClick={() => downloadAttachment(row.id, row.name).catch((err) => catchError(err, toast))}
-                      >
+                      <button type="button" className="btn ghost" title={row.name} onClick={() => void openPreview(row)}>
                         <FileNameLabel name={row.name} />
                       </button>
                     )}
@@ -325,6 +359,27 @@ export function FilesPage() {
               {mn.action.save}
             </button>
           </form>
+        </Modal>
+      )}
+
+      {preview && (
+        <Modal title={preview.name} onClose={closePreview}>
+          <div className="file-preview">
+            {(preview.mime || "").startsWith("image/") ? (
+              <img src={preview.url} alt={preview.name} />
+            ) : (preview.mime || "").includes("pdf") ? (
+              <iframe title={preview.name} src={preview.url} />
+            ) : (
+              <p className="muted">{t("materials.previewUnavailable")}</p>
+            )}
+            <button
+              className="btn"
+              type="button"
+              onClick={() => downloadAttachment(preview.id, preview.name).catch((err) => catchError(err, toast))}
+            >
+              {mn.action.download}
+            </button>
+          </div>
         </Modal>
       )}
     </div>

@@ -16,6 +16,12 @@ begin
   if has_function_privilege('anon', 'public.rpc_me()', 'execute') then
     raise exception 'anon must not execute rpc_me';
   end if;
+  if not has_function_privilege('authenticated', 'public.rpc_registration_decide(uuid, text, text, text, uuid)', 'execute') then
+    raise exception 'authenticated missing rpc_registration_decide(uuid,text,text,text,uuid)';
+  end if;
+  if to_regprocedure('public.rpc_registration_decide(uuid, text, text, text)') is not null then
+    raise exception 'legacy rpc_registration_decide(uuid,text,text,text) must be dropped';
+  end if;
   if has_function_privilege('authenticated', 'public.project_receivable(uuid)', 'execute') then
     raise exception 'authenticated must not execute project_receivable';
   end if;
