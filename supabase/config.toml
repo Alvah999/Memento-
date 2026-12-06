@@ -17,6 +17,15 @@ sql_paths = ["./seed.sql"]
 [auth]
 enabled = true
 enable_signup = true
+# Permanent official SPA hosts only (owner-approved 2026-12-06).
+# Dashboard Auth URL config must match — never include unowned mementos.vercel.app.
+site_url = "https://mementosadmin.vercel.app"
+additional_redirect_urls = [
+  "https://mementosadmin.vercel.app",
+  "https://mementosadmin.vercel.app/**",
+  "https://mementos-app.vercel.app",
+  "https://mementos-app.vercel.app/**",
+]
 
 [auth.email]
 enable_confirmations = true

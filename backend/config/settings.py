@@ -172,9 +172,10 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
 }
 
-# Production CSRF origins: owner-approved SPA hosts + API. Localhost is DEBUG-only.
+# Production CSRF origins: permanent official SPA hosts + API. Localhost is DEBUG-only.
 # Do NOT trust https://memento-os.vercel.app — that project is an unrelated wallet dapp.
-# Final SPA domains (owner): mementosadmin.vercel.app + mementos-app.vercel.app.
+# Owner-approved permanent pair (2026-12-06): mementosadmin + mementos-app.
+# Unowned mementos.vercel.app is never an auth/CORS target (blocklisted below).
 _csrf_defaults = [
     "https://mementosadmin.vercel.app",
     "https://mementos-app.vercel.app",

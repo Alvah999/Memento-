@@ -1,56 +1,45 @@
 # MEMENTOS OS — Final consolidation readiness
 
-**QA update:** 2026-12-06 14:30 Asia/Ulaanbaatar  
+**QA update:** 2026-12-06 14:40 Asia/Ulaanbaatar  
 **Tip:** `cursor/final-release-cc9a`  
 **SoR:** Singapore `rtlmuclxvwdmoziwnzri`
 
-## Verdict: **NO-GO for production tip cutover**
-
-Blocker: intended app domain `mementos.vercel.app` is **owned by another Vercel team** (`409 owned-on-other-team` / `403 forbidden`). Auth must **not** redirect to that unowned host.
-
-### Official user-facing links (owned & verified)
+## Permanent official user-facing websites
 
 | Application | Official URL |
 |-------------|--------------|
 | **Mementos** | https://mementos-app.vercel.app |
 | **MementosAdmin** | https://mementosadmin.vercel.app |
 
-Intended but **unowned**: `https://mementos.vercel.app` (empty CRA on other team). Recover ownership before renaming official Mementos URL.
+Owner permanently approved this pair on 2026-12-06.  
+`mementos.vercel.app` is **out of scope** (other Vercel team / empty CRA) and must not appear in any active auth redirect, CSRF allowlist, CORS allowlist, or password-recovery template.
 
 ---
 
-## Consolidation audit (PR #47)
+## Auth / CORS / recovery (tip)
 
-| Surface | In tip? |
-|---------|---------|
-| Living Door login (approved) | **YES** — Gatekeeper alt branches not merged (would replace door) |
-| Themes / pilot UI | **YES** (`851cee1`) |
-| Five roles | **YES** — `super_admin,ceo,manager,employee,client` |
-| MFA / AAL2 | **YES** |
-| RBAC / projects / tasks / reports / files / calendar | **YES** |
-| Feature branch SHAs “ahead” | Cherry-pick lineage; tip contains surfaces |
-| Single SPA project | `mementos-admin` serves both official aliases (no duplicate apps) |
-| Backend API | `memento-os-api` preserved |
-| Redundant aliases | omega / admin-app **kept** (no premature delete) |
+| Surface | Status |
+|---------|--------|
+| SPA `resetPasswordForEmail` | `{window.location.origin}/login` on official hosts |
+| Edge `APP_URL` | `https://mementosadmin.vercel.app` |
+| API `DJANGO_CSRF_TRUSTED_ORIGINS` env | `mementosadmin` + `mementos-app` only |
+| Tip CSRF defaults + blocklist | official pair allowed; `mementos.vercel.app` / omega / admin-app denied |
+| Live production API (main) | still has omega in **code** defaults until tip cutover |
+| GoTrue recover | HTTP 200 for official `redirect_to` values |
 
----
-
-## Domain / auth / CORS
-
-| Check | Result |
-|-------|--------|
-| Claim `mementos.vercel.app` | **FAIL** — other team |
-| `mementosadmin` + `mementos-app` | **PASS** verified on `mementos-admin` |
-| Auth redirects | origin-relative `/login`; Edge `APP_URL` → mementosadmin — **never** unowned host |
-| CSRF/CORS tip + live API env | approved owned hosts only; unowned blocklisted |
-| Password recovery | SPA + Edge paths verified earlier |
+**Dashboard action before/at cutover:** Supabase Auth → URL Configuration must list **only** the two official hosts (Site URL + Redirect URLs). Remove any `mementos.vercel.app` / omega / admin-app entries.
 
 ---
 
-## Remaining for GO
+## Tip inventory preserved
 
-1. Owner recovers `mementos.vercel.app` onto `mementos-admin` **or** formally accepts `mementos-app` as permanent Mementos URL.  
-2. Explicit authorize tip cutover → two official aliases.  
-3. After cutover: remove redundant aliases; protect obsolete previews (not before).
+Living Door login · five roles · MFA/AAL2 · RBAC · projects · tasks · reports · files · calendar  
+Single SPA project `mementos-admin` · API `memento-os-api` · DB/SoR preserved
 
-**No tip production promote. No premature alias deletion.**
+---
+
+## Production cutover — awaiting owner `APPROVE CUTOVER`
+
+See `docs/PRODUCTION_CUTOVER.md`. Do **not** promote tip aliases or delete redundant domains until that explicit approval.
+
+**Current gate:** tip CI + Security on tip SHA; then owner cutover approval.

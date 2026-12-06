@@ -142,6 +142,7 @@ export async function supabaseRequestPasswordReset(email: string): Promise<{ mes
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new ApiError(400, "Имэйл хаяг буруу байна.");
   }
+  // Official hosts only: mementos-app / mementosadmin. Never hardcode unowned mementos.vercel.app.
   const redirectTo =
     typeof window !== "undefined" ? `${window.location.origin}/login` : undefined;
   const { error } = await getSupabase().auth.resetPasswordForEmail(normalizedEmail, {
