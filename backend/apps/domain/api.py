@@ -2263,6 +2263,8 @@ class RegistrationDecisionView(APIView):
     def post(self, request, request_id, action):
         membership = membership_for(request.user)
         require_roles(membership, {"super_admin"})
+        # Parity with rpc_registration_decide → admin_require_super_mfa().
+        require_privileged_mfa(membership)
         row = RegistrationRequest.objects.filter(organization=membership.organization, id=request_id, status="pending").select_related("user").first()
         if row is None:
             raise ApiError(404, "not_found", "Хүсэлт олдсонгүй.")

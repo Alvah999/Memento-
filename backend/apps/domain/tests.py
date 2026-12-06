@@ -518,7 +518,23 @@ class RuleTests(TestCase):
             {"role": "employee"},
             format="json",
         )
-        self.assertEqual(approved.status_code, 200)
+        # Parity with rpc_registration_decide MFA gate — Django cookie sessions have no AAL.
+        self.assertEqual(approved.status_code, 403)
+        self.assertEqual(approved.json()["error"]["code"], "mfa_required")
+        hire = User.objects.get(email="new.hire@memento.mn")
+        from apps.domain.models import RegistrationRequest
+
+        row = RegistrationRequest.objects.get(id=request_id)
+        row.status = "approved"
+        row.assigned_role = "employee"
+        row.decided_by = self.admin
+        row.decided_at = timezone.now()
+        row.save(update_fields=["status", "assigned_role", "decided_by", "decided_at"])
+        Membership.objects.update_or_create(
+            user=hire,
+            organization=self.org,
+            defaults={"role": "employee", "status": "active"},
+        )
         session = self.anonymous()
         signed = session.post(
             "/api/v1/auth/login/",

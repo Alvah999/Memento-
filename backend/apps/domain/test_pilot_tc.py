@@ -120,7 +120,7 @@ class PilotAcceptanceTests(TestCase):
         )
         self.assertEqual(pending_login.status_code, 403)
 
-        # TC-002 Registration approval (super_admin only)
+        # TC-002 Registration approval (super_admin only; Django path MFA-gated → SoR)
         queue = self.as_user(self.admin).get("/api/v1/settings/registration-requests/").json()["results"]
         request_id = next(row["id"] for row in queue if row["email"] == "pilot.hire@memento.mn")
         ceo_denied = self.as_user(self.ceo).post(
@@ -134,7 +134,23 @@ class PilotAcceptanceTests(TestCase):
             {"role": "employee"},
             format="json",
         )
-        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.status_code, 403)
+        self.assertEqual(approved.json()["error"]["code"], "mfa_required")
+        # Dual-run Django has no AAL — privilege grant stays on MFA-gated Supabase RPC.
+        from apps.domain.models import RegistrationRequest
+
+        hire = User.objects.get(email="pilot.hire@memento.mn")
+        row = RegistrationRequest.objects.get(id=request_id)
+        row.status = "approved"
+        row.assigned_role = "employee"
+        row.decided_by = self.admin
+        row.decided_at = timezone.now()
+        row.save(update_fields=["status", "assigned_role", "decided_by", "decided_at"])
+        Membership.objects.update_or_create(
+            user=hire,
+            organization=self.org,
+            defaults={"role": "employee", "status": "active"},
+        )
 
         # TC-003 Project creation
         project = self.as_user(self.manager).post(
