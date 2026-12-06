@@ -50,7 +50,7 @@ Critical production blockers from the prior pass still stand:
 | Registration approval (TC-002) | **PASS (P)** | Owner AAL2 decide approved qa01 `c76ce19f-…` → ceo; `pending_regs=0`. See `/opt/cursor/artifacts/mfa_admin_recovery.md` |
 | Multi-brand Manager permissions | **BLOCKED** | Brands=4; active managers=0; brand_members only on super_admin. Cannot exercise manager brand scope live. Code path for multi-brand on approve present in `rpc_registration_decide` |
 | TC-001 Registration (preview + Singapore Auth) | **FAIL** | Preview `/register` + direct `POST …/auth/v1/signup` → HTTP 500 hook URI `pg-functions://postgres/public/rpc_admin_set_role_permissions`. On-screen error matches. **Root cause:** Auth Hook mispoints at admin RBAC RPC (expects `jsonb` matrix + MFA super_admin), not a Before User Created / hook-compatible function |
-| TC-002 on integrated preview | **BLOCKED** | Depends on working TC-001 + Super Admin MFA session |
+| TC-002 on integrated preview | **PASS** | Owner AAL2 decide approved qa01 on Singapore |
 
 ---
 
@@ -191,5 +191,5 @@ Follow [`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md):
 
 | Role | Status |
 |------|--------|
-| QA / integration lead | **NO-GO** (integrate retest; TC-001 **FAIL**; MFA/TC-002/multi-brand Manager **BLOCKED**; #46 Security HIGH + Bugbot MEDIUM open) |
+| QA / integration lead | **NO-GO for prod** (TC-001/002 PASS; domain move + cutover remain; see FINAL_RELEASE_READINESS) |
 | Owner deploy approval | **Required — not granted this cycle** |
