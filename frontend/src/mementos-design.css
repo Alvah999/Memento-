@@ -3,23 +3,23 @@
 /* Default = purple (pastel lavender) */
 :root, html[data-mementos-theme="purple"], html[data-theme="purple"] {
   /* Neutral-lavender brand canvas — accent soft is applied separately by the provider */
-  --bg-canvas:#F8F6FC;--bg-surface:#FFFFFF;--bg-surface-subtle:#F1EFF7;--bg-surface-hover:#E8E4F2;
-  --border-hairline:#E9E3F0;--border-strong:#D0C4E4;
-  --text-primary:#292333;--text-secondary:#594F75;--text-muted:#82798E;
+  --bg-canvas:#F7F6FA;--bg-surface:#FFFFFF;--bg-surface-subtle:#F0EEF5;--bg-surface-hover:#E9E6F0;
+  --border-hairline:#E5E1EB;--border-strong:#D0C4E4;
+  --text-primary:#292333;--text-secondary:#594F75;--text-muted:#6E657D;
   --accent:#7955BD;--accent-hover:#6845A8;--accent-soft:#EEE7FA;--accent-fg:#FFFFFF;
   --card-shadow:0 1px 2px rgba(42,26,84,.04);--card-shadow-hover:0 6px 20px rgba(42,26,84,.07);
-  --radius-card:18px;
+  --radius-card:12px;
   --mementos-canvas:var(--bg-canvas);--mementos-surface:var(--bg-surface);--mementos-soft:var(--bg-surface-subtle);--mementos-shadow:var(--card-shadow);
   --white:#FCFAFF;--surface:var(--bg-surface);--ink:var(--text-primary);--ink-soft:var(--text-secondary);--line:var(--border-hairline);--line-strong:var(--border-strong);
   --table-head:var(--bg-surface-subtle);--day-cell:var(--bg-surface-subtle);--purple-mist:var(--bg-canvas);--purple-soft:var(--bg-surface-subtle);
 }
 /* White — clean surfaces, light gray canvas, subtle purple accents */
 html[data-mementos-theme="white"], html[data-theme="white"] {
-  --bg-canvas:#F4F4F6;--bg-surface:#FFFFFF;--bg-surface-subtle:#F0F0F4;--bg-surface-hover:#E8E8EF;
+  --bg-canvas:#F7F7F9;--bg-surface:#FFFFFF;--bg-surface-subtle:#F0F0F4;--bg-surface-hover:#E8E8EF;
   --border-hairline:#E6E6EC;--border-strong:#D2D2DC;
-  --text-primary:#1A1A1F;--text-secondary:#5A5A66;--text-muted:#8A8A96;
+  --text-primary:#19191F;--text-secondary:#5A5A66;--text-muted:#686873;
   --card-shadow:0 1px 2px rgba(17,17,21,.03);--card-shadow-hover:0 6px 18px rgba(17,17,21,.05);
-  --radius-card:18px;
+  --radius-card:12px;
   --mementos-canvas:var(--bg-canvas);--mementos-surface:var(--bg-surface);--mementos-soft:var(--bg-surface-subtle);--mementos-shadow:var(--card-shadow);
   --white:#FFFFFF;--surface:var(--bg-surface);--ink:var(--text-primary);--ink-soft:var(--text-secondary);--line:var(--border-hairline);--line-strong:var(--border-strong);
   --table-head:var(--bg-surface-subtle);--day-cell:var(--bg-surface-subtle);--purple-mist:var(--bg-canvas);--purple-soft:var(--bg-surface-subtle);
@@ -28,22 +28,22 @@ html[data-mementos-theme="white"], html[data-theme="white"] {
 html[data-mementos-theme="pink"], html[data-theme="pink"] {
   --bg-canvas:#F8EDEE;--bg-surface:#FFF8F9;--bg-surface-subtle:#F3E4E7;--bg-surface-hover:#EDD9DD;
   --border-hairline:#EFD8DC;--border-strong:#E0BFC5;
-  --text-primary:#2A1A1E;--text-secondary:#6B4E55;--text-muted:#94747B;
+  --text-primary:#2A1A1E;--text-secondary:#6B4E55;--text-muted:#785D66;
   --card-shadow:0 1px 2px rgba(90,40,50,.04);--card-shadow-hover:0 6px 18px rgba(90,40,50,.07);
-  --radius-card:18px;
+  --radius-card:12px;
   --mementos-canvas:var(--bg-canvas);--mementos-surface:var(--bg-surface);--mementos-soft:var(--bg-surface-subtle);--mementos-shadow:var(--card-shadow);
   --white:#FFF8F9;--surface:var(--bg-surface);--ink:var(--text-primary);--ink-soft:var(--text-secondary);--line:var(--border-hairline);--line-strong:var(--border-strong);
   --table-head:var(--bg-surface-subtle);--day-cell:var(--bg-surface-subtle);--purple-mist:var(--bg-canvas);--purple-soft:var(--bg-surface-subtle);
 }
 /* Dark — deep charcoal, elevated surfaces, soft lavender highlights */
 html[data-mementos-theme="dark"], html[data-theme="dark"] {
-  --bg-canvas:#0B0C12;--bg-surface:#131520;--bg-surface-subtle:#1A1D2B;--bg-surface-hover:#212538;
-  --border-hairline:#23273A;--border-strong:#323750;
-  --text-primary:#F4F4F8;--text-secondary:#B4B7CB;--text-muted:#7D819A;
+  --bg-canvas:#111116;--bg-surface:#19191F;--bg-surface-subtle:#22222B;--bg-surface-hover:#2B2B35;
+  --border-hairline:#30303A;--border-strong:#454550;
+  --text-primary:#F4F4F8;--text-secondary:#B4B7CB;--text-muted:#A7A7B3;
   --card-shadow:0 1px 2px rgba(0,0,0,.3);--card-shadow-hover:0 8px 22px rgba(0,0,0,.4);
-  --radius-card:18px;
+  --radius-card:12px;
   --mementos-canvas:var(--bg-canvas);--mementos-surface:var(--bg-surface);--mementos-soft:var(--bg-surface-subtle);--mementos-shadow:var(--card-shadow);
-  --white:#131520;--surface:var(--bg-surface);--ink:var(--text-primary);--ink-soft:var(--text-secondary);--line:var(--border-hairline);--line-strong:var(--border-strong);
+  --white:#19191F;--surface:var(--bg-surface);--ink:var(--text-primary);--ink-soft:var(--text-secondary);--line:var(--border-hairline);--line-strong:var(--border-strong);
   --table-head:var(--bg-surface-subtle);--day-cell:var(--bg-surface-subtle);--purple-mist:var(--bg-canvas);--purple-soft:var(--bg-surface-subtle);
 }
 
@@ -508,3 +508,34 @@ button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cur
 .mementos-chat-attach{padding:0 12px}
 .approval-deliverables{margin:8px 0;padding:8px;border:1px solid var(--border-hairline);border-radius:10px}
 .task-materials{display:grid;gap:8px;margin:12px 0}
+
+/* Studio workspace — shared semantic components, no changes to workflow logic. */
+.app-shell .page-head h1{font-family:var(--font-ui);font-size:clamp(22px,2vw,28px);font-weight:650;letter-spacing:-.025em}
+.app-shell .card,.app-shell .list-panel,.app-shell .stat-card,.app-shell .mementos-dashboard-widget{box-shadow:none;border-radius:var(--radius-card)}
+.app-shell .card:hover,.app-shell .stat-card:hover,.app-shell .mementos-dashboard-widget:hover{box-shadow:none}
+.app-shell .side nav>a,.app-shell .nav-group-toggle,.app-shell .nav-group-panel a{border-radius:8px}
+.app-shell .side nav>a{min-height:36px}
+.app-shell .btn{border-radius:8px;transition:background 150ms ease,border-color 150ms ease,color 150ms ease,transform 100ms ease}
+.app-shell .field{gap:6px}
+.app-shell .field>span{font-size:12px;font-weight:600;color:var(--text-secondary)}
+.app-shell :where(button,a,input,textarea,select,summary,[tabindex]):focus-visible,.modal :where(button,a,input,textarea,select,summary,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.app-shell .mementos-widget-title{margin-bottom:12px}
+.app-shell .mementos-dashboard-widget{padding:16px;min-height:112px}
+.app-shell .mementos-widget-list>div:last-child{border-bottom:0;padding-bottom:0}
+.app-shell .mementos-widget-link{font-weight:550}
+.modal{border-radius:14px;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
+.modal .page-head{margin-bottom:16px}
+.modal .page-head h2{font-size:20px;letter-spacing:-.02em}
+.studio-search-hint{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--text-secondary);pointer-events:none}
+.studio-search-status{padding:12px;color:var(--text-secondary);font-size:13px}
+.studio-search-row{display:flex!important;align-items:center;justify-content:space-between;gap:12px;min-height:40px}
+.studio-search-row small{color:var(--text-secondary);font-size:11px;flex-shrink:0}
+.studio-profile{position:relative;flex-shrink:0}
+.studio-profile>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:var(--bg-surface-subtle);color:var(--text-primary);font-weight:650;cursor:pointer}
+.studio-profile>summary::-webkit-details-marker{display:none}
+.studio-profile-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:60;min-width:230px;max-width:calc(100vw - 32px);padding:12px;display:grid;gap:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg-surface);box-shadow:0 8px 24px #0002;color:var(--text-primary)}
+.studio-profile-panel>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.studio-profile-panel>header{display:grid;gap:3px;padding-bottom:10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.studio-profile-panel>header small{color:var(--text-secondary)}
+@media(max-width:767px){.studio-search-hint{display:none}.app-shell .mementos-dashboard-widget{padding:14px}.modal{max-height:calc(100dvh - 16px)}}
+@media(prefers-reduced-motion:reduce){.app-shell *,.modal,.modal-back{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
