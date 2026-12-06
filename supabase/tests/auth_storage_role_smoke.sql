@@ -40,9 +40,25 @@ begin
     raise exception 'org_role.client missing';
   end if;
 
-  -- MFA helper present for privileged finance/approvals
+  -- MFA helper present for privileged finance / security ops (session AAL2)
   if to_regprocedure('public.require_privileged_mfa()') is null then
     raise exception 'require_privileged_mfa missing';
+  end if;
+  -- Ordinary approvals must not re-prompt MFA (session policy).
+  if exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in (
+        'rpc_project_approve',
+        'rpc_project_request_revisions',
+        'rpc_project_complete',
+        'rpc_decide_approval',
+        'rpc_report_decide'
+      )
+      and p.prosrc like '%require_privileged_mfa%'
+  ) then
+    raise exception 'ordinary approval RPCs must not call require_privileged_mfa';
   end if;
 
   -- Registration gate RPCs exist

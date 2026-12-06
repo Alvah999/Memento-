@@ -1,5 +1,14 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { MfaGateModal } from "./components/MfaGateModal";
+import { dataBackend } from "./lib/supabase/client";
+import {
+  ensureSessionMfa,
+  MfaSessionPendingError,
+  supabaseMfaVerifyChallenge,
+  supabaseMfaVerifyEnroll,
+  type MfaGateNeed,
+} from "./lib/supabase/mfa";
 import {
   Briefcase,
   Building2,
@@ -172,11 +181,81 @@ function ControlToAdminRedirect() {
 }
 
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
-  const { me } = useApp();
+  const { me, refresh, toast } = useApp();
+  const t = useT();
+  const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+
+  useEffect(() => {
+    if (!me || dataBackend() !== "supabase") {
+      setMfaGate(null);
+      return;
+    }
+    let cancelled = false;
+    void ensureSessionMfa(me)
+      .then(() => {
+        if (!cancelled) setMfaGate(null);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        if (error instanceof MfaSessionPendingError) setMfaGate(error.gate);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [me?.id, me?.role]);
+
+  async function completeSessionMfa() {
+    if (!mfaGate) return;
+    setMfaBusy(true);
+    try {
+      if (mfaGate.kind === "enroll") {
+        await supabaseMfaVerifyEnroll(mfaGate.enroll.factorId, mfaCode);
+      } else {
+        await supabaseMfaVerifyChallenge(mfaCode);
+      }
+      setMfaGate(null);
+      setMfaCode("");
+      await refresh();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  async function cancelSessionMfa() {
+    setMfaGate(null);
+    setMfaCode("");
+    await signOut().catch(() => undefined);
+    await refresh().catch(() => undefined);
+  }
+
   if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
   if (!me) return <Navigate to="/login" replace />;
   if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
-  return <>{children}</>;
+  return (
+    <>
+      {mfaGate && (
+        <MfaGateModal
+          gate={mfaGate}
+          code={mfaCode}
+          busy={mfaBusy}
+          title={mfaGate.kind === "enroll" ? t("auth.mfaEnrollTitle") : t("auth.mfaChallengeTitle")}
+          enrollHint={t("auth.mfaEnrollHint")}
+          challengeHint={t("auth.mfaChallengeHint")}
+          codeLabel={t("auth.mfaCode")}
+          confirmLabel={t("auth.confirm")}
+          cancelLabel={t("auth.cancel")}
+          onCodeChange={setMfaCode}
+          onConfirm={() => void completeSessionMfa()}
+          onCancel={() => void cancelSessionMfa()}
+        />
+      )}
+      {mfaGate ? null : children}
+    </>
+  );
 }
 
 function mapNav(defs: NavDef[], me: Me, t: (key: string) => string): NavItem[] {
