@@ -1678,17 +1678,18 @@ def report_rows(membership, kind, date_from=None, date_to=None):
             body.append([project.name, numbers["contract_amount"], numbers["received"], numbers["receivable"], numbers["expense"], numbers["profit"]])
         return header, body
     if kind == "employees":
-        header = ["Ажилтан", "Албан тушаал", "Нээлттэй", "Дууссан", "Ачаалал"]
+        # Account directory (PII). Callers must already be Super Admin (ReportView).
+        # Workload statistics live under kind=workload / rpc_workload — not here.
+        header = ["Нэр", "Имэйл", "Эрх", "Төлөв"]
         body = []
-        for profile in EmployeeProfile.objects.filter(organization=membership.organization).select_related("user"):
-            tasks = task_qs(membership).filter(primary_assignee=profile.user, parent__isnull=True)
-            open_tasks = tasks.exclude(status="done")
-            hours = sum((row.estimated_hours for row in open_tasks), Decimal("0"))
-            if not profile.weekly_hours or open_tasks.filter(estimated_hours__lte=0).exists():
-                load = "Unknown"
-            else:
-                load = f"{round(float(hours) * 100 / profile.weekly_hours)}%"
-            body.append([profile.user.full_name, profile.position, open_tasks.count(), tasks.filter(status="done").count(), load])
+        roster = (
+            Membership.objects.filter(organization=membership.organization, status="active")
+            .exclude(role="client")
+            .select_related("user")
+            .order_by("user__last_name", "user__first_name", "user__email")
+        )
+        for row in roster:
+            body.append([row.user.full_name, row.user.email, row.role, row.status])
         return header, body
     if kind == "personal":
         tasks = (
@@ -2085,7 +2086,10 @@ class ReportView(APIView):
             require_roles(membership, INTERNAL)
         elif kind in {"projects", "tasks"}:
             require_permission(membership, "report.write")
-        elif kind in {"employees", "brands", "finance", "combined"}:
+        elif kind == "employees":
+            # Account directory / employee roster — Super Admin only (privacy).
+            require_roles(membership, {"super_admin"})
+        elif kind in {"brands", "finance", "combined"}:
             require_roles(membership, MANAGERS)
         else:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")

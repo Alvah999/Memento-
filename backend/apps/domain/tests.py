@@ -723,6 +723,37 @@ class RuleTests(TestCase):
         self.assertIn("Салхи", names)
         self.assertNotIn(hidden.name, names)
 
+    def test_employees_directory_report_is_super_admin_only(self):
+        ceo = self.make_user("ceo-dir@memento.mn", "ceo")
+        for user in (ceo, self.manager, self.employee, self.client):
+            denied = self.as_user(user).get("/api/v1/reports/employees/")
+            self.assertEqual(denied.status_code, 403, user.email)
+            export = self.as_user(user).get("/api/v1/reports/employees/?format=xlsx")
+            self.assertEqual(export.status_code, 403, user.email)
+            self.assertNotIn(
+                "spreadsheetml",
+                (export.get("Content-Type") or ""),
+                user.email,
+            )
+        allowed = self.as_user(self.admin).get("/api/v1/reports/employees/")
+        self.assertEqual(allowed.status_code, 200)
+        payload = allowed.json()
+        self.assertEqual(payload["header"], ["Нэр", "Имэйл", "Эрх", "Төлөв"])
+        emails = [row[1] for row in payload["rows"]]
+        self.assertIn(self.admin.email, emails)
+        self.assertIn(self.manager.email, emails)
+        self.assertIn(self.employee.email, emails)
+        self.assertNotIn(self.client.email, emails)
+        sa_xlsx = self.as_user(self.admin).get("/api/v1/reports/employees/?format=xlsx")
+        self.assertEqual(sa_xlsx.status_code, 200)
+        self.assertIn("spreadsheetml", sa_xlsx.get("Content-Type") or "")
+        # Other authorized reports + project reporting remain available.
+        self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/finance/").status_code, 200)
+        self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/brands/").status_code, 200)
+        self.assertEqual(self.as_user(self.employee).get("/api/v1/reports/projects/").status_code, 200)
+        self.assertEqual(self.as_user(self.employee).get("/api/v1/reports/personal/").status_code, 200)
+        self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/finance/?format=xlsx").status_code, 200)
+
     @override_settings(MEDIA_ROOT="backend/test-media")
     def test_identical_bytes_share_storage_without_sharing_access(self):
         payload = b"same-bytes-memento"

@@ -170,6 +170,9 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
+    # ReportView uses ?format=xlsx|pdf for file export. Keep DRF's content-negotiation
+    # override off so unknown suffixes do not 404 before role checks run.
+    "URL_FORMAT_OVERRIDE": None,
 }
 
 # Production CSRF origins: permanent official SPA hosts + API. Localhost is DEBUG-only.

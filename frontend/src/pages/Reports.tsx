@@ -26,6 +26,7 @@ import { catchError, useApp } from "../App";
 import {
   canApproveCompletionReport,
   canApproveWorkReport,
+  canSeeEmployeeDirectoryReport,
   canSeeReports,
   canUpdateSchedule,
   canWriteReport,
@@ -90,16 +91,37 @@ export function ReportsPage() {
   const saveGeneration = useRef(0);
   const evidenceInput = useRef<HTMLInputElement | null>(null);
 
-  // Analytics (legacy tables)
-  const reportKinds = finance
-    ? [...kinds, ["personal", mn.label.personal] as [string, string]]
-    : canSeeReports(me)
-      ? ([["projects", mn.nav.projects], ["tasks", mn.nav.tasks], ["personal", mn.label.personal]] as [string, string][])
-      : [["personal", mn.label.personal] as [string, string]];
+  // Analytics (legacy tables). Employee account directory = Super Admin only.
+  const canEmployeeDirectory = canSeeEmployeeDirectoryReport(me);
+  const reportKinds = useMemo(() => {
+    const withPersonal = (rows: readonly (readonly [string, string])[]) =>
+      [...rows, ["personal", mn.label.personal] as [string, string]];
+    if (finance) {
+      return withPersonal(
+        kinds.filter(([value]) => value !== "employees" || canEmployeeDirectory),
+      );
+    }
+    if (canSeeReports(me)) {
+      return [
+        ["projects", mn.nav.projects],
+        ["tasks", mn.nav.tasks],
+        ["personal", mn.label.personal],
+      ] as [string, string][];
+    }
+    return [["personal", mn.label.personal] as [string, string]];
+  }, [finance, canEmployeeDirectory, me]);
   const [kind, setKind] = useState(finance ? "finance" : "personal");
   const [header, setHeader] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
   const [projectNames, setProjectNames] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (kind === "employees" && !canEmployeeDirectory) {
+      setKind(finance ? "finance" : "personal");
+      setHeader([]);
+      setRows([]);
+    }
+  }, [kind, canEmployeeDirectory, finance]);
 
   const reloadLists = useCallback(async () => {
     const [m, i, mg, p] = await Promise.all([
@@ -151,6 +173,7 @@ export function ReportsPage() {
 
   useEffect(() => {
     if (tab !== "analytics") return;
+    if (kind === "employees" && !canEmployeeDirectory) return;
     let cancelled = false;
     (async () => {
       try {
@@ -184,7 +207,7 @@ export function ReportsPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [tab, kind, matches, toast, isAll, brand]);
+  }, [tab, kind, matches, toast, isAll, brand, canEmployeeDirectory]);
 
   const visibleAnalytics = useMemo(() => {
     if (isAll || kind === "workload" || kind === "personal") return rows;
@@ -582,6 +605,10 @@ export function ReportsPage() {
             <button
               className="btn ghost"
               onClick={() => {
+                if (kind === "employees" && !canEmployeeDirectory) {
+                  toast("Энэ тайланд зөвхөн Super Admin хандана.", true);
+                  return;
+                }
                 const supabaseMode = dataBackend() === "supabase";
                 const useClientCsv = supabaseMode || !isAll || kind === "workload" || kind === "personal";
                 if (!useClientCsv) {

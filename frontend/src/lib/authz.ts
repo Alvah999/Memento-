@@ -81,6 +81,11 @@ export function canSeeReports(me: Me | null | undefined): boolean {
   return can(me, "report.write") || can(me, "report.approve") || Boolean(me?.permissions.finance);
 }
 
+/** Reports → Өгөгдөл → Ажилтан account directory. Super Admin only. */
+export function canSeeEmployeeDirectoryReport(me: Me | null | undefined): boolean {
+  return isSuperAdmin(me);
+}
+
 export function canApproveProject(me: Me | null | undefined): boolean {
   return can(me, "project.approve");
 }

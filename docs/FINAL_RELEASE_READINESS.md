@@ -1,6 +1,6 @@
 # MEMENTOS OS — Final consolidation readiness
 
-**QA update:** 2026-12-06 14:40 Asia/Ulaanbaatar  
+**QA update:** 2026-12-06 15:05 Asia/Ulaanbaatar  
 **Tip:** `cursor/final-release-cc9a`  
 **SoR:** Singapore `rtlmuclxvwdmoziwnzri`
 
@@ -35,6 +35,15 @@ Owner permanently approved this pair on 2026-12-06.
 
 Living Door login · five roles · MFA/AAL2 · RBAC · projects · tasks · reports · files · calendar  
 Single SPA project `mementos-admin` · API `memento-os-api` · DB/SoR preserved
+
+### Reports privacy (employee account directory)
+
+| Role | `reports/employees` (account directory) |
+|------|------------------------------------------|
+| Super Admin | Full access (SPA + Django + `rpc_report_employees_directory` + AAL2) |
+| CEO / Manager / Employee / Client | Denied (UI hidden; API 403; RPC forbidden; export blocked) |
+
+Workload (`kind=workload` / `rpc_workload`), project/task/finance/personal analytics, and written reports are unchanged. Migration `75` applied on Singapore SoR.
 
 ---
 

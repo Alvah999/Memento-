@@ -360,6 +360,7 @@ export async function updateProjectSchedule(
 }
 
 export async function getReportTable(kind: string): Promise<{ header: string[]; rows: string[][] }> {
+  // employees: Django ReportView + rpc_report_employees_directory enforce Super Admin.
   if (dataBackend() === "supabase") return supabaseReportTable(kind);
   return api(`/reports/${kind}/`);
 }

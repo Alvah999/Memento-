@@ -47,6 +47,8 @@ select has_function_privilege('authenticated', 'public.rpc_admin_set_brand_membe
 select has_function_privilege('authenticated', 'public.rpc_search(text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_notification_summary()', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_workload(text, date, text)', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_report_employees_directory()', 'execute');
+select not has_function_privilege('anon', 'public.rpc_report_employees_directory()', 'execute');
 
 select not has_function_privilege('anon', 'public.rpc_task_start(uuid)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_task_submit_review(uuid, text, uuid[])', 'execute');

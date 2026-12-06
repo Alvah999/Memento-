@@ -1,3 +1,4 @@
+import { ApiError } from "../../api";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
 import { supabaseSendChatMessage } from "./mutations";
@@ -825,17 +826,27 @@ export async function supabaseReportTable(kind: string): Promise<ReportTable> {
     };
   }
   if (kind === "employees") {
-    const { data, error } = await from("memberships").select(
-      "role, status, profiles:user_id(first_name, last_name, email)",
-    );
+    const me = await supabaseMe();
+    if (me.role !== "super_admin") {
+      throw new ApiError(403, "Энэ тайланд зөвхөн Super Admin хандана.");
+    }
+    // Server-enforced: rpc_report_employees_directory (super_admin + AAL2).
+    const { data, error } = await getSupabase().rpc("rpc_report_employees_directory" as never);
     if (error) mapSupabaseError(error);
+    const rows = (Array.isArray(data) ? data : []) as {
+      name?: string | null;
+      email?: string;
+      role?: string;
+      status?: string;
+    }[];
     return {
       header: ["Нэр", "Имэйл", "Эрх", "Төлөв"],
-      rows: ((data || []) as Record<string, unknown>[]).map((row) => {
-        const profile = row.profiles as { first_name?: string; last_name?: string; email?: string } | null;
-        const name = `${profile?.first_name || ""} ${profile?.last_name || ""}`.trim() || "—";
-        return [name, profile?.email || "", String(row.role || ""), String(row.status || "")];
-      }),
+      rows: rows.map((row) => [
+        (row.name || "").trim() || "—",
+        row.email || "",
+        String(row.role || ""),
+        String(row.status || ""),
+      ]),
     };
   }
   if (kind === "workload") {
