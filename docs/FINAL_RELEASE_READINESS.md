@@ -1,6 +1,6 @@
 # MEMENTOS OS — Final consolidation readiness
 
-**QA update:** 2026-12-06 15:05 Asia/Ulaanbaatar  
+**QA update:** 2026-12-06 15:25 Asia/Ulaanbaatar  
 **Tip:** `cursor/final-release-cc9a`  
 **SoR:** Singapore `rtlmuclxvwdmoziwnzri`
 
@@ -44,6 +44,16 @@ Single SPA project `mementos-admin` · API `memento-os-api` · DB/SoR preserved
 | CEO / Manager / Employee / Client | Denied (UI hidden; API 403; RPC forbidden; export blocked) |
 
 Workload (`kind=workload` / `rpc_workload`), project/task/finance/personal analytics, and written reports are unchanged. Migration `75` applied on Singapore SoR.
+
+### Project create / CEO approval chain
+
+| Role | Create project | Approve planned project |
+|------|----------------|-------------------------|
+| Manager (assigned brands) | Yes via `rpc_create_project` | No |
+| CEO | No | Yes (AAL2) |
+| Employee / Client | No | No |
+
+Manager create notifies CEO/SA (`project.pending`). Migration `76` applied on Singapore SoR. Brands create remains SA/CEO (`rpc_create_brand`).
 
 ---
 

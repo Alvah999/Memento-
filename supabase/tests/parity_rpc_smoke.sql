@@ -49,6 +49,8 @@ select has_function_privilege('authenticated', 'public.rpc_notification_summary(
 select has_function_privilege('authenticated', 'public.rpc_workload(text, date, text)', 'execute');
 select has_function_privilege('authenticated', 'public.rpc_report_employees_directory()', 'execute');
 select not has_function_privilege('anon', 'public.rpc_report_employees_directory()', 'execute');
+select has_function_privilege('authenticated', 'public.rpc_create_project(uuid, text, uuid, date, date, uuid[], numeric, text)', 'execute');
+select not has_function_privilege('anon', 'public.rpc_create_project(uuid, text, uuid, date, date, uuid[], numeric, text)', 'execute');
 
 select not has_function_privilege('anon', 'public.rpc_task_start(uuid)', 'execute');
 select not has_function_privilege('anon', 'public.rpc_task_submit_review(uuid, text, uuid[])', 'execute');

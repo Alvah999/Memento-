@@ -560,6 +560,9 @@ export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
     .from("approvals")
     .select("id", { count: "exact", head: true })
     .eq("status", "pending");
+  const plannedAwaitingCeo = me.permissions.matrix?.["project.approve"]
+    ? projects.filter((row) => row.status === "planned" && !row.archived).length
+    : 0;
 
   const taskCounts: Record<string, number> = {
     todo: 0,
@@ -593,7 +596,9 @@ export async function supabaseDashboardSummary(): Promise<DashboardSummary> {
       done: projects.filter((row) => row.status === "done").length,
     },
     tasks: taskCounts,
-    approvals_pending: me.permissions.approve ? approvalsPending || 0 : 0,
+    approvals_pending: me.permissions.approve
+      ? (approvalsPending || 0) + plannedAwaitingCeo
+      : 0,
     finance: null,
     upcoming,
     workload: { hours: "0", capacity: 40, percent: null },

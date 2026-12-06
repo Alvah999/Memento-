@@ -412,6 +412,23 @@ class ProjectListView(APIView):
         Conversation.objects.create(project=project)
         ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
         audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
+        # CEO / Super Admin inbox: pending project approval (parity with rpc_create_project).
+        for recipient in (
+            Membership.objects.filter(
+                organization=membership.organization,
+                status="active",
+                role__in={"ceo", "super_admin"},
+            )
+            .exclude(user_id=request.user.id)
+            .select_related("user")
+        ):
+            notify(
+                recipient.user,
+                "project.pending",
+                f"Шинэ төсөл батлах хүсэлт: {project.name}",
+                f"/projects/{project.id}",
+                f"project.pending:{project.id}:{recipient.user_id}",
+            )
         return Response(project_payload(project, membership, detailed=True), status=201)
 
 

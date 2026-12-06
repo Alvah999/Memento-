@@ -18,6 +18,7 @@ from apps.domain.models import (
     DeliverableSubmission,
     EmployeeProfile,
     Membership,
+    Notification,
     Organization,
     Project,
     ProjectFinance,
@@ -76,6 +77,25 @@ class PilotWorkflowTests(TestCase):
         self.assertEqual(created.status_code, 201)
         project_id = created.json()["id"]
         self.assertEqual(created.json()["status"], "planned")
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.ceo, kind="project.pending", dedup_key__startswith=f"project.pending:{project_id}"
+            ).exists()
+        )
+        self.assertEqual(self.as_user(self.ceo).get("/api/v1/projects/").status_code, 200)
+        self.assertEqual(self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json").status_code, 403)
+        self.assertEqual(self.as_user(self.employee).post("/api/v1/projects/", {"name": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.as_user(self.ceo).post(
+            "/api/v1/projects/",
+            {
+                "brand_id": str(self.brand.id),
+                "name": "CEO төсөл",
+                "primary_manager_id": str(self.manager.id),
+                "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=7)).isoformat(),
+            },
+            format="json",
+        ).status_code, 403)
 
         approved = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
         self.assertEqual(approved.status_code, 403)

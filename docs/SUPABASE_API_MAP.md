@@ -19,7 +19,7 @@ Paths below omit `/api/v1` prefix.
 |-----|----------|
 | `GET/POST brands` | `from('brands')` + RLS |
 | `GET brands/:id` | `from('brands').eq('id', uuid)` |
-| `GET/POST projects` | `projects` + insert conversation/finance via RPC `create_project` |
+| `GET/POST projects` | `rpc_create_project` (planned + members + finance + CEO notify); list via `projects` RLS |
 | `POST projects/:id/{start,complete,archive}` | RPC `project_action` |
 | `GET/POST/PATCH tasks…` | `tasks` + RPCs for start/submit |
 | `GET approvals` / action | RPC `list_pending_approvals`, `decide_approval` |
