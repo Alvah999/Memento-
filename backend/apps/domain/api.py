@@ -402,13 +402,16 @@ class ProjectListView(APIView):
             created_by=request.user,
         )
         ProjectMember.objects.get_or_create(project=project, user=manager, defaults={"project_role": "manager"})
+        _require_brand_eligible(membership, brand.id, manager)
         raw_members = data.get("member_ids") or []
         if isinstance(raw_members, str):
             raw_members = [raw_members]
         for user_id in raw_members:
             if str(user_id) == str(manager.id):
                 continue
-            _ensure_member(project, _org_internal(membership, user_id))
+            member = _org_internal(membership, user_id)
+            _require_brand_eligible(membership, brand.id, member)
+            _ensure_member(project, member)
         Conversation.objects.create(project=project)
         ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
         audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
