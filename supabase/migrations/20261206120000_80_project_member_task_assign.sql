@@ -14,7 +14,7 @@ set search_path = public
 set row_security = off
 as $$
 declare
-  role text := public.current_role();
+  actor_role text := public.current_role();
   brand uuid;
   org uuid := public.current_org_id();
 begin
@@ -24,7 +24,7 @@ begin
   if not (
     public.has_permission('task.assign')
     or public.has_permission('project.create')
-    or role = 'super_admin'
+    or actor_role = 'super_admin'
   ) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
@@ -50,7 +50,7 @@ begin
     raise exception 'validation' using errcode = '22023';
   end if;
 
-  if role not in ('super_admin', 'ceo') and not public.can_manage_brand(brand) then
+  if actor_role not in ('super_admin', 'ceo') and not public.can_manage_brand(brand) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -96,14 +96,14 @@ set search_path = public
 set row_security = off
 as $$
 declare
-  role text := public.current_role();
+  actor_role text := public.current_role();
   p public.projects;
   m public.memberships;
 begin
   if not (
     public.has_permission('task.assign')
     or public.has_permission('project.create')
-    or role = 'super_admin'
+    or actor_role = 'super_admin'
   ) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
@@ -115,7 +115,7 @@ begin
   if p.archived or p.status = 'done' then
     raise exception 'closed' using errcode = 'P0001';
   end if;
-  if role not in ('super_admin', 'ceo') and not public.can_manage_brand(p.brand_id) then
+  if actor_role not in ('super_admin', 'ceo') and not public.can_manage_brand(p.brand_id) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -124,7 +124,7 @@ begin
   where organization_id = p.organization_id
     and user_id = p_user_id
     and status = 'active'
-    and role <> 'client';
+    and memberships.role <> 'client';
   if not found then
     raise exception 'validation' using errcode = '22023';
   end if;
@@ -174,13 +174,13 @@ set search_path = public
 set row_security = off
 as $$
 declare
-  role text := public.current_role();
+  actor_role text := public.current_role();
   p public.projects;
 begin
   if not (
     public.has_permission('task.assign')
     or public.has_permission('project.create')
-    or role = 'super_admin'
+    or actor_role = 'super_admin'
   ) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
@@ -192,7 +192,7 @@ begin
   if p.archived or p.status = 'done' then
     raise exception 'closed' using errcode = 'P0001';
   end if;
-  if role not in ('super_admin', 'ceo') and not public.can_manage_brand(p.brand_id) then
+  if actor_role not in ('super_admin', 'ceo') and not public.can_manage_brand(p.brand_id) then
     raise exception 'forbidden' using errcode = '42501';
   end if;
   if p.primary_manager_id is not null and p.primary_manager_id = p_user_id then

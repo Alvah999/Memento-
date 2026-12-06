@@ -14,7 +14,7 @@ set search_path = public
 set row_security = off
 as $$
 declare
-  role text := public.current_role();
+  actor_role text := public.current_role();
   p public.projects;
   m public.memberships;
 begin
@@ -24,7 +24,7 @@ begin
   if not (
     public.has_permission('task.assign')
     or public.has_permission('project.create')
-    or role = 'super_admin'
+    or actor_role = 'super_admin'
   ) then
     return false;
   end if;
@@ -39,7 +39,7 @@ begin
     return false;
   end if;
 
-  if role not in ('super_admin', 'ceo') and not public.can_manage_brand(p.brand_id) then
+  if actor_role not in ('super_admin', 'ceo') and not public.can_manage_brand(p.brand_id) then
     return false;
   end if;
 
@@ -48,7 +48,7 @@ begin
   where organization_id = p.organization_id
     and user_id = p_user_id
     and status = 'active'
-    and role <> 'client';
+    and memberships.role <> 'client';
   if not found then
     return false;
   end if;
