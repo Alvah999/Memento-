@@ -229,11 +229,11 @@ export function MfaManagerPanel({ toast, labels }: Props) {
         </div>
       )}
 
-      {mfa?.enrolled && !enroll && (
+      {mfa?.enrolled && mfa.aal === "aal2" && !enroll && (
         <div className="sa-mfa-recovery">
           {!showRecovery ? (
             <button type="button" className="btn ghost" disabled={busy} onClick={() => setShowRecovery(true)}>
-              {labels?.recovery || "Lost authenticator — reset factor"}
+              {labels?.recovery || "Replace authenticator (requires aal2)"}
             </button>
           ) : (
             <div className="sa-mfa-enroll-block">
@@ -272,6 +272,12 @@ export function MfaManagerPanel({ toast, labels }: Props) {
             </div>
           )}
         </div>
+      )}
+      {mfa?.enrolled && mfa.aal !== "aal2" && !enroll && (
+        <p className="muted">
+          Lost authenticator while at aal1: owner Auth Admin recovery is required (SPA cannot bypass GoTrue’s AAL2
+          unenroll gate). After recovery, use Enroll authenticator here.
+        </p>
       )}
     </section>
   );
