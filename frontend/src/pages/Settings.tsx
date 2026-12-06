@@ -3,6 +3,11 @@ import { api } from "../api";
 import { AccentSwitcher, AppearanceSwitcher } from "../appearance";
 import { changePassword } from "../lib/auth";
 import { decideRegistration, getOrganizationSettings, updateOrganizationSettings } from "../lib/data";
+import {
+  firstPasswordFailure,
+  localizePasswordError,
+  PASSWORD_MIN_LENGTH,
+} from "../lib/passwordPolicy";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
 import {
   supabaseMfaPrepareGate,
@@ -15,6 +20,7 @@ import { useT } from "../lib/i18n";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { MfaGateModal } from "../components/MfaGateModal";
 import { MfaManagerPanel } from "../components/MfaManagerPanel";
+import { PasswordRequirements } from "../components/PasswordRequirements";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
@@ -29,6 +35,8 @@ export function SettingsPage() {
   const [decideGate, setDecideGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
   const [decideCode, setDecideCode] = useState("");
   const [decideBusy, setDecideBusy] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
   const pendingDecideRef = useRef<null | (() => Promise<void>)>(null);
   const supabaseMode = dataBackend() === "supabase";
   const privileged = Boolean(me && (me.role === "super_admin" || me.role === "ceo"));
@@ -174,11 +182,34 @@ export function SettingsPage() {
   async function password(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const next = String(form.get("password") || "");
+    const confirm = String(form.get("password_confirm") || "");
+    const failure = firstPasswordFailure(next);
+    if (failure === "empty") {
+      toast(t("auth.passwordRequired"), true);
+      return;
+    }
+    if (failure === "length") {
+      toast(t("auth.passwordTooShort"), true);
+      return;
+    }
+    if (failure) {
+      toast(t("auth.passwordPolicyFailed"), true);
+      return;
+    }
+    if (next !== confirm) {
+      toast(t("auth.passwordMismatch"), true);
+      return;
+    }
     try {
       await changePassword(Object.fromEntries(form.entries()));
-      toast("Нууц үг солигдлоо.");
+      setNewPassword("");
+      setNewPasswordConfirm("");
+      event.currentTarget.reset();
+      toast(t("settings.passwordChanged"));
     } catch (error) {
-      catchError(error, toast);
+      const raw = error instanceof Error ? error.message : "";
+      toast(localizePasswordError(raw, t) || t("auth.passwordPolicyFailed"), true);
     }
   }
 
@@ -227,18 +258,35 @@ export function SettingsPage() {
           )}
         </form>
         <form className="card" onSubmit={password} style={{ display: "grid", gap: 8 }}>
-          <h2>Нууц үг</h2>
-          <Field label="Одоогийн">
-            <input name="current_password" type="password" required />
+          <h2>{t("settings.passwordTitle")}</h2>
+          <Field label={t("settings.passwordCurrent")}>
+            <input name="current_password" type="password" required autoComplete="current-password" />
           </Field>
-          <Field label="Шинэ">
-            <input name="password" type="password" minLength={12} required />
+          <Field label={t("settings.passwordNew")}>
+            <input
+              name="password"
+              type="password"
+              minLength={PASSWORD_MIN_LENGTH}
+              required
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
           </Field>
-          <Field label="Давтах">
-            <input name="password_confirm" type="password" minLength={12} required />
+          <Field label={t("settings.passwordConfirm")}>
+            <input
+              name="password_confirm"
+              type="password"
+              minLength={PASSWORD_MIN_LENGTH}
+              required
+              autoComplete="new-password"
+              value={newPasswordConfirm}
+              onChange={(event) => setNewPasswordConfirm(event.target.value)}
+            />
           </Field>
+          <PasswordRequirements password={newPassword} confirm={newPasswordConfirm} />
           <button className="btn" type="submit">
-            Солих
+            {t("settings.passwordChange")}
           </button>
         </form>
       </div>

@@ -6,4 +6,10 @@ export const settings = {
   organization: "Organization",
   orgReadOnly: "Only management can edit.",
   colorModeHint: "White, Pink, Purple, and Dark themes plus accent color are saved on this device.",
+  passwordTitle: "Password",
+  passwordCurrent: "Current",
+  passwordNew: "New",
+  passwordConfirm: "Confirm",
+  passwordChange: "Update",
+  passwordChanged: "Password updated.",
 } as const;

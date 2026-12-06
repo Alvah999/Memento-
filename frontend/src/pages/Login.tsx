@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { LivingDoorLayout } from "../components/LivingDoorLayout";
+import { PasswordRequirements } from "../components/PasswordRequirements";
 import {
   clearPasswordRecovery,
   isPasswordRecoveryPending,
@@ -12,6 +13,11 @@ import {
   signOut,
   updatePasswordAfterRecovery,
 } from "../lib/auth";
+import {
+  firstPasswordFailure,
+  localizePasswordError,
+  PASSWORD_MIN_LENGTH,
+} from "../lib/passwordPolicy";
 import { tryGetSupabase } from "../lib/supabase/client";
 import { useApp } from "../App";
 import { useT } from "../lib/i18n";
@@ -43,6 +49,10 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [regConfirm, setRegConfirm] = useState("");
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryConfirm, setRecoveryConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -83,13 +93,30 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     setMessage("");
     setUnlocked(false);
     setBusy(false);
+    setRegPassword("");
+    setRegConfirm("");
+    setRecoveryPassword("");
+    setRecoveryConfirm("");
   }, [mode]);
 
   useEffect(() => {
     if (!typing) return;
     const timer = window.setTimeout(() => setTyping(false), 420);
     return () => window.clearTimeout(timer);
-  }, [typing, email, password]);
+  }, [typing, email, password, regPassword, recoveryPassword]);
+
+  function passwordFailureMessage(value: string): string {
+    const failure = firstPasswordFailure(value);
+    if (failure === "empty") return t("auth.passwordRequired");
+    if (failure === "length") return t("auth.passwordTooShort");
+    if (failure) return t("auth.passwordPolicyFailed");
+    return t("auth.passwordPolicyFailed");
+  }
+
+  function authCatchMessage(err: unknown, fallbackKey: string): string {
+    const raw = err instanceof Error ? err.message : "";
+    return localizePasswordError(raw, t) || t(fallbackKey);
+  }
 
   const tone: DoorTone = useMemo(() => {
     if (unlocked) return "success";
@@ -170,8 +197,8 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       setError(emailError);
       return;
     }
-    if (nextPassword.length < 12) {
-      setError(t("auth.passwordTooShort"));
+    if (firstPasswordFailure(nextPassword)) {
+      setError(passwordFailureMessage(nextPassword));
       return;
     }
     if (nextPassword !== confirm) {
@@ -195,7 +222,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       setMessage(result.message || t("auth.pendingApproval"));
       setUnlocked(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("auth.registerFailed"));
+      setError(authCatchMessage(err, "auth.registerFailed"));
     } finally {
       setBusy(false);
     }
@@ -230,8 +257,8 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     const form = new FormData(event.currentTarget);
     const nextPassword = String(form.get("password") || "");
     const confirm = String(form.get("password_confirm") || "");
-    if (nextPassword.length < 12) {
-      setError(t("auth.passwordTooShort"));
+    if (firstPasswordFailure(nextPassword)) {
+      setError(passwordFailureMessage(nextPassword));
       return;
     }
     if (nextPassword !== confirm) {
@@ -250,7 +277,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 480));
       navigate("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+      setError(authCatchMessage(err, "auth.loginFailed"));
     } finally {
       setBusy(false);
     }
@@ -429,7 +456,12 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
                 id="gk-new-password"
                 name="password"
                 type={showPassword ? "text" : "password"}
-                minLength={12}
+                value={recoveryPassword}
+                onChange={(event) => {
+                  setRecoveryPassword(event.target.value);
+                  markTyping();
+                }}
+                minLength={PASSWORD_MIN_LENGTH}
                 required
                 autoComplete="new-password"
               />
@@ -440,11 +472,14 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
                 id="gk-new-password-confirm"
                 name="password_confirm"
                 type={showPassword ? "text" : "password"}
-                minLength={12}
+                value={recoveryConfirm}
+                onChange={(event) => setRecoveryConfirm(event.target.value)}
+                minLength={PASSWORD_MIN_LENGTH}
                 required
                 autoComplete="new-password"
               />
             </div>
+            <PasswordRequirements password={recoveryPassword} confirm={recoveryConfirm} />
             {error ? <p role="alert" className="ld-error">{error}</p> : null}
             <button type="submit" className="ld-submit" disabled={busy}>
               {busy ? t("toast.loading") : t("action.resetPassword")}
@@ -525,7 +560,12 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
                     id="gk-reg-password"
                     name="password"
                     type={showPassword ? "text" : "password"}
-                    minLength={12}
+                    value={regPassword}
+                    onChange={(event) => {
+                      setRegPassword(event.target.value);
+                      markTyping();
+                    }}
+                    minLength={PASSWORD_MIN_LENGTH}
                     required
                     autoComplete="new-password"
                     placeholder="••••••••••••"
@@ -547,13 +587,16 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
                   id="gk-password-confirm"
                   name="password_confirm"
                   type={showPassword ? "text" : "password"}
-                  minLength={12}
+                  value={regConfirm}
+                  onChange={(event) => setRegConfirm(event.target.value)}
+                  minLength={PASSWORD_MIN_LENGTH}
                   required
                   autoComplete="new-password"
                 />
               </div>
             </div>
 
+            <PasswordRequirements password={regPassword} confirm={regConfirm} />
             {error ? <p role="alert" className="ld-error">{error}</p> : null}
 
             <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>

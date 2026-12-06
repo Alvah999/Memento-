@@ -6,4 +6,10 @@ export const settings = {
   organization: "Байгууллага",
   orgReadOnly: "Зөвхөн удирдлага засна.",
   colorModeHint: "Цагаан, Ягаан, Нил ягаан, Бараан загвар болон өргөлтийн өнгө энэ төхөөрөмжид хадгалагдана.",
+  passwordTitle: "Нууц үг",
+  passwordCurrent: "Одоогийн",
+  passwordNew: "Шинэ",
+  passwordConfirm: "Давтах",
+  passwordChange: "Солих",
+  passwordChanged: "Нууц үг солигдлоо.",
 } as const;

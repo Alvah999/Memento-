@@ -1,4 +1,5 @@
 import { ApiError, type Me } from "../../api";
+import { isPasswordPolicySatisfied, mapPasswordErrorMn } from "../passwordPolicy";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
 
@@ -155,11 +156,11 @@ export async function supabaseRequestPasswordReset(email: string): Promise<{ mes
 }
 
 export async function supabaseUpdatePassword(newPassword: string): Promise<void> {
-  if (newPassword.length < 12) {
-    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  if (!isPasswordPolicySatisfied(newPassword)) {
+    throw new ApiError(400, mapPasswordErrorMn({ code: "weak_password", message: "weak_password" }));
   }
   const { error } = await getSupabase().auth.updateUser({ password: newPassword });
-  if (error) throw new ApiError(400, error.message);
+  if (error) throw new ApiError(400, mapPasswordErrorMn(error));
 }
 
 export async function supabaseSignOut() {
@@ -181,8 +182,8 @@ export async function supabaseRegister(payload: {
   if (payload.password !== payload.password_confirm) {
     throw new ApiError(400, "Нууц үг таарахгүй байна.");
   }
-  if (payload.password.length < 12) {
-    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  if (!isPasswordPolicySatisfied(payload.password)) {
+    throw new ApiError(400, mapPasswordErrorMn({ code: "weak_password", message: "weak_password" }));
   }
   const { data, error } = await getSupabase().auth.signUp({
     email: payload.email.trim().toLowerCase(),
@@ -199,7 +200,7 @@ export async function supabaseRegister(payload: {
     if (/already registered|already been registered/i.test(error.message)) {
       throw new ApiError(409, "Энэ имэйл бүртгэлтэй байна.");
     }
-    throw new ApiError(400, error.message);
+    throw new ApiError(400, mapPasswordErrorMn(error));
   }
   if (!data.session && !data.user) {
     throw new ApiError(400, "Бүртгэж чадсангүй.");
@@ -224,8 +225,8 @@ export async function supabaseRegister(payload: {
 }
 
 export async function supabaseChangePassword(currentPassword: string, newPassword: string) {
-  if (newPassword.length < 12) {
-    throw new ApiError(400, "Нууц үг хамгийн багадаа 12 тэмдэгт.");
+  if (!isPasswordPolicySatisfied(newPassword)) {
+    throw new ApiError(400, mapPasswordErrorMn({ code: "weak_password", message: "weak_password" }));
   }
   const client = getSupabase();
   const { data: userData } = await client.auth.getUser();
@@ -237,7 +238,7 @@ export async function supabaseChangePassword(currentPassword: string, newPasswor
   });
   if (reauthError) throw new ApiError(400, "Одоогийн нууц үг буруу.");
   const { error } = await client.auth.updateUser({ password: newPassword });
-  if (error) throw new ApiError(400, error.message);
+  if (error) throw new ApiError(400, mapPasswordErrorMn(error));
 }
 
 export type ProjectListRow = {
