@@ -42,6 +42,23 @@ class SpaOriginTests(SimpleTestCase):
 
     @override_settings(
         DEBUG=False,
+        CSRF_TRUSTED_ORIGINS=[
+            "https://mementosadmin.vercel.app",
+            "https://mementos-app.vercel.app",
+        ],
+        CORS_ALLOWED_ORIGINS=[],
+    )
+    def test_owner_approved_spa_hosts(self):
+        from config.origins import is_allowed_spa_origin
+
+        self.assertTrue(is_allowed_spa_origin("https://mementosadmin.vercel.app"))
+        self.assertTrue(is_allowed_spa_origin("https://mementos-app.vercel.app"))
+        self.assertFalse(is_allowed_spa_origin("https://mementos.vercel.app"))
+        self.assertFalse(is_allowed_spa_origin("https://mementos-admin-app.vercel.app"))
+        self.assertFalse(is_allowed_spa_origin("https://memento-os-omega.vercel.app"))
+
+    @override_settings(
+        DEBUG=False,
         CSRF_TRUSTED_ORIGINS=["https://mementosadmin.vercel.app"],
         CORS_ALLOWED_ORIGINS=[
             "https://memento-hi9hdx6zo-aaminkhuslen-gmailcoms-projects.vercel.app",

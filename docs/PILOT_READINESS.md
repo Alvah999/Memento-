@@ -191,5 +191,5 @@ Follow [`SINGAPORE_BACKUP_RUNBOOK.md`](./SINGAPORE_BACKUP_RUNBOOK.md):
 
 | Role | Status |
 |------|--------|
-| QA / integration lead | **NO-GO for prod** (TC-001/002 PASS; domain move + cutover remain; see FINAL_RELEASE_READINESS) |
+| QA / integration lead | **NO-GO for prod** (TC-001/002 PASS; owner domains `mementosadmin`+`mementos-app`; explicit tip cutover remain) |
 | Owner deploy approval | **Required — not granted this cycle** |
