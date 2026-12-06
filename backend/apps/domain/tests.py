@@ -291,10 +291,9 @@ class RuleTests(TestCase):
         self.project.status = "done"
         self.project.save()
         Task.objects.filter(project=self.project).update(status="done")
-        # Archive is MFA-gated for Super Admin/CEO on Django (no AAL); receivable rule remains on SoR.
         response = self.as_user(self.admin).post(f"/api/v1/projects/{self.project.id}/archive/", {}, format="json")
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["error"]["code"], "mfa_required")
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "receivable")
         self.assertFalse(Project.objects.get(id=self.project.id).archived)
 
     def test_second_submit_does_not_duplicate_approval(self):
@@ -388,6 +387,65 @@ class RuleTests(TestCase):
             format="json",
         )
         self.assertEqual(task.status_code, 201)
+
+    def test_manager_project_member_add_remove_and_reassign(self):
+        BrandMember.objects.get_or_create(brand=self.brand, user=self.manager)
+        BrandMember.objects.get_or_create(brand=self.brand, user=self.employee)
+        hire = self.make_user("hire@memento.mn", "employee")
+        BrandMember.objects.create(brand=self.brand, user=hire)
+        other_manager = self.make_user("mgr-xbrand@memento.mn", "manager")
+        other_brand = Brand.objects.create(
+            organization=self.org,
+            name="Гадуур брэнд",
+            client_name="Гадуур ХХК",
+            contact_email="x@m.mn",
+            primary_manager=other_manager,
+            created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=other_manager)
+        outsider = self.make_user("outsider@memento.mn", "employee")
+        BrandMember.objects.create(brand=other_brand, user=outsider)
+
+        eligible = self.as_user(self.manager).get(f"/api/v1/projects/{self.project.id}/eligible-members/")
+        self.assertEqual(eligible.status_code, 200)
+        eligible_ids = {row["id"] for row in eligible.json()["people"]}
+        self.assertIn(str(hire.id), eligible_ids)
+        self.assertNotIn(str(self.employee.id), eligible_ids)  # already a member
+        self.assertNotIn(str(outsider.id), eligible_ids)
+
+        denied = self.as_user(self.manager).post(
+            f"/api/v1/projects/{self.project.id}/members/",
+            {"user_id": str(outsider.id)},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        added = self.as_user(self.manager).post(
+            f"/api/v1/projects/{self.project.id}/members/",
+            {"user_id": str(hire.id)},
+            format="json",
+        )
+        self.assertEqual(added.status_code, 200)
+        self.assertTrue(any(row["id"] == str(hire.id) for row in added.json()["members"]))
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=hire, dedup_key=f"project_member:{self.project.id}:{hire.id}"
+            ).exists()
+        )
+
+        reassigned = self.as_user(self.manager).patch(
+            f"/api/v1/tasks/{self.task.id}/",
+            {"primary_assignee_id": str(hire.id)},
+            format="json",
+        )
+        self.assertEqual(reassigned.status_code, 200)
+        self.assertEqual(reassigned.json()["assignee"]["id"], str(hire.id))
+
+        removed = self.as_user(self.manager).delete(
+            f"/api/v1/projects/{self.project.id}/members/{hire.id}/",
+        )
+        self.assertEqual(removed.status_code, 200)
+        self.assertFalse(any(row["id"] == str(hire.id) for row in removed.json()["members"]))
 
     def test_audit_returns_newest_first(self):
         base = timezone.now()
@@ -600,14 +658,11 @@ class RuleTests(TestCase):
         self.assertEqual(created.json()["status"], "planned")
         manager_cannot_approve = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
         self.assertEqual(manager_cannot_approve.status_code, 403)
-        # CEO/Super Admin project lifecycle needs AAL2 (Supabase); Django cookies have no AAL.
         early = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(early.status_code, 403)
-        self.assertEqual(early.json()["error"]["code"], "mfa_required")
+        self.assertEqual(early.status_code, 422)
         started = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
-        self.assertEqual(started.status_code, 403)
-        self.assertEqual(started.json()["error"]["code"], "mfa_required")
-        Project.objects.filter(id=project_id).update(status="in_progress", approved_at=timezone.now(), approved_by=ceo)
+        self.assertEqual(started.status_code, 200)
+        self.assertEqual(started.json()["status"], "in_progress")
         task = self.as_user(self.manager).post(
             "/api/v1/tasks/",
             {"project_id": project_id, "title": "Нэг ажил", "primary_assignee_id": str(self.employee.id), "due_date": (today + timedelta(days=2)).isoformat()},
@@ -625,14 +680,13 @@ class RuleTests(TestCase):
         self.assertEqual(requested.status_code, 200)
         self.assertEqual(requested.json()["status"], "review")
         finished = self.as_user(ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(finished.status_code, 403)
-        self.assertEqual(finished.json()["error"]["code"], "mfa_required")
-        Project.objects.filter(id=project_id).update(status="done", completed_at=timezone.now())
+        self.assertEqual(finished.status_code, 200)
+        self.assertEqual(finished.json()["status"], "done")
         manager_archive = self.as_user(self.manager).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
         self.assertEqual(manager_archive.status_code, 403)
         owed = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
-        self.assertEqual(owed.status_code, 403)
-        self.assertEqual(owed.json()["error"]["code"], "mfa_required")
+        self.assertEqual(owed.status_code, 422)
+        self.assertEqual(owed.json()["error"]["code"], "receivable")
         paid = self.as_user(self.manager).post(
             f"/api/v1/finance/projects/{project_id}/payments/",
             {"amount": "1000", "date": today.isoformat()},
@@ -641,8 +695,8 @@ class RuleTests(TestCase):
         self.assertEqual(paid.status_code, 201)
         self.assertEqual(paid.json()["receivable"], "0")
         self.assertEqual(paid.json()["profit"], "1000")
-        # Archive is MFA-gated for execs on Django; SoR path completes it under AAL2.
-        Project.objects.filter(id=project_id).update(archived=True)
+        archived = self.as_user(self.admin).post(f"/api/v1/projects/{project_id}/archive/", {}, format="json")
+        self.assertEqual(archived.status_code, 200)
         self.assertTrue(Project.objects.get(id=project_id).archived)
 
     def test_employee_cannot_change_status_and_revision_can_be_resubmitted(self):

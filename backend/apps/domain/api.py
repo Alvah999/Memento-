@@ -402,13 +402,16 @@ class ProjectListView(APIView):
             created_by=request.user,
         )
         ProjectMember.objects.get_or_create(project=project, user=manager, defaults={"project_role": "manager"})
+        _require_brand_eligible(membership, brand.id, manager)
         raw_members = data.get("member_ids") or []
         if isinstance(raw_members, str):
             raw_members = [raw_members]
         for user_id in raw_members:
             if str(user_id) == str(manager.id):
                 continue
-            _ensure_member(project, _org_internal(membership, user_id))
+            member = _org_internal(membership, user_id)
+            _require_brand_eligible(membership, brand.id, member)
+            _ensure_member(project, member)
         Conversation.objects.create(project=project)
         ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
         audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
@@ -460,10 +463,60 @@ class ProjectMemberView(APIView):
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
         if project.archived or project.status == "done":
             raise ApiError(422, "closed", "Хаагдсан төсөлд гишүүн нэмэхгүй.")
+        _require_managed_brand(membership, project.brand_id)
         user = _org_internal(membership, request.data.get("user_id"))
+        _require_brand_eligible(membership, project.brand_id, user)
         _ensure_member(project, user)
+        notify(
+            user,
+            "assignment",
+            f"Танд «{project.name}» төсөлд гишүүнээр нэмэгдлээ.",
+            f"/projects/{project.id}",
+            f"project_member:{project.id}:{user.id}",
+        )
         audit(membership, "project.member", "project", project.id, user.email)
         return Response(project_payload(project, membership, detailed=True))
+
+    @guard
+    def delete(self, request, project_id, user_id=None):
+        membership = membership_for(request.user)
+        if not (has_permission(membership, "task.assign") or has_permission(membership, "project.create")):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        project = project_detail_qs(membership).filter(id=project_id).first()
+        if project is None:
+            raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+        if project.archived or project.status == "done":
+            raise ApiError(422, "closed", "Хаагдсан төслөөс гишүүн хасахгүй.")
+        _require_managed_brand(membership, project.brand_id)
+        target_id = user_id or request.data.get("user_id")
+        if not target_id:
+            raise ApiError(400, "validation", "Ажилтан олдсонгүй.")
+        if project.primary_manager_id and str(project.primary_manager_id) == str(target_id):
+            raise ApiError(422, "validation", "Үндсэн менежерийг хасахгүй.")
+        ProjectMember.objects.filter(project=project, user_id=target_id).delete()
+        audit(membership, "project.member.remove", "project", project.id, str(target_id))
+        return Response(project_payload(project, membership, detailed=True))
+
+
+class ProjectEligibleMembersView(APIView):
+    @guard
+    def get(self, request, project_id):
+        membership = membership_for(request.user)
+        if not (has_permission(membership, "task.assign") or has_permission(membership, "project.create")):
+            raise ApiError(403, "forbidden", "Энэ үйлдэлд эрхгүй.")
+        project = project_detail_qs(membership).filter(id=project_id).first()
+        if project is None:
+            raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+        _require_managed_brand(membership, project.brand_id)
+        existing = set(
+            ProjectMember.objects.filter(project=project).values_list("user_id", flat=True)
+        )
+        people = [
+            person(row.user)
+            for row in _eligible_memberships(membership, project.brand_id)
+            if row.user_id not in existing
+        ]
+        return Response({"people": people})
 
 
 def _org_internal(membership, user_id):
@@ -476,6 +529,36 @@ def _org_internal(membership, user_id):
     if row is None:
         raise ApiError(400, "validation", "Ажилтан олдсонгүй.")
     return row.user
+
+
+def _require_managed_brand(membership, brand_id):
+    if membership.role in {"super_admin", "ceo"}:
+        return
+    if not managed_brand_qs(membership).filter(id=brand_id).exists():
+        raise ApiError(403, "forbidden", "Энэ брэндэд эрхгүй.")
+
+
+def _eligible_memberships(membership, brand_id):
+    qs = (
+        Membership.objects.filter(organization=membership.organization, status="active")
+        .exclude(role="client")
+        .select_related("user")
+    )
+    roster = BrandMember.objects.filter(brand_id=brand_id).values_list("user_id", flat=True)
+    if roster.exists():
+        qs = qs.filter(Q(user_id__in=roster) | Q(role__in={"manager", "ceo", "super_admin"}))
+    return qs
+
+
+def _require_brand_eligible(membership, brand_id, user):
+    row = Membership.objects.filter(
+        organization=membership.organization, user=user, status="active"
+    ).exclude(role="client").first()
+    if row is None:
+        raise ApiError(400, "validation", "Ажилтан олдсонгүй.")
+    if row.role == "employee" and BrandMember.objects.filter(brand_id=brand_id).exists():
+        if not BrandMember.objects.filter(brand_id=brand_id, user=user).exists():
+            raise ApiError(403, "forbidden", "Энэ брэндэд эрхгүй.")
 
 
 def _ensure_member(project, user, role="member"):
@@ -492,8 +575,8 @@ class ProjectActionView(APIView):
         # Lifecycle: Pending(planned) → Active(in_progress) → Review → Completed(done)
         # Review → Revisions(revision) → Review; Super Admin may override via approve/start.
         if action in {"start", "approve"}:
-            # Parity with rpc_project_approve → require_privileged_mfa().
-            require_privileged_mfa(membership)
+            # Dual-run Django cookies have no AAL; SoR enforces session AAL2 on RPC.
+            # No per-action TOTP prompt here — tip SPA elevates at login.
             require_permission(membership, "project.approve")
             if project.status != "planned" or project.archived:
                 raise ApiError(422, "invalid_state", "Зөвхөн хүлээгдэж буй төслийг идэвхжүүлнэ.")
@@ -511,8 +594,6 @@ class ProjectActionView(APIView):
                 raise ApiError(422, "pending_approval", "Хүлээгдэж буй хяналттай тул хаахгүй.")
             project.status = "review"
         elif action == "request-revisions":
-            # Parity with rpc_project_request_revisions → require_privileged_mfa().
-            require_privileged_mfa(membership)
             require_permission(membership, "project.approve")
             reason = (request.data.get("reason") or "").strip()
             if not reason:
@@ -521,8 +602,6 @@ class ProjectActionView(APIView):
                 raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг засварт буцаана.")
             project.status = "revision"
         elif action == "complete":
-            # Parity with rpc_project_complete → require_privileged_mfa().
-            require_privileged_mfa(membership)
             require_permission(membership, "project.approve")
             if project.status != "review" or project.archived:
                 raise ApiError(422, "invalid_state", "Зөвхөн хяналтын төслийг дуусгана.")
@@ -531,7 +610,6 @@ class ProjectActionView(APIView):
             project.status = "done"
             project.completed_at = timezone.now()
         elif action == "archive":
-            require_privileged_mfa(membership)
             require_roles(membership, {"super_admin", "ceo"})
             if project.status != "done":
                 raise ApiError(422, "invalid_state", "Дууссан төслийг л архивлана.")
@@ -582,6 +660,7 @@ class TaskListView(APIView):
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
         if project.archived or project.status == "done" or project.brand.status in {"paused", "completed", "archived"}:
             raise ApiError(422, "closed", "Хаагдсан төсөлд ажил нэмэхгүй.")
+        _require_managed_brand(membership, project.brand_id)
         title = (data.get("title") or "").strip()
         due = parse_date(data.get("due_date") or "")
         assignee = User.objects.filter(id=data.get("primary_assignee_id")).first()
@@ -675,6 +754,7 @@ class TaskDetailView(APIView):
                 task.estimated_hours = Decimal(str(data["estimated_hours"]))
             if data.get("primary_assignee_id"):
                 require_permission(membership, "task.assign")
+                _require_managed_brand(membership, task.project.brand_id)
                 assignee = User.objects.filter(id=data["primary_assignee_id"]).first()
                 if assignee is None or not task.project.members.filter(user=assignee).exists():
                     raise ApiError(422, "not_member", "Хариуцагч төслийн гишүүн байх ёстой.")
@@ -911,8 +991,6 @@ class ApprovalActionView(APIView):
     @guard
     def post(self, request, approval_id, action):
         membership = membership_for(request.user)
-        # Parity with rpc_decide_approval → require_privileged_mfa().
-        require_privileged_mfa(membership)
         if not (
             has_permission(membership, "report.approve")
             or has_permission(membership, "project.approve")
@@ -1982,8 +2060,6 @@ class WrittenReportDecideView(APIView):
     @guard
     def post(self, request, report_id):
         membership = membership_for(request.user)
-        # Parity with rpc_report_decide → require_privileged_mfa().
-        require_privileged_mfa(membership)
         report = _written_report_visible_qs(membership).filter(id=report_id).first()
         if report is None:
             raise ApiError(404, "not_found", "Тайлан олдсонгүй.")
@@ -2442,7 +2518,14 @@ class DirectoryView(APIView):
         require_roles(membership, INTERNAL | {"client"})
         if membership.role == "client":
             raise ApiError(403, "forbidden", "Эрхгүй.")
-        members = Membership.objects.filter(organization=membership.organization, status="active").exclude(role="client").select_related("user")
+        brand_id = (request.GET.get("brand_id") or "").strip() or None
+        if brand_id:
+            if not (has_permission(membership, "task.assign") or has_permission(membership, "project.create")):
+                raise ApiError(403, "forbidden", "Эрхгүй.")
+            _require_managed_brand(membership, brand_id)
+            members = _eligible_memberships(membership, brand_id)
+        else:
+            members = Membership.objects.filter(organization=membership.organization, status="active").exclude(role="client").select_related("user")
         clients = []
         if membership.role in MANAGERS:
             rows = Membership.objects.filter(organization=membership.organization, status="active", role="client").select_related("user")

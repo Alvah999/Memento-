@@ -1,5 +1,16 @@
-import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { MfaGateModal } from "./components/MfaGateModal";
+import { dataBackend } from "./lib/supabase/client";
+import {
+  ensureSessionMfa,
+  MfaSessionPendingError,
+  supabaseMfaPrepareGate,
+  supabaseMfaVerifyChallenge,
+  supabaseMfaVerifyEnroll,
+  type MfaGateNeed,
+} from "./lib/supabase/mfa";
+import { registerSessionMfaElevator } from "./lib/supabase/mfaAssurance";
 import {
   Briefcase,
   Building2,
@@ -172,11 +183,121 @@ function ControlToAdminRedirect() {
 }
 
 function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
-  const { me } = useApp();
+  const { me, refresh, toast } = useApp();
+  const t = useT();
+  const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  /** Block workspace until session AAL2 is confirmed — prevents aal1 race on first paint. */
+  const [mfaReady, setMfaReady] = useState(() => dataBackend() !== "supabase");
+  const elevatorsRef = useRef<{
+    resolve: (() => void) | null;
+    reject: ((error: unknown) => void) | null;
+  }>({ resolve: null, reject: null });
+
+  useEffect(() => {
+    if (!me || dataBackend() !== "supabase") {
+      setMfaGate(null);
+      setMfaReady(true);
+      registerSessionMfaElevator(null);
+      return;
+    }
+    let cancelled = false;
+    setMfaReady(false);
+    void ensureSessionMfa(me)
+      .then(() => {
+        if (cancelled) return;
+        setMfaGate(null);
+        setMfaReady(true);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        if (error instanceof MfaSessionPendingError) {
+          setMfaGate(error.gate);
+          setMfaReady(false);
+          return;
+        }
+        setMfaReady(true);
+      });
+
+    registerSessionMfaElevator(async () => {
+      const gate = await supabaseMfaPrepareGate();
+      if (gate.kind === "ready") return;
+      setMfaReady(false);
+      setMfaGate(gate);
+      setMfaCode("");
+      await new Promise<void>((resolve, reject) => {
+        elevatorsRef.current = { resolve, reject };
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      registerSessionMfaElevator(null);
+      const pending = elevatorsRef.current.reject;
+      elevatorsRef.current = { resolve: null, reject: null };
+      pending?.(new ApiError(403, "MFA verification cancelled.", "mfa_required"));
+    };
+  }, [me?.id, me?.role]);
+
+  async function completeSessionMfa() {
+    if (!mfaGate) return;
+    setMfaBusy(true);
+    try {
+      if (mfaGate.kind === "enroll") {
+        await supabaseMfaVerifyEnroll(mfaGate.enroll.factorId, mfaCode);
+      } else {
+        await supabaseMfaVerifyChallenge(mfaCode);
+      }
+      setMfaGate(null);
+      setMfaCode("");
+      setMfaReady(true);
+      const resolve = elevatorsRef.current.resolve;
+      elevatorsRef.current = { resolve: null, reject: null };
+      resolve?.();
+      await refresh();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  async function cancelSessionMfa() {
+    const reject = elevatorsRef.current.reject;
+    elevatorsRef.current = { resolve: null, reject: null };
+    reject?.(new ApiError(403, "MFA verification cancelled.", "mfa_required"));
+    setMfaGate(null);
+    setMfaCode("");
+    setMfaReady(false);
+    await signOut().catch(() => undefined);
+    await refresh().catch(() => undefined);
+  }
+
   if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
   if (!me) return <Navigate to="/login" replace />;
   if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
-  return <>{children}</>;
+  return (
+    <>
+      {mfaGate && (
+        <MfaGateModal
+          gate={mfaGate}
+          code={mfaCode}
+          busy={mfaBusy}
+          title={mfaGate.kind === "enroll" ? t("auth.mfaEnrollTitle") : t("auth.mfaChallengeTitle")}
+          enrollHint={t("auth.mfaEnrollHint")}
+          challengeHint={t("auth.mfaChallengeHint")}
+          codeLabel={t("auth.mfaCode")}
+          confirmLabel={t("auth.confirm")}
+          cancelLabel={t("auth.cancel")}
+          onCodeChange={setMfaCode}
+          onConfirm={() => void completeSessionMfa()}
+          onCancel={() => void cancelSessionMfa()}
+        />
+      )}
+      {mfaGate || !mfaReady ? null : children}
+    </>
+  );
 }
 
 function mapNav(defs: NavDef[], me: Me, t: (key: string) => string): NavItem[] {

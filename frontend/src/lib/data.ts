@@ -42,6 +42,7 @@ import {
   supabaseGetTaskDetail,
   supabaseListPeople,
   supabasePatchTaskDates,
+  supabaseRemoveProjectMember,
   supabaseToggleChecklist,
   type BrandDetail,
   type PersonRow,
@@ -54,6 +55,7 @@ import {
   supabaseCreateBrand,
   supabaseCreateExternalLink,
   supabaseCreateTask,
+  supabaseReassignTask,
   supabaseDeleteCalendarEvent,
   supabaseEditProjectOccurrence,
   supabaseProjectAction,
@@ -902,6 +904,22 @@ export async function addProjectMember(projectId: string, userId: string): Promi
   await api(`/projects/${projectId}/members/`, { method: "POST", body: { user_id: userId } });
 }
 
+export async function removeProjectMember(projectId: string, userId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseRemoveProjectMember(projectId, userId);
+    return;
+  }
+  await api(`/projects/${projectId}/members/${userId}/`, { method: "DELETE" });
+}
+
+export async function reassignTask(taskId: string, assigneeId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseReassignTask(taskId, assigneeId);
+    return;
+  }
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { primary_assignee_id: assigneeId } });
+}
+
 export async function getBrandDetail(brandId: string): Promise<BrandDetail> {
   if (dataBackend() === "supabase") return supabaseGetBrandDetail(brandId);
   return api(`/brands/${brandId}/`);
@@ -912,8 +930,23 @@ export async function listPeople(): Promise<{ results: PersonRow[]; teams: TeamR
   return api("/people/");
 }
 
-export async function listDirectoryPeople(): Promise<{ id: string; name: string }[]> {
-  if (dataBackend() === "supabase") return supabaseDirectoryPeople();
+export async function listDirectoryPeople(opts?: {
+  projectId?: string | null;
+  brandId?: string | null;
+}): Promise<{ id: string; name: string }[]> {
+  if (dataBackend() === "supabase") return supabaseDirectoryPeople(opts);
+  if (opts?.projectId) {
+    const data = await api<{ people: { id: string; name: string }[] }>(
+      `/projects/${opts.projectId}/eligible-members/`,
+    );
+    return data.people || [];
+  }
+  if (opts?.brandId) {
+    const data = await api<{ people: { id: string; name: string }[] }>(
+      `/directory/?brand_id=${encodeURIComponent(opts.brandId)}`,
+    );
+    return data.people || [];
+  }
   const data = await api<{ people: { id: string; name: string }[] }>("/directory/");
   return data.people || [];
 }

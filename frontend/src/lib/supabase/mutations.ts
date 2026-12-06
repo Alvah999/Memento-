@@ -5,12 +5,11 @@
 import { ApiError } from "../../api";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
+import { callRpc } from "./rpc";
 import { supabaseMe } from "./services";
 
 async function rpc<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getSupabase().rpc(name as never, args as never);
-  if (error) mapSupabaseError(error);
-  return data as T;
+  return callRpc<T>(name, args);
 }
 
 export async function supabaseTaskStart(taskId: string): Promise<void> {
@@ -110,6 +109,13 @@ export async function supabaseCreateTask(input: {
     p_priority: input.priority || "medium",
     p_start_date: input.startDate || null,
     p_estimated_hours: Number(input.estimatedHours || 0),
+  });
+}
+
+export async function supabaseReassignTask(taskId: string, assigneeId: string): Promise<void> {
+  await rpc("rpc_task_reassign", {
+    p_task_id: taskId,
+    p_assignee_id: assigneeId,
   });
 }
 

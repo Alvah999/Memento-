@@ -19,8 +19,16 @@ import {
   PASSWORD_MIN_LENGTH,
 } from "../lib/passwordPolicy";
 import { tryGetSupabase } from "../lib/supabase/client";
+import {
+  MfaSessionPendingError,
+  supabaseMfaVerifyChallenge,
+  supabaseMfaVerifyEnroll,
+  type MfaGateNeed,
+} from "../lib/supabase/mfa";
+import { MfaGateModal } from "../components/MfaGateModal";
 import { useApp } from "../App";
 import { useT } from "../lib/i18n";
+import type { Me } from "../api";
 
 type AuthMode = "login" | "register" | "forgot" | "recovery";
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
@@ -60,6 +68,9 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [unlocked, setUnlocked] = useState(false);
   const [focused, setFocused] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [pendingMe, setPendingMe] = useState<Me | null>(null);
 
   useEffect(() => {
     // Keep forgot/recovery panels until the user navigates away.
@@ -173,15 +184,60 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     try {
       const me = await signIn(nextEmail, nextPassword);
       clearPasswordRecovery();
-      await refresh();
-      setUnlocked(true);
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 520));
-      navigate(me.permissions.client ? "/portal" : "/");
+      await finishLogin(me);
+    } catch (err) {
+      if (err instanceof MfaSessionPendingError) {
+        // Password accepted; complete enroll/challenge before workspace entry.
+        setPendingMe(err.me || null);
+        setMfaGate(err.gate);
+        setMfaCode("");
+        setBusy(false);
+        return;
+      }
+      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+      setBusy(false);
+    }
+  }
+
+  async function finishLogin(me: Me) {
+    await refresh();
+    setUnlocked(true);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 520));
+    navigate(me.permissions.client ? "/portal" : "/");
+  }
+
+  async function completeLoginMfa() {
+    if (!mfaGate) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (mfaGate.kind === "enroll") {
+        await supabaseMfaVerifyEnroll(mfaGate.enroll.factorId, mfaCode);
+      } else {
+        await supabaseMfaVerifyChallenge(mfaCode);
+      }
+      setMfaGate(null);
+      setMfaCode("");
+      // Re-run sign-in path via refresh after AAL2 — me already active.
+      const { fetchMe } = await import("../lib/auth");
+      const me = pendingMe || (await fetchMe());
+      if (!me) throw new Error(t("auth.loginFailed"));
+      setPendingMe(null);
+      clearPasswordRecovery();
+      await finishLogin(me);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("auth.loginFailed"));
       setBusy(false);
     }
+  }
+
+  async function cancelLoginMfa() {
+    setMfaGate(null);
+    setMfaCode("");
+    setPendingMe(null);
+    await signOut().catch(() => undefined);
+    setBusy(false);
   }
 
   async function submitRegister(event: FormEvent<HTMLFormElement>) {
@@ -605,6 +661,22 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
           </form>
         )
       ) : null}
+      {mfaGate && (
+        <MfaGateModal
+          gate={mfaGate}
+          code={mfaCode}
+          busy={busy}
+          title={mfaGate.kind === "enroll" ? t("auth.mfaEnrollTitle") : t("auth.mfaChallengeTitle")}
+          enrollHint={t("auth.mfaEnrollHint")}
+          challengeHint={t("auth.mfaChallengeHint")}
+          codeLabel={t("auth.mfaCode")}
+          confirmLabel={t("auth.confirm")}
+          cancelLabel={t("auth.cancel")}
+          onCodeChange={setMfaCode}
+          onConfirm={() => void completeLoginMfa()}
+          onCancel={() => void cancelLoginMfa()}
+        />
+      )}
     </LivingDoorLayout>
   );
 }

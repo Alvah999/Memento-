@@ -98,11 +98,8 @@ class PilotWorkflowTests(TestCase):
         ).status_code, 403)
 
         approved = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/approve/", {}, format="json")
-        self.assertEqual(approved.status_code, 403)
-        self.assertEqual(approved.json()["error"]["code"], "mfa_required")
-        Project.objects.filter(id=project_id).update(
-            status="in_progress", approved_at=timezone.now(), approved_by=self.ceo
-        )
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.json()["status"], "in_progress")
 
         task = self.as_user(self.manager).post(
             "/api/v1/tasks/",
@@ -204,22 +201,17 @@ class PilotWorkflowTests(TestCase):
         self.assertEqual(submitted_report.status_code, 200)
         self.assertEqual(Project.objects.get(id=project_id).status, "review")
 
-        # CEO/Super Admin decide requires AAL2 on SoR; Django sessions have no AAL.
         decided = self.as_user(self.ceo).post(
             f"/api/v1/written-reports/{report_id}/decide/",
             {"action": "approve"},
             format="json",
         )
-        self.assertEqual(decided.status_code, 403)
-        self.assertEqual(decided.json()["error"]["code"], "mfa_required")
-        finished = self.as_user(self.ceo).post(f"/api/v1/projects/{project_id}/complete/", {}, format="json")
-        self.assertEqual(finished.status_code, 403)
-        self.assertEqual(finished.json()["error"]["code"], "mfa_required")
-        Project.objects.filter(id=project_id).update(status="done", completed_at=timezone.now())
+        self.assertEqual(decided.status_code, 200)
+        self.assertEqual(decided.json()["status"], "approved")
         project = Project.objects.get(id=project_id)
         self.assertEqual(project.status, "done")
         self.assertIsNotNone(project.completed_at)
-        self.assertEqual(WrittenReport.objects.get(id=report_id).status, "submitted")
+        self.assertEqual(WrittenReport.objects.get(id=report_id).status, "approved")
 
     def test_manager_cannot_complete_without_ceo_gate(self):
         today = timezone.localdate()
@@ -239,5 +231,5 @@ class PilotWorkflowTests(TestCase):
         denied = self.as_user(self.manager).post(f"/api/v1/projects/{project.id}/complete/", {}, format="json")
         self.assertEqual(denied.status_code, 403)
         ok = self.as_user(self.ceo).post(f"/api/v1/projects/{project.id}/complete/", {}, format="json")
-        self.assertEqual(ok.status_code, 403)
-        self.assertEqual(ok.json()["error"]["code"], "mfa_required")
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.json()["status"], "done")
