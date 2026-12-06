@@ -55,8 +55,6 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       if (previous?.isConnected) previous.focus();
     };
   }, []);
-  return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
   return (
     <div className="modal-back" onMouseDown={onClose}>
       <div
