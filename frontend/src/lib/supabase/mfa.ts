@@ -196,7 +196,11 @@ export class MfaSessionPendingError extends ApiError {
   gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>;
   me?: import("../../api").Me;
   constructor(gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>, me?: import("../../api").Me) {
-    super(428, gate.kind === "enroll" ? "MFA enrollment required." : "MFA verification required.");
+    super(
+      428,
+      gate.kind === "enroll" ? "MFA enrollment required." : "MFA verification required.",
+      "mfa_required",
+    );
     this.gate = gate;
     this.me = me;
   }

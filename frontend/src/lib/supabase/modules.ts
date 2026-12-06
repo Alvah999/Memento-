@@ -1,6 +1,8 @@
 import { ApiError } from "../../api";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
+import { isMfaRequiredError } from "./mfaAssurance";
+import { callRpc } from "./rpc";
 import { supabaseSendChatMessage } from "./mutations";
 import {
   supabaseListBrands,
@@ -647,13 +649,12 @@ export async function supabaseDecideApproval(
   action: "approve" | "request-revision",
   opts?: { reason?: string; comment?: string },
 ): Promise<void> {
-  const { error } = await getSupabase().rpc("rpc_decide_approval", {
+  await callRpc("rpc_decide_approval", {
     p_approval_id: approvalId,
     p_action: action,
     p_reason: opts?.reason || "",
     p_comment: opts?.comment || "",
   });
-  if (error) mapSupabaseError(error);
 }
 
 export type CalendarFeed = {
@@ -738,16 +739,14 @@ export async function supabaseCreateCalendarEvent(input: {
   projectId?: string | null;
   description?: string;
 }): Promise<{ id: string }> {
-  const { data, error } = await getSupabase().rpc("rpc_create_calendar_event", {
+  const data = await callRpc<{ id?: string } | null>("rpc_create_calendar_event", {
     p_title: input.title,
     p_starts_at: input.startsAt,
     p_ends_at: input.endsAt,
     p_project_id: input.projectId || null,
     p_description: input.description || "",
   });
-  if (error) mapSupabaseError(error);
-  const row = data as { id?: string } | null;
-  return { id: String(row?.id || "") };
+  return { id: String(data?.id || "") };
 }
 
 export type ReportTable = { header: string[]; rows: string[][] };
@@ -831,8 +830,8 @@ export async function supabaseReportTable(kind: string): Promise<ReportTable> {
       throw new ApiError(403, "Энэ тайланд зөвхөн Super Admin хандана.");
     }
     // Server-enforced: rpc_report_employees_directory (super_admin + AAL2).
-    const { data, error } = await getSupabase().rpc("rpc_report_employees_directory" as never);
-    if (error) mapSupabaseError(error);
+    // callRpc elevates session MFA when assurance is required (security step-up preserved).
+    const data = await callRpc<unknown>("rpc_report_employees_directory");
     const rows = (Array.isArray(data) ? data : []) as {
       name?: string | null;
       email?: string;
@@ -852,13 +851,7 @@ export async function supabaseReportTable(kind: string): Promise<ReportTable> {
   if (kind === "workload") {
     const now = new Date();
     const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const { data, error } = await getSupabase().rpc("rpc_workload" as never, {
-      p_granularity: "month",
-      p_anchor: anchor,
-      p_brand: null,
-    } as never);
-    if (error) mapSupabaseError(error);
-    const payload = data as {
+    const payload = await callRpc<{
       rows?: {
         person?: { name?: string };
         totals?: {
@@ -868,7 +861,11 @@ export async function supabaseReportTable(kind: string): Promise<ReportTable> {
           workload_percent?: number | null;
         };
       }[];
-    } | null;
+    } | null>("rpc_workload", {
+      p_granularity: "month",
+      p_anchor: anchor,
+      p_brand: null,
+    });
     return {
       header: ["Хүн", "Төсөл", "Даалгавар", "Цаг", "%"],
       rows: (payload?.rows || []).map((row) => [
@@ -892,7 +889,7 @@ export async function supabasePostLedger(input: {
   note?: string;
   idempotencyKey?: string;
 }): Promise<void> {
-  const { error } = await getSupabase().rpc("rpc_post_ledger", {
+  await callRpc("rpc_post_ledger", {
     p_project_id: input.projectId,
     p_kind: input.kind,
     p_amount: Number(input.amount),
@@ -901,7 +898,6 @@ export async function supabasePostLedger(input: {
     p_note: input.note || "",
     p_idempotency_key: input.idempotencyKey || undefined,
   });
-  if (error) mapSupabaseError(error);
 }
 
 export type NotificationRow = {
@@ -917,8 +913,11 @@ export async function supabaseListNotifications(): Promise<{
   unread: number;
   results: NotificationRow[];
 }> {
-  const { data, error } = await getSupabase().rpc("rpc_notification_summary" as never);
-  if (error) {
+  let data: unknown;
+  try {
+    data = await callRpc<unknown>("rpc_notification_summary");
+  } catch (error) {
+    if (isMfaRequiredError(error)) throw error;
     // Fallback for DBs that have not applied migration 19 yet.
     const me = await supabaseMe();
     const { data: rows, error: listError } = await from("notifications")
