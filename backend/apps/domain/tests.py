@@ -388,6 +388,65 @@ class RuleTests(TestCase):
         )
         self.assertEqual(task.status_code, 201)
 
+    def test_manager_project_member_add_remove_and_reassign(self):
+        BrandMember.objects.get_or_create(brand=self.brand, user=self.manager)
+        BrandMember.objects.get_or_create(brand=self.brand, user=self.employee)
+        hire = self.make_user("hire@memento.mn", "employee")
+        BrandMember.objects.create(brand=self.brand, user=hire)
+        other_manager = self.make_user("mgr-xbrand@memento.mn", "manager")
+        other_brand = Brand.objects.create(
+            organization=self.org,
+            name="Гадуур брэнд",
+            client_name="Гадуур ХХК",
+            contact_email="x@m.mn",
+            primary_manager=other_manager,
+            created_by=self.admin,
+        )
+        BrandMember.objects.create(brand=other_brand, user=other_manager)
+        outsider = self.make_user("outsider@memento.mn", "employee")
+        BrandMember.objects.create(brand=other_brand, user=outsider)
+
+        eligible = self.as_user(self.manager).get(f"/api/v1/projects/{self.project.id}/eligible-members/")
+        self.assertEqual(eligible.status_code, 200)
+        eligible_ids = {row["id"] for row in eligible.json()["people"]}
+        self.assertIn(str(hire.id), eligible_ids)
+        self.assertNotIn(str(self.employee.id), eligible_ids)  # already a member
+        self.assertNotIn(str(outsider.id), eligible_ids)
+
+        denied = self.as_user(self.manager).post(
+            f"/api/v1/projects/{self.project.id}/members/",
+            {"user_id": str(outsider.id)},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        added = self.as_user(self.manager).post(
+            f"/api/v1/projects/{self.project.id}/members/",
+            {"user_id": str(hire.id)},
+            format="json",
+        )
+        self.assertEqual(added.status_code, 200)
+        self.assertTrue(any(row["id"] == str(hire.id) for row in added.json()["members"]))
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=hire, dedup_key=f"project_member:{self.project.id}:{hire.id}"
+            ).exists()
+        )
+
+        reassigned = self.as_user(self.manager).patch(
+            f"/api/v1/tasks/{self.task.id}/",
+            {"primary_assignee_id": str(hire.id)},
+            format="json",
+        )
+        self.assertEqual(reassigned.status_code, 200)
+        self.assertEqual(reassigned.json()["assignee"]["id"], str(hire.id))
+
+        removed = self.as_user(self.manager).delete(
+            f"/api/v1/projects/{self.project.id}/members/{hire.id}/",
+        )
+        self.assertEqual(removed.status_code, 200)
+        self.assertFalse(any(row["id"] == str(hire.id) for row in removed.json()["members"]))
+
     def test_audit_returns_newest_first(self):
         base = timezone.now()
         for index in range(101):

@@ -15,6 +15,7 @@ import {
   listDeliverableSubmissions,
   listDirectoryPeople,
   listProjects,
+  removeProjectMember,
   runProjectAction,
   updateProjectSchedule,
   type AttachmentListRow,
@@ -316,8 +317,10 @@ export function ProjectsPage() {
               className="btn copper"
               onClick={async () => {
                 const listed = await listBrands();
-                setBrands(listed.filter((row) => matches(row.name)));
-                setPeople(await listDirectoryPeople());
+                const scoped = listed.filter((row) => matches(row.name));
+                setBrands(scoped);
+                const firstBrand = scoped[0]?.id;
+                setPeople(firstBrand ? await listDirectoryPeople({ brandId: firstBrand }) : []);
                 setOpen(true);
               }}
             >
@@ -505,7 +508,15 @@ export function ProjectsPage() {
         <Modal title={mn.action.addProject} onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
             <Field label={mn.field.brand}>
-              <select name="brand_id" required>
+              <select
+                name="brand_id"
+                required
+                onChange={(event) => {
+                  const brandId = event.target.value;
+                  if (!brandId) return;
+                  listDirectoryPeople({ brandId }).then(setPeople).catch((error) => catchError(error, toast));
+                }}
+              >
                 {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
               </select>
             </Field>
@@ -579,8 +590,9 @@ export function ProjectDetailPage() {
   }
 
   useEffect(() => {
-    if (canManage(me)) listDirectoryPeople().then(setPeople);
-  }, [me]);
+    if (!canManage(me) || !id) return;
+    listDirectoryPeople({ projectId: String(id) }).then(setPeople).catch(() => setPeople([]));
+  }, [me, id]);
   useEffect(() => { load(); }, [id]);
 
   if (loadError) return <div className="page" role="alert">{loadError}</div>;
@@ -854,20 +866,44 @@ export function ProjectDetailPage() {
           {tab === "members" && (
             <article className="card">
               <h2>{mn.label.members}</h2>
-              {(project.members || []).map((member) => <p key={member.id}>{member.name}</p>)}
+              <ul className="compact-deliverables-list">
+                {(project.members || []).map((member) => (
+                  <li key={member.id} className="compact-deliverables-item">
+                    <span>{member.name}</span>
+                    {canManage(me) && member.id !== project.manager?.id && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => {
+                          removeProjectMember(project.id, member.id)
+                            .then(async () => {
+                              toast(mn.toast.saved);
+                              await load();
+                              setPeople(await listDirectoryPeople({ projectId: project.id }));
+                            })
+                            .catch((error) => catchError(error, toast));
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
               {(project.members || []).length === 0 && <p className="muted">Гишүүн байхгүй.</p>}
-              {canManage(me) && people.some((person) => !(project.members || []).some((member) => member.id === person.id)) && (
+              {canManage(me) && people.length > 0 && (
                 <form className="composer" onSubmit={async (event) => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
                   try {
                     await addProjectMember(project.id, String(form.get("user_id") || ""));
                     toast(mn.toast.saved);
-                    load();
+                    await load();
+                    setPeople(await listDirectoryPeople({ projectId: project.id }));
                   } catch (error) { catchError(error, toast); }
                 }}>
                   <select name="user_id" required>
-                    {people.filter((person) => !(project.members || []).some((member) => member.id === person.id)).map((person) => (
+                    {people.map((person) => (
                       <option key={person.id} value={person.id}>{person.name}</option>
                     ))}
                   </select>
