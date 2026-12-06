@@ -64,6 +64,22 @@ begin
   if to_regprocedure('public.admin_require_super_mfa()') is null then
     raise exception 'admin_require_super_mfa missing';
   end if;
+  -- Signup/login inbox notify must be org-scoped (no global super_admin fan-out).
+  if to_regprocedure('public.notify_super_admins(text, text, text, text)') is not null then
+    raise exception 'legacy unscoped notify_super_admins(text...) must be dropped';
+  end if;
+  if to_regprocedure('public.notify_super_admins(uuid, text, text, text, text)') is null then
+    raise exception 'org-scoped notify_super_admins(uuid,...) missing';
+  end if;
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'notify_super_admins'
+      and p.prosrc like '%m.organization_id = p_organization_id%'
+  ) then
+    raise exception 'notify_super_admins must filter memberships by organization_id';
+  end if;
   if not exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace

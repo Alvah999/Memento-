@@ -1,7 +1,7 @@
 # MEMENTOS OS — Final integration & production release readiness
 
 **QA update:** 2026-12-06 10:00 Asia/Ulaanbaatar  
-**Integrated commit:** `cursor/final-release-cc9a` @ `c22835b` (mig 66–73 + MFA UI/recovery + Django decide MFA)  
+**Integrated commit:** `cursor/final-release-cc9a` tip (mig 66–74 + MFA UI/recovery + Django decide MFA + org-scoped admin notify)  
 **Base:** stacked tip `8e5940b` (`cursor/mementos-theme-accent-bf44` with #35–#41 merged)  
 **+ cherry-picks:** Agent 01 MFA `2f13dac…572b39f` (migrations 58–61), Agent 03 UI `c378d4d`, TS mime dedupe  
 **+ security:** migs `62`–`73`; Django ACL + completion/decide atomicity; admin lockout; AAL1 Auth Admin MFA delete bypass removed; Django registration decide MFA-gated  
