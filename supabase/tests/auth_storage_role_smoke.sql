@@ -44,7 +44,7 @@ begin
   if to_regprocedure('public.require_privileged_mfa()') is null then
     raise exception 'require_privileged_mfa missing';
   end if;
-  -- Ordinary approvals must not re-prompt MFA (session policy).
+  -- Ordinary approvals reuse session AAL2 (require_privileged_mfa) — not SPA-only.
   if exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
@@ -56,9 +56,9 @@ begin
         'rpc_decide_approval',
         'rpc_report_decide'
       )
-      and p.prosrc like '%require_privileged_mfa%'
+      and p.prosrc not like '%require_privileged_mfa%'
   ) then
-    raise exception 'ordinary approval RPCs must not call require_privileged_mfa';
+    raise exception 'ordinary approval RPCs must require session AAL2';
   end if;
 
   -- Registration gate RPCs exist

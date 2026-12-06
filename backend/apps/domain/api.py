@@ -492,7 +492,8 @@ class ProjectActionView(APIView):
         # Lifecycle: Pending(planned) → Active(in_progress) → Review → Completed(done)
         # Review → Revisions(revision) → Review; Super Admin may override via approve/start.
         if action in {"start", "approve"}:
-            # Ordinary approval — session MFA only (no per-action gate).
+            # Dual-run Django cookies have no AAL; SoR enforces session AAL2 on RPC.
+            # No per-action TOTP prompt here — tip SPA elevates at login.
             require_permission(membership, "project.approve")
             if project.status != "planned" or project.archived:
                 raise ApiError(422, "invalid_state", "Зөвхөн хүлээгдэж буй төслийг идэвхжүүлнэ.")

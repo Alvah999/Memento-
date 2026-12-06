@@ -1,10 +1,10 @@
 -- UP: Session-level MFA policy.
 --     - require_privileged_mfa(): any authenticated caller must present AAL2
---       (enrollment + verify happen at login/activation, not per routine action).
---     - Strip MFA from ordinary approvals / project lifecycle / report decide.
+--       (enrollment + verify happen at login/activation, not per routine TOTP prompt).
+--     - Temporarily stripped perform calls from ordinary approval RPCs (see mig 79
+--       which restores session AAL2 checks without SPA-only enforcement).
 --     - Keep MFA on admin privilege grants, PII reads, ledger, recovery paths.
--- DOWN: restore CEO/SA-only require_privileged_mfa; re-add perform calls to
---       project approve/revisions/complete, decide_approval, report_decide.
+-- DOWN: restore CEO/SA-only require_privileged_mfa.
 
 create or replace function public.require_privileged_mfa()
 returns void
