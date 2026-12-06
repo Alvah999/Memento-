@@ -6,6 +6,7 @@ import { ApiError } from "../../api";
 import { canCreateProject } from "../authz";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
+import { callRpc } from "./rpc";
 import { supabaseMe } from "./services";
 
 /** Untyped table access — generated Database types lag migrations 18/19. */
@@ -310,7 +311,7 @@ export async function supabaseCreateProject(input: {
   }
   // SECURITY DEFINER rpc_create_project: permission + brand scope + finance + CEO notify.
   // Direct PostgREST project_finances INSERT is SELECT-only (ledger RPCs own writes).
-  const { data, error } = await getSupabase().rpc("rpc_create_project" as never, {
+  const data = await callRpc<{ id?: string } | null>("rpc_create_project", {
     p_brand_id: input.brandId,
     p_name: input.name.trim(),
     p_primary_manager_id: input.primaryManagerId,
@@ -319,9 +320,8 @@ export async function supabaseCreateProject(input: {
     p_member_ids: input.memberIds?.length ? input.memberIds : [],
     p_contract_amount: Number(input.contractAmount || 0) || 0,
     p_description: input.description || "",
-  } as never);
-  if (error) mapSupabaseError(error);
-  const payload = data as { id?: string } | null;
+  });
+  const payload = data;
   const projectId = String(payload?.id || "");
   if (!projectId) throw new ApiError(500, "Төсөл үүсгэж чадсангүй.");
   return { id: projectId };

@@ -21,9 +21,12 @@ export type Me = {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Stable machine code when the backend provides one (e.g. mfa_required). */
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -107,7 +110,13 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     return response as unknown as T;
   }
   const data = await response.json();
-  if (!response.ok) throw new ApiError(response.status, data.error?.message || "Алдаа гарлаа.");
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data.error?.message || "Алдаа гарлаа.",
+      typeof data.error?.code === "string" ? data.error.code : undefined,
+    );
+  }
   // login()/logout() rotate the CSRF cookie; re-fetch body token for cross-origin SPA.
   if (rotatesCsrf(path)) {
     clearCsrfCache();

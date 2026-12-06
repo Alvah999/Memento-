@@ -44,5 +44,14 @@ export {
   supabaseMfaVerifyChallenge,
   supabaseMfaPrepareGate,
   supabaseMfaCancelEnroll,
+  ensureSessionMfa,
+  MfaSessionPendingError,
 } from "./mfa";
+export {
+  withSessionMfa,
+  elevateSessionMfa,
+  isMfaRequiredError,
+  registerSessionMfaElevator,
+} from "./mfaAssurance";
+export { callRpc } from "./rpc";
 export { supabaseAdminSetBrandMemberships } from "./mutations";
