@@ -15,6 +15,7 @@ import {
   listProjects,
   listTasks,
   patchTaskDates,
+  reassignTask,
   startTask,
   submitTaskReview,
   toggleChecklistItem,
@@ -216,13 +217,14 @@ export function TasksPage() {
 }
 
 function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
-  const { toast } = useApp();
+  const { me, toast } = useApp();
   const [task, setTask] = useState<Task | null>(null);
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
   const [files, setFiles] = useState<DeliverableRef[]>([]);
   const [uploadsBusy, setUploadsBusy] = useState(false);
   const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
+  const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
   const [versions, setVersions] = useState<
     { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
   >([]);
@@ -230,9 +232,10 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
     const detail = await getTaskDetail(id);
     setTask(detail as Task);
     onChange();
-    const [allFiles, submissions] = await Promise.all([
+    const [allFiles, submissions, project] = await Promise.all([
       listAttachments().catch(() => []),
       listDeliverableSubmissions({ taskId: id }).catch(() => []),
+      getProjectDetail((detail as Task).project.id).catch(() => null),
     ]);
     setMaterials(allFiles.filter((row) => row.task_id === id || (detail as Task).project?.id && row.project_id === (detail as Task).project.id).filter((row) => row.task_id === id));
     setVersions(
@@ -242,6 +245,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
         attachments: row.attachments.map((file) => ({ attachment_id: file.attachment_id, name: file.name })),
       })),
     );
+    setMembers(project?.members || []);
   }
   useEffect(() => {
     load().catch((error) => catchError(error, toast));
@@ -255,7 +259,29 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
         <p className="muted">{task.project.brand} · {task.project.name}</p>
         <div className="toolbar"><Status value={task.status} /><span>{priorityLabel[task.priority]}</span><span>{task.due_date}</span></div>
         {task.description ? <p>{task.description}</p> : null}
-        <p>{task.assignee.name}</p>
+        {canAssignTasks(me) && members.length > 0 ? (
+          <Field label={mn.field.assignee}>
+            <select
+              value={task.assignee.id}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (!next || next === task.assignee.id) return;
+                reassignTask(task.id, next)
+                  .then(async () => {
+                    toast(mn.toast.saved);
+                    await load();
+                  })
+                  .catch((error) => catchError(error, toast));
+              }}
+            >
+              {members.map((person) => (
+                <option key={person.id} value={person.id}>{person.name}</option>
+              ))}
+            </select>
+          </Field>
+        ) : (
+          <p>{task.assignee.name}</p>
+        )}
         {task.checklist.map((item) => (
           <label key={item.id} className="check">
             <input type="checkbox" checked={item.is_done} onChange={async (event) => {

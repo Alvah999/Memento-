@@ -23,6 +23,9 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
       "Invalid TOTP code. Use the current MEMENTO OS authenticator entry, or reset the factor if it is missing.",
     );
   }
+  if (/not_member/i.test(message)) {
+    throw new ApiError(422, "Хариуцагч төслийн гишүүн байх ёстой.", "not_member");
+  }
   if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
     throw new ApiError(422, "Өгөгдөл буруу.");
   }

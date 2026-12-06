@@ -112,6 +112,13 @@ export async function supabaseCreateTask(input: {
   });
 }
 
+export async function supabaseReassignTask(taskId: string, assigneeId: string): Promise<void> {
+  await rpc("rpc_task_reassign", {
+    p_task_id: taskId,
+    p_assignee_id: assigneeId,
+  });
+}
+
 export type ProjectAction =
   | "start"
   | "approve"

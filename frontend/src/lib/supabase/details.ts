@@ -328,12 +328,29 @@ export async function supabaseCreateProject(input: {
 }
 
 export async function supabaseAddProjectMember(projectId: string, userId: string): Promise<void> {
-  const { error } = await from("project_members").insert({
-    project_id: projectId,
-    user_id: userId,
-    project_role: "member",
+  await callRpc("rpc_project_add_member", { p_project_id: projectId, p_user_id: userId });
+}
+
+export async function supabaseRemoveProjectMember(projectId: string, userId: string): Promise<void> {
+  await callRpc("rpc_project_remove_member", { p_project_id: projectId, p_user_id: userId });
+}
+
+export async function supabaseProjectEligiblePeople(opts: {
+  projectId?: string | null;
+  brandId?: string | null;
+}): Promise<{ id: string; name: string; role?: string }[]> {
+  const data = await callRpc<unknown>("rpc_project_eligible_people", {
+    p_project_id: opts.projectId || null,
+    p_brand_id: opts.brandId || null,
   });
-  if (error) mapSupabaseError(error);
+  return (Array.isArray(data) ? data : []).map((row) => {
+    const item = row as { id?: string; name?: string; role?: string };
+    return {
+      id: String(item.id || ""),
+      name: String(item.name || "").trim() || "—",
+      role: item.role,
+    };
+  }).filter((row) => row.id);
 }
 
 export type BrandDetail = {
@@ -526,7 +543,13 @@ export async function supabaseListPeople(): Promise<{ results: PersonRow[]; team
   return { results, teams: teamRows };
 }
 
-export async function supabaseDirectoryPeople(): Promise<{ id: string; name: string }[]> {
+export async function supabaseDirectoryPeople(opts?: {
+  projectId?: string | null;
+  brandId?: string | null;
+}): Promise<{ id: string; name: string }[]> {
+  if (opts?.projectId || opts?.brandId) {
+    return supabaseProjectEligiblePeople(opts);
+  }
   const { data, error } = await from("memberships")
     .select("user_id, role, status, profiles:user_id(id, first_name, last_name)")
     .eq("status", "active")
