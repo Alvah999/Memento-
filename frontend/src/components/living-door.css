@@ -161,6 +161,161 @@
   }
 }
 
+/* The opening and the authentication surface are separate. */
+.living-root {
+  --ld-canvas: #fff;
+  --ld-ink: #171717;
+  --ld-muted: #57544e;
+  --ld-line: #d8d7d3;
+  --ld-surface: #fff;
+  background: var(--ld-canvas);
+  font-family: var(--font-ui, Inter, "Noto Sans", system-ui, sans-serif);
+}
+
+:root[data-theme="dark"] .living-root {
+  --ld-canvas: #191919;
+  --ld-ink: #e5e5e5;
+  --ld-muted: #bdbdbd;
+  --ld-line: #5d5d5d;
+  --ld-surface: #252525;
+}
+
+.living-root .living-backdrop {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.living-root .living-door,
+.living-root .living-door .living-door-panel {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ld-ink);
+  transform: none;
+  filter: none;
+  animation: none;
+  transition: none;
+}
+
+.living-root .living-door {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+.living-root .living-door .living-door-panel {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+
+.living-root .living-door .ld-title,
+.living-root .living-door .ld-field label,
+.living-root .living-door .ld-tabs :is(a, button) {
+  color: var(--ld-ink);
+}
+
+.living-root .living-door :is(.ld-intro, .ld-optional, .ld-toggle-pw, .ld-forgot) {
+  color: var(--ld-muted);
+}
+
+.living-root .living-door .ld-field input {
+  min-height: 54px;
+  color: var(--ld-ink);
+  background: var(--ld-surface);
+  border-color: var(--ld-line);
+}
+
+.living-root .living-door .ld-field input:focus {
+  outline: 2px solid var(--ld-accent);
+  outline-offset: 2px;
+}
+
+.living-root .living-door .ld-submit {
+  min-height: 54px;
+  box-shadow: none;
+}
+
+.beyond-door {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.beyond-door-runway {
+  height: 192dvh;
+}
+
+.beyond-door-scene {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  isolation: isolate;
+  overflow: hidden;
+  background: #eef4fb;
+}
+
+.beyond-door-skip {
+  position: absolute;
+  z-index: 2;
+  inset: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) auto auto;
+  background: #fff;
+  color: #171717;
+  border: 1px solid #a7afb9;
+}
+
+.beyond-door-atmosphere {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  perspective: 50rem;
+  background:
+    radial-gradient(ellipse at 27% 65%, white 0%, #fffe 14%, transparent 34%),
+    radial-gradient(ellipse at 76% 69%, white 0%, #fffe 15%, transparent 37%),
+    radial-gradient(ellipse at 48% 85%, white 0%, #fff 23%, transparent 68%);
+}
+
+.beyond-door-frame {
+  position: relative;
+  width: clamp(7rem, 18vw, 12rem);
+  aspect-ratio: .56;
+  background: #fafcff;
+  border: .36rem solid white;
+  box-shadow: 0 .45rem 2.2rem #7c91ac45;
+  transform-style: preserve-3d;
+  transform: translateY(-5vh) scale(calc(.48 + var(--door-approach) * .68));
+}
+
+.beyond-door-frame .living-door-leaf {
+  display: block;
+  inset: 0;
+  width: auto;
+  opacity: 1;
+  background: #fff;
+  border: 1px solid #e0e7ed;
+  border-radius: 0;
+  transform: rotateY(calc(var(--door-hinge) * -74deg));
+  transition: none;
+}
+
+.beyond-door-frame .living-door-leaf i {
+  background: #a7afb9;
+}
+
+.beyond-door-scene.is-crossing .beyond-door-frame {
+  transform: translateY(-5vh) scale(13);
+  transition: transform 720ms cubic-bezier(.67, .12, .82, .83);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .living-root .living-backdrop { display: none; }
+  .beyond-door-scene.is-crossing .beyond-door-frame { transition: none; }
+}
+
 .living-root > .living-brand,
 .living-root > .living-top-tools,
 .living-root > .living-stage {
@@ -174,7 +329,7 @@ html[data-theme="dark"] .living-root,
 html[data-mementos-theme="dark"] .living-root {
   --ld-chrome: #f4f4f8;
   --ld-accent-soft: rgba(121, 85, 189, 0.28);
-  background: linear-gradient(180deg, #0b0c12 0%, #131520 55%, #0b0c12 100%);
+  background: var(--ld-canvas);
 }
 
 html[data-theme="dark"] .living-backdrop-haze-a,

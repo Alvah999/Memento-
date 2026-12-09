@@ -509,3 +509,6 @@
     transition: none !important;
   }
 }
+.gr-arena[data-motion-paused="true"] * {
+  animation-play-state: paused;
+}

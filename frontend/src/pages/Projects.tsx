@@ -1,12 +1,12 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { CalendarDays, Columns3, GanttChart, List, Search } from "lucide-react";
 import { mnt } from "../api";
 import { useBrand } from "../brand";
 import {
   addProjectMember,
-  createProject,
   downloadAttachment,
+  editProjectField,
   getProjectDetail,
   getWorkload,
   linkProjectCompletionFiles,
@@ -22,17 +22,19 @@ import {
 } from "../lib/data";
 import { conflictKind, mn, payLabel, projectStatus } from "../lib/mn";
 import { useT } from "../lib/i18n";
+import { dataBackend } from "../lib/supabase/client";
 import { catchError, useApp } from "../App";
 import {
   canApproveProject,
   canCreateProject,
   canManage,
-  canManageRecurrence,
   canUpdateSchedule,
 } from "../lib/authz";
 import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
-import { Field, Modal, Status } from "../ui";
-import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceFields";
+import { Field, Status } from "../ui";
+import { ProjectIntakeForm } from "../components/ProjectIntakeForm";
+import { InlineField } from "../components/InlineField";
+import { shiftRange, TimelineRangeBar, type Schedule } from "../components/TimelineRangeBar";
 import { projects as projectsI18n } from "../lib/i18n/mn/projects";
 
 type Project = {
@@ -126,8 +128,9 @@ function barStyle(row: Project, min: number, max: number) {
   return { left: `${left}%`, width: `${Math.min(100 - left, width)}%` };
 }
 
-function ProjectCalendarView({ rows }: { rows: Project[] }) {
+function ProjectCalendarView({ rows, onMove }: { rows: Project[]; onMove?: (row: Project, dates: Schedule) => void }) {
   const [cursor, setCursor] = useState(() => new Date());
+  const [dragging, setDragging] = useState<{ id: string; day: string } | null>(null);
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const first = new Date(year, month, 1);
@@ -142,7 +145,7 @@ function ProjectCalendarView({ rows }: { rows: Project[] }) {
       const b = row.due_date || row.start_date;
       if (!a || !b) return false;
       return a <= key && b >= key;
-    }).slice(0, 3);
+    });
     return { date, key, inMonth: date.getMonth() === month, items };
   });
 
@@ -158,12 +161,29 @@ function ProjectCalendarView({ rows }: { rows: Project[] }) {
           <strong key={day} className="muted">{day}</strong>
         ))}
         {cells.map((cell) => (
-          <div key={cell.key} className="day" style={{ opacity: cell.inMonth ? 1 : 0.45 }}>
+          <div key={cell.key} className="day" data-calendar-day={cell.key} style={{ opacity: cell.inMonth ? 1 : 0.45 }}
+            onDragOver={(event) => { if (dragging) event.preventDefault(); }}
+            onDrop={(event) => {
+              if (!dragging) return;
+              event.preventDefault();
+              const project = rows.find((row) => row.id === dragging.id);
+              if (project?.start_date && project.due_date) {
+                const days = Math.round((dayMs(cell.key) - dayMs(dragging.day)) / 86400000);
+                onMove?.(project, shiftRange({ start: project.start_date, due: project.due_date }, "move", days));
+              }
+              setDragging(null);
+            }}>
             <b>{cell.date.getDate()}</b>
             <ul>
               {cell.items.map((row) => (
                 <li key={row.id} title={row.name}>
-                  <Link to={`/projects/${row.id}`}>{row.name}</Link>
+                  <Link to={`/projects/${row.id}`} draggable={Boolean(onMove && !row.archived && row.status !== "done")}
+                    onDragStart={(event) => {
+                      if (!onMove || row.archived || row.status === "done") return;
+                      event.dataTransfer.setData("text/plain", row.id);
+                      setDragging({ id: row.id, day: cell.key });
+                    }}
+                    onDragEnd={() => setDragging(null)}>{row.name}</Link>
                 </li>
               ))}
             </ul>
@@ -177,17 +197,18 @@ function ProjectCalendarView({ rows }: { rows: Project[] }) {
 export function ProjectsPage() {
   const { me, toast } = useApp();
   const t = useT();
+  const navigate = useNavigate();
   const { matches, brand, isAll } = useBrand();
   const [rows, setRows] = useState<Project[]>([]);
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
-  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   const [view, setView] = useState<ProjectView>(savedView);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [showArchived, setShowArchived] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
+  const [boardDrag, setBoardDrag] = useState<Project | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [sortKey, setSortKey] = useState<"due_date" | "name" | "status">("due_date");
@@ -261,25 +282,11 @@ export function ProjectsPage() {
   const range = useMemo(() => timelineRange(visible), [visible]);
   const ticks = useMemo(() => ganttTicks(range.min, range.max), [range]);
 
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const member_ids = form.getAll("member_ids").map(String);
+  async function schedule(row: Project, next: Schedule, previous: Schedule) {
     try {
-      await createProject({
-        brand_id: String(form.get("brand_id") || ""),
-        name: String(form.get("name") || ""),
-        primary_manager_id: String(form.get("primary_manager_id") || ""),
-        member_ids,
-        start_date: String(form.get("start_date") || ""),
-        due_date: String(form.get("due_date") || ""),
-        contract_amount: String(form.get("contract_amount") || "") || null,
-        description: String(form.get("description") || ""),
-        recurrence: canManageRecurrence(me) ? parseRecurrenceForm(form) : null,
-      });
-      setOpen(false);
+      await updateProjectSchedule(row.id, next.start, next.due, "this", previous);
       toast(mn.toast.saved);
-      load();
+      await load();
     } catch (error) { catchError(error, toast); }
   }
 
@@ -316,12 +323,11 @@ export function ProjectsPage() {
             <button
               className="btn copper"
               onClick={async () => {
-                const listed = await listBrands();
-                const scoped = listed.filter((row) => matches(row.name));
-                setBrands(scoped);
-                const firstBrand = scoped[0]?.id;
-                setPeople(firstBrand ? await listDirectoryPeople({ brandId: firstBrand }) : []);
-                setOpen(true);
+                try {
+                  const listed = await listBrands();
+                  setBrands([...listed.filter((row) => matches(row.name)), ...listed.filter((row) => !matches(row.name))]);
+                  setOpen(true);
+                } catch (error) { catchError(error, toast); }
               }}
             >
               {mn.action.addProject}
@@ -435,14 +441,30 @@ export function ProjectsPage() {
           {KANBAN_COLUMNS.map((status) => {
             const column = visible.filter((row) => row.status === status);
             return (
-              <section key={status} className="mementos-project-column">
+              <section key={status} className="mementos-project-column"
+                onDragOver={(event) => {
+                  if (boardDrag?.status === "planned" && status === "in_progress" && canApproveProject(me)) event.preventDefault();
+                }}
+                onDrop={(event) => {
+                  if (boardDrag?.status !== "planned" || status !== "in_progress" || !canApproveProject(me)) return;
+                  event.preventDefault();
+                  navigate(`/projects/${boardDrag.id}`);
+                  setBoardDrag(null);
+                }}>
                 <header>
                   <strong>{projectStatus[status]}</strong>
                   <span className="muted">{column.length}</span>
                 </header>
                 <div className="mementos-project-column-body">
                   {column.map((row) => (
-                    <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card compact" title={row.name}>
+                    <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card compact" title={row.name}
+                      draggable={row.status === "planned" && canApproveProject(me)}
+                      onDragStart={(event) => {
+                        if (row.status !== "planned" || !canApproveProject(me)) return;
+                        event.dataTransfer.setData("text/plain", row.id);
+                        setBoardDrag(row);
+                      }}
+                      onDragEnd={() => setBoardDrag(null)}>
                       <strong title={row.name}>{row.name}</strong>
                       <p className="muted" title={row.brand.name}>{row.brand.name}</p>
                       <p className="muted date-one-line">{row.due_date} · {row.progress}%</p>
@@ -476,10 +498,14 @@ export function ProjectsPage() {
                 <Status value={row.status} map={projectStatus} />
               </div>
               <div className="mementos-timeline-track" title={`${row.name}: ${row.start_date} – ${row.due_date}`}>
-                <span className="mementos-timeline-bar" style={barStyle(row, range.min, range.max)}>
+                <TimelineRangeBar dates={{ start: row.start_date, due: row.due_date }}
+                  days={(range.max - range.min) / 86400000}
+                  enabled={canUpdateSchedule(me) && !row.archived && row.status !== "done" && Boolean(row.start_date && row.due_date)}
+                  position={(dates) => barStyle({ ...row, start_date: dates.start, due_date: dates.due }, range.min, range.max)}
+                  onSave={(dates, previous) => schedule(row, dates, previous)}>
                   <span className="mementos-timeline-bar-label">{row.name}</span>
                   <span className="mementos-timeline-bar-meta">{row.progress}%</span>
-                </span>
+                </TimelineRangeBar>
               </div>
             </div>
           ))}
@@ -501,51 +527,15 @@ export function ProjectsPage() {
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "calendar" && (
-        <ProjectCalendarView rows={visible} />
+        <ProjectCalendarView rows={visible} onMove={canUpdateSchedule(me) ? (row, next) =>
+          void schedule(row, next, { start: row.start_date, due: row.due_date }) : undefined} />
       )}
 
-      {open && (
-        <Modal title={mn.action.addProject} onClose={() => setOpen(false)}>
-          <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
-            <Field label={mn.field.brand}>
-              <select
-                name="brand_id"
-                required
-                onChange={(event) => {
-                  const brandId = event.target.value;
-                  if (!brandId) return;
-                  listDirectoryPeople({ brandId }).then(setPeople).catch((error) => catchError(error, toast));
-                }}
-              >
-                {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-              </select>
-            </Field>
-            <Field label={mn.field.name}><input name="name" required /></Field>
-            <Field label={mn.field.manager}>
-              <select name="primary_manager_id" required>
-                {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-              </select>
-            </Field>
-            <Field label={mn.field.start}><input name="start_date" type="date" required /></Field>
-            <Field label={mn.field.due}><input name="due_date" type="date" required /></Field>
-            {canManageRecurrence(me) && <RecurrenceFields />}
-            <details>
-              <summary>Нэмэлт мэдээлэл</summary>
-              <div className="mementos-extra-fields">
-                <Field label={mn.label.members}>
-                  <div className="checks">
-                    {people.map((person) => (
-                      <label key={person.id}><input type="checkbox" name="member_ids" value={person.id} /> {person.name}</label>
-                    ))}
-                  </div>
-                </Field>
-                <Field label={mn.label.contract}><input name="contract_amount" type="number" min="1" /></Field>
-                <Field label={mn.field.description}><textarea name="description" /></Field>
-              </div>
-            </details>
-            <button className="btn" type="submit">{mn.action.save}</button>
-          </form>
-        </Modal>
+      {open && me && (
+        <ProjectIntakeForm me={me} brands={brands}
+          onClose={() => setOpen(false)}
+          onCreated={() => { setOpen(false); toast(mn.toast.saved); void load(); }}
+          onError={(error) => catchError(error, toast)} />
       )}
     </div>
   );
@@ -554,6 +544,7 @@ export function ProjectsPage() {
 export function ProjectDetailPage() {
   const { id } = useParams();
   const { me, toast } = useApp();
+  const t = useT();
   const [project, setProject] = useState<Project | null>(null);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [tab, setTab] = useState<DetailTab>("overview");
@@ -620,7 +611,7 @@ export function ProjectDetailPage() {
     const due = String(form.get("due_date") || "");
     const scope = String(form.get("edit_scope") || "this") as "this" | "future" | "all";
     try {
-      await updateProjectSchedule(project.id, start, due, scope);
+      await updateProjectSchedule(project.id, start, due, scope, { start: project.start_date || null, due: project.due_date || null });
       toast(mn.toast.saved);
       load();
     } catch (error) { catchError(error, toast); }
@@ -639,19 +630,37 @@ export function ProjectDetailPage() {
 
   const reviewTasks = (project.tasks || []).filter((task) => task.status === "in_review" || task.status === "revision");
   const range = timelineRange([project]);
+  const canEditProperties = canUpdateSchedule(me) && !project.limited && !project.archived && project.status !== "done";
+
+  async function editField(field: "name" | "description", value: string, previous: string) {
+    if (!project) return;
+    await editProjectField(project.id, field, value, previous);
+    await load();
+  }
+
+  async function editDate(field: "start" | "due", value: string, previous: string) {
+    if (!project) return;
+    const next = { start: project.start_date, due: project.due_date, [field]: value };
+    const expected = { start: project.start_date || null, due: project.due_date || null, [field]: previous || null };
+    await updateProjectSchedule(project.id, next.start, next.due, "this", expected);
+    await load();
+  }
 
   return (
     <div className="page">
       <div className="mementos-project-links">
         <Link to="/projects">{mn.action.back} · {mn.nav.projects}</Link>
         <Link to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
+        {dataBackend() === "supabase" && project.finance && !project.limited &&
+          <Link to={`/equipment?expenses=${encodeURIComponent(project.id)}`}>{t("label.expense")}</Link>}
         <Link to="/chats">{mn.nav.chat}</Link>
         <Link to="/approvals">Зөвшөөрөл</Link>
       </div>
       <div className="page-head">
         <div>
           <p className="muted">{project.brand.name}</p>
-          <h1>{project.name}</h1>
+          <h1><InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
+            save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} /></h1>
         </div>
         <Status value={project.status} map={projectStatus} />
       </div>
@@ -677,13 +686,23 @@ export function ProjectDetailPage() {
             <>
               <section className="kpis">
                 <article className="card kpi"><span className="muted">{mn.label.progress}</span><b>{project.progress}%</b></article>
-                <article className="card kpi"><span className="muted">{mn.field.start}</span><b style={{ fontSize: 18 }}>{project.start_date}</b><span className="muted">{project.due_date}</span></article>
+                <article className="card kpi">
+                  <span className="muted">{mn.field.start}</span>
+                  <b style={{ fontSize: 18 }}><InlineField type="date" label={mn.field.start} value={project.start_date || ""}
+                    enabled={canEditProperties} save={(value, previous) => editDate("start", value, previous)}
+                    onError={(error) => catchError(error, toast)} /></b>
+                  <span className="muted"><InlineField type="date" label={mn.field.due} value={project.due_date || ""}
+                    enabled={canEditProperties} save={(value, previous) => editDate("due", value, previous)}
+                    onError={(error) => catchError(error, toast)} /></span>
+                </article>
                 {project.finance && <article className="card kpi"><span className="muted">{mn.label.receivable}</span><b style={{ fontSize: 28 }}>{mnt(project.finance.receivable)}</b><span className="muted">{payLabel[project.finance.payment_status]}</span></article>}
                 {project.finance && <article className="card kpi"><span className="muted">{mn.label.profit}</span><b style={{ fontSize: 28 }}>{mnt(project.finance.profit)}</b><span className="muted">{mnt(project.finance.expense)}</span></article>}
               </section>
               <article className="card">
                 <h2>Тойм</h2>
-                <p>{project.description || "Тайлбар байхгүй."}</p>
+                <div><InlineField type="textarea" label={mn.field.description} value={project.description || ""}
+                  enabled={canEditProperties} save={(value, previous) => editField("description", value, previous)}
+                  onError={(error) => catchError(error, toast)}>{project.description || "Тайлбар байхгүй."}</InlineField></div>
                 <div className="toolbar" style={{ marginTop: 12 }}>
                   {canApproveProject(me) && project.status === "planned" && (
                     <button className="btn" onClick={() => act("approve")}>{projectsI18n.lifecycle.approve}</button>

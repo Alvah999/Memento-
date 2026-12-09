@@ -6,6 +6,8 @@ type Props = {
   lookY?: number;
   progress?: number;
   showFolderCheck?: boolean;
+  companion?: boolean;
+  collar?: boolean;
 };
 
 /** Stitch ring: r=86, circumference ≈ 540.35 */
@@ -15,11 +17,11 @@ const ALERT_MOODS: DogMood[] = ["hungry", "excited", "aiming", "catching", "disa
 const HAPPY_CLOSED: DogMood[] = ["chewing", "success"];
 const SLEEP_MOODS: DogMood[] = ["sleeping", "satisfied"];
 
-export function DogCharacter({ mood, lookX = 0, lookY = 0, progress = 0, showFolderCheck = false }: Props) {
+export function DogCharacter({ mood, lookX = 0, lookY = 0, progress = 0, showFolderCheck = false, companion = false, collar = false }: Props) {
   const pupilX = Math.max(-2.2, Math.min(2.2, lookX * 2.2));
   const pupilY = Math.max(-1.8, Math.min(1.8, lookY * 1.8));
   const offset = RING - (Math.max(0, Math.min(100, progress)) / 100) * RING;
-  const showRing = mood === "chewing" || mood === "success";
+  const showRing = !companion && (mood === "chewing" || mood === "success");
   const alertFace = ALERT_MOODS.includes(mood);
   const happyClosed = HAPPY_CLOSED.includes(mood);
   const sleepFace = SLEEP_MOODS.includes(mood);
@@ -101,6 +103,7 @@ export function DogCharacter({ mood, lookX = 0, lookY = 0, progress = 0, showFol
         </g>
 
         {/* Head */}
+        {collar && <path d="M -33 14 Q -7 29 20 17" fill="none" stroke="#4285D9" strokeWidth="7" strokeLinecap="round" />}
         <g className="gr-dog-head" transform={`translate(${settlePose ? -8 : -6}, ${settlePose ? -28 : -34})`}>
           <g className="gr-dog-ear left">
             <path

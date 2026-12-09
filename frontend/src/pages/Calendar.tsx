@@ -6,9 +6,9 @@ import {
   getCalendarFeed,
   listProjects,
   listTasks,
+  patchTaskDates,
   updateCalendarEvent,
   updateProjectSchedule,
-  type ProjectListRow,
   type TaskListRow,
 } from "../lib/data";
 import { mn, monthYearLabel, weekdaysShort } from "../lib/mn";
@@ -18,6 +18,7 @@ import { WorkloadMatrix } from "../components/WorkloadMatrix";
 import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceFields";
 import { Field, Modal } from "../ui";
 import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
+import { shiftDay } from "../components/TimelineRangeBar";
 
 type Item = {
   kind: string;
@@ -37,6 +38,10 @@ type Project = {
   due_date?: string | null;
 };
 
+function calendarDay(item: Item, edge: "start" | "end") {
+  return item.kind === "event" ? toZonedDateTimeInput(item[edge]).day : item[edge].slice(0, 10);
+}
+
 export function CalendarPage() {
   const { me, toast } = useApp();
   const { matches, isAll } = useBrand();
@@ -47,35 +52,24 @@ export function CalendarPage() {
   const [editing, setEditing] = useState<Item | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState<{ id: string; project: { brand: string } }[]>([]);
+  const [tasks, setTasks] = useState<TaskListRow[]>([]);
   const [view, setView] = useState<"month" | "week" | "day" | "workload">("month");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [editScope, setEditScope] = useState<"this" | "future" | "all">("this");
+  const [proposedDay, setProposedDay] = useState<string | null>(null);
+  const [draggedItem, setDraggedItem] = useState<{ item: Item; day: string } | null>(null);
+  const [dropDay, setDropDay] = useState<string | null>(null);
 
   async function refresh() {
-    const data = await getCalendarFeed();
+    const [data, projects, tasks] = await Promise.all([getCalendarFeed(), listProjects(), listTasks()]);
     setItems(data.items);
     setHolidays(data.holidays);
+    setProjects(projects);
+    setTasks(tasks);
   }
 
   useEffect(() => {
     refresh().catch((error) => catchError(error, toast));
-    listProjects()
-      .then((rows: ProjectListRow[]) =>
-        setProjects(rows.map((row) => ({
-          id: row.id,
-          name: row.name,
-          brand: { name: row.brand.name },
-          start_date: row.start_date,
-          due_date: row.due_date,
-        }))),
-      )
-      .catch((error) => catchError(error, toast));
-    listTasks()
-      .then((rows: TaskListRow[]) =>
-        setTasks(rows.map((row) => ({ id: row.id, project: { brand: row.project.brand } }))),
-      )
-      .catch((error) => catchError(error, toast));
   }, [toast]);
 
   const scopedItems = useMemo(() => {
@@ -101,7 +95,7 @@ export function CalendarPage() {
       const date = new Date(start);
       date.setDate(start.getDate() + index);
       const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      return { date, key, inMonth: date.getMonth() === month, items: scopedItems.filter((item) => item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key).slice(0, 3) };
+      return { date, key, inMonth: date.getMonth() === month, items: scopedItems.filter((item) => calendarDay(item, "start") <= key && calendarDay(item, "end") >= key) };
     });
   }, [cursor, scopedItems]);
 
@@ -130,38 +124,35 @@ export function CalendarPage() {
     const day = String(form.get("day") || "");
     const start = String(form.get("start") || "");
     const end = String(form.get("end") || "");
+    const endDay = String(form.get("end_day") || day);
     try {
       if (editing.kind === "event") {
         if (!canUpdateCalendar(me)) throw new Error("Энэ үйлдэлд эрхгүй.");
+        const startsAt = localWallToIso(day, start || "10:00");
+        const endsAt = localWallToIso(endDay, end || "11:00");
+        if (endsAt <= startsAt) throw new Error("Эхлэх ба дуусах хугацаа буруу байна.");
         await updateCalendarEvent(editing.id, {
           title: String(form.get("title") || editing.title),
           projectId: String(form.get("project_id") || "") || null,
-          startsAt: localWallToIso(day, start || "10:00"),
-          endsAt: localWallToIso(day, end || "11:00"),
+          startsAt,
+          endsAt,
         });
       } else if (editing.kind === "project") {
         // Project date changes require project.schedule.update — calendar.update alone is not enough.
         if (!canUpdateSchedule(me)) throw new Error("Төслийн хуваарь засах эрхгүй.");
         const project = projects.find((row) => row.id === editing.id);
-        const startKey = project?.start_date || toZonedDateTimeInput(editing.start).day;
-        const endKey = project?.due_date || toZonedDateTimeInput(editing.end).day;
-        const spanDays = Math.max(0, Math.round((dayMs(endKey) - dayMs(startKey)) / 86400000));
-        const due = shiftDate(day, spanDays);
-        await updateProjectSchedule(editing.id, day, due, editScope);
+        await updateProjectSchedule(editing.id, day, endDay, editScope, {
+          start: project?.start_date || null, due: project?.due_date || null,
+        });
+      } else if (editing.kind === "task" && canUpdateSchedule(me)) {
+        const task = tasks.find((row) => row.id === editing.id);
+        await patchTaskDates(editing.id, day, endDay, { start: task?.start_date || null, due: task?.due_date || null });
       } else {
         throw new Error("Энэ төрлийг энд засахгүй.");
       }
       setEditing(null);
       toast(mn.toast.saved);
       await refresh();
-      const rows = await listProjects();
-      setProjects(rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        brand: { name: row.brand.name },
-        start_date: row.start_date,
-        due_date: row.due_date,
-      })));
     } catch (error) { catchError(error, toast); }
   }
 
@@ -178,11 +169,6 @@ export function CalendarPage() {
 
   function dayMs(value: string) {
     return new Date(`${value}T12:00:00`).getTime();
-  }
-  function shiftDate(start: string, days: number) {
-    const d = new Date(`${start}T12:00:00`);
-    d.setDate(d.getDate() + days);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
   function dateKey(date: Date) {
@@ -203,14 +189,52 @@ export function CalendarPage() {
     setSelectedDay(null);
   }
 
-  function openItem(item: Item) {
-    if (item.kind === "event" && canUpdateCalendar(me)) setEditing(item);
-    else if (item.kind === "project" && canUpdateSchedule(me)) setEditing(item);
+  function canSchedule(item: Item) {
+    return item.kind === "event" ? canUpdateCalendar(me) : canUpdateSchedule(me) && item.status !== "done";
+  }
+
+  function openItem(item: Item, day: string | null = null) {
+    if (!canSchedule(item)) return;
+    setEditScope("this");
+    setProposedDay(day);
+    setEditing(item);
+  }
+
+  function dropOn(day: string) {
+    if (!draggedItem) return;
+    const offset = Math.round((dayMs(day) - dayMs(draggedItem.day)) / 86400000);
+    openItem(draggedItem.item, shiftDay(calendarDay(draggedItem.item, "start"), offset));
+    setDraggedItem(null);
+    setDropDay(null);
+  }
+
+  function dragItem(item: Item, day: string) {
+    return {
+      draggable: canSchedule(item),
+      onDragStart: (event: React.DragEvent) => {
+        if (!canSchedule(item)) return;
+        event.dataTransfer.setData("text/plain", item.id);
+        setDraggedItem({ item, day });
+      },
+      onDragEnd: () => { setDraggedItem(null); setDropDay(null); },
+    };
+  }
+
+  function dropTarget(day: string) {
+    return {
+      "data-calendar-day": day,
+      onDragOver: (event: React.DragEvent) => {
+        if (!draggedItem) return;
+        event.preventDefault();
+        setDropDay(day);
+      },
+      onDrop: (event: React.DragEvent) => { event.preventDefault(); dropOn(day); },
+    };
   }
 
   const focusKey = dateKey(focusDate());
   const dayItems = useMemo(
-    () => scopedItems.filter((item) => item.start.slice(0, 10) <= focusKey && item.end.slice(0, 10) >= focusKey),
+    () => scopedItems.filter((item) => calendarDay(item, "start") <= focusKey && calendarDay(item, "end") >= focusKey),
     [scopedItems, focusKey],
   );
   const weekCells = useMemo(() => {
@@ -224,13 +248,18 @@ export function CalendarPage() {
       return {
         date,
         key,
-        items: scopedItems.filter((item) => item.start.slice(0, 10) <= key && item.end.slice(0, 10) >= key),
+        items: scopedItems.filter((item) => calendarDay(item, "start") <= key && calendarDay(item, "end") >= key),
       };
     });
   }, [cursor, selectedDay, scopedItems]);
 
   const editDefaults = editing ? toZonedDateTimeInput(editing.start) : null;
   const editEnd = editing ? toZonedDateTimeInput(editing.end) : null;
+  const editDay = editing ? proposedDay || calendarDay(editing, "start") : null;
+  const endDay = editing && editDay ? shiftDay(editDay, Math.max(0, Math.round(
+    (dayMs(calendarDay(editing, "end")) - dayMs(calendarDay(editing, "start"))) / 86400000,
+  ))) : null;
+  const unscheduled = tasks.filter((task) => matches(task.project.brand) && !task.due_date && task.status !== "done");
 
   return (
     <div className="page">
@@ -276,13 +305,13 @@ export function CalendarPage() {
           <WorkloadMatrix />
         </section>
       ) : view === "day" ? (
-        <section className="card">
+        <section className={`card${dropDay === focusKey ? " schedule-drop-target" : ""}`} {...dropTarget(focusKey)}>
           <h2>{focusKey}</h2>
           {dayItems.length === 0 ? <p className="empty">Энэ өдөр бичлэг алга.</p> : (
             <ul className="mementos-widget-list">
               {dayItems.map((item) => (
                 <li key={item.kind + item.id} className={`kind-${item.kind}`}>
-                  <button type="button" className="linkish" onClick={() => openItem(item)}>
+                  <button type="button" className="linkish" onClick={() => openItem(item)} {...dragItem(item, focusKey)}>
                     <strong>{item.title}</strong>
                   </button>
                   <span>{item.start.slice(11, 16) || "—"} · {item.kind}</span>
@@ -297,13 +326,15 @@ export function CalendarPage() {
             <button
               key={cell.key}
               type="button"
-              className={`mementos-week-day${selectedDay === cell.key ? " is-selected" : ""}`}
+              className={`mementos-week-day${selectedDay === cell.key ? " is-selected" : ""}${dropDay === cell.key ? " schedule-drop-target" : ""}`}
+              {...dropTarget(cell.key)}
               onClick={() => { setSelectedDay(cell.key); setView("day"); setCursor(cell.date); }}
             >
               <strong>{weekdaysShort[cell.date.getDay()]} · {cell.date.getDate()}</strong>
               <ul>{cell.items.slice(0, 4).map((item) => (
                 <li key={item.kind + item.id} title={item.title}>
                   <span
+                    {...dragItem(item, cell.key)}
                     role="link"
                     tabIndex={0}
                     onClick={(event) => { event.stopPropagation(); openItem(item); }}
@@ -327,7 +358,8 @@ export function CalendarPage() {
           <button
             key={cell.key}
             type="button"
-            className="day"
+            className={`day${dropDay === cell.key ? " schedule-drop-target" : ""}`}
+            {...dropTarget(cell.key)}
             style={{ opacity: cell.inMonth ? 1 : 0.45, textAlign: "left" }}
             onClick={() => { setSelectedDay(cell.key); setCursor(cell.date); setView("day"); }}
           >
@@ -336,6 +368,7 @@ export function CalendarPage() {
             <ul>{cell.items.map((item) => (
               <li key={item.kind + item.id} className={`kind-${item.kind}`} title={item.title}>
                 <span
+                  {...dragItem(item, cell.key)}
                   role="link"
                   tabIndex={0}
                   onClick={(event) => { event.stopPropagation(); openItem(item); }}
@@ -376,9 +409,19 @@ export function CalendarPage() {
           </form>
         </Modal>
       )}
+      {canUpdateSchedule(me) && unscheduled.length > 0 && (
+        <section>
+          <h3>Хуваарьгүй даалгавар</h3>
+          <ul className="mementos-widget-list">{unscheduled.map((task) => {
+            const item = { kind: "task", id: task.id, title: task.title, start: focusKey + "T00:00:00Z", end: focusKey + "T00:00:00Z", status: task.status };
+            return <li key={task.id}><button className="linkish" type="button" onClick={() => openItem(item, focusKey)}
+              {...dragItem(item, focusKey)}>{task.title}</button></li>;
+          })}</ul>
+        </section>
+      )}
       {editing && editDefaults && editEnd && (
         <Modal
-          title={editing.kind === "project" ? "Төслийн хуваарь" : "Үйл явдал засах"}
+          title={editing.kind === "event" ? "Үйл явдал засах" : editing.title}
           onClose={() => setEditing(null)}
         >
           <form onSubmit={saveEdit} style={{ display: "grid", gap: 10 }}>
@@ -398,13 +441,14 @@ export function CalendarPage() {
             {editing.kind === "project" && (
               <p className="muted">{editing.title} · project.schedule.update шаардлагатай</p>
             )}
-            <Field label={mn.field.date}><input name="day" type="date" required defaultValue={editDefaults.day} /></Field>
+            <Field label={mn.field.start}><input name="day" type="date" required defaultValue={editDay ?? editDefaults.day} /></Field>
+            <Field label={mn.field.due}><input name="end_day" type="date" required defaultValue={endDay ?? editEnd.day} /></Field>
             {editing.kind === "event" ? (
               <>
                 <Field label={mn.field.start}><input name="start" type="time" required defaultValue={editDefaults.time} /></Field>
                 <Field label={mn.field.due}><input name="end" type="time" required defaultValue={editEnd.time} /></Field>
               </>
-            ) : (
+            ) : editing.kind === "project" ? (
               <>
                 <input type="hidden" name="start" value="00:00" />
                 <input type="hidden" name="end" value="23:59" />
@@ -416,7 +460,7 @@ export function CalendarPage() {
                   </select>
                 </Field>
               </>
-            )}
+            ) : null}
             <div className="toolbar">
               <button className="btn" type="submit">{mn.action.save}</button>
               {editing.kind === "event" && canUpdateCalendar(me) && (

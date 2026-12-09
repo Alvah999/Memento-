@@ -5,6 +5,8 @@ import {
   supabaseChangePassword,
   supabaseMe,
   supabaseRegister,
+  supabaseRegistrationPending,
+  supabaseSignupMfaGate,
   supabaseRequestPasswordReset,
   supabaseSignIn,
   supabaseSignOut,
@@ -142,6 +144,7 @@ export async function fetchMe(): Promise<Me | null> {
       return await supabaseMe();
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 400)) {
+        if (await supabaseRegistrationPending().catch(() => false)) return null;
         await supabaseSignOut().catch(() => undefined);
         await clearLegacyDjangoSession();
       }
@@ -153,6 +156,10 @@ export async function fetchMe(): Promise<Me | null> {
   } catch {
     return null;
   }
+}
+
+export async function prepareSignupMfa() {
+  return dataBackend() === "supabase" ? supabaseSignupMfaGate() : null;
 }
 
 export async function signIn(email: string, password: string): Promise<Me> {

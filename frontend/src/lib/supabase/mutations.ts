@@ -3,7 +3,7 @@
  * Call only when dataBackend() === "supabase". Never use service_role here.
  */
 import { ApiError } from "../../api";
-import { getSupabase } from "./client";
+import { materialUploadStorage } from "./client";
 import { mapSupabaseError } from "./errors";
 import { callRpc } from "./rpc";
 import { supabaseMe } from "./services";
@@ -92,6 +92,7 @@ export async function supabaseSendChatMessage(
 
 export async function supabaseCreateTask(input: {
   projectId: string;
+  parentId?: string;
   title: string;
   dueDate: string;
   assigneeId: string;
@@ -100,8 +101,9 @@ export async function supabaseCreateTask(input: {
   startDate?: string | null;
   estimatedHours?: string | number;
 }): Promise<{ id: string }> {
-  return rpc("rpc_create_task", {
+  return rpc(input.parentId ? "rpc_create_task_in_hierarchy" : "rpc_create_task", {
     p_project_id: input.projectId,
+    ...(input.parentId ? { p_parent_id: input.parentId } : {}),
     p_title: input.title,
     p_due_date: input.dueDate,
     p_assignee_id: input.assigneeId,
@@ -426,29 +428,14 @@ export async function supabaseUploadAttachment(
     throw new DOMException("Aborted", "AbortError");
   }
 
-  const client = getSupabase();
   const signal = options.signal;
-  const uploadPromise = client.storage.from("materials").upload(meta.storage_path, file, {
+  const uploadPromise = materialUploadStorage(signal).upload(meta.storage_path, file, {
     upsert: false,
     contentType: file.type || undefined,
   });
-  let abortWait: Promise<never> | null = null;
-  if (signal) {
-    abortWait = new Promise((_, reject) => {
-      if (signal.aborted) {
-        reject(new DOMException("Aborted", "AbortError"));
-        return;
-      }
-      signal.addEventListener(
-        "abort",
-        () => reject(new DOMException("Aborted", "AbortError")),
-        { once: true },
-      );
-    });
-  }
   let result: Awaited<typeof uploadPromise>;
   try {
-    result = abortWait ? await Promise.race([uploadPromise, abortWait]) : await uploadPromise;
+    result = await uploadPromise;
   } catch (error) {
     await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
     throw error;

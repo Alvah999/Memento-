@@ -26,6 +26,18 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/not_member/i.test(message)) {
     throw new ApiError(422, "Хариуцагч төслийн гишүүн байх ёстой.", "not_member");
   }
+  if (message === "edit_conflict") {
+    throw new ApiError(409, "Өгөгдөл өөрчлөгдсөн. Шинэ хувилбарыг ачаална уу.", message);
+  }
+  if (message === "schedule_conflict") {
+    throw new ApiError(422, "Төслийн хугацаанаас гарах даалгавар байна.", message);
+  }
+  if (message === "signup_authenticator_required") {
+    throw new ApiError(422, "Бүртгэлийг батлахаас өмнө хэрэглэгч баталгаажуулагчаа тохируулна.", message);
+  }
+  if (message === "invalid_subtask_parent") {
+    throw new ApiError(422, "Дэд ажлын үндсэн даалгавар буруу байна.", message);
+  }
   if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
     throw new ApiError(422, "Өгөгдөл буруу.");
   }

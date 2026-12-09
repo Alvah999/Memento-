@@ -76,6 +76,20 @@ async function registrationGateMessage(): Promise<string> {
   return "Идэвхтэй бүртгэл алга.";
 }
 
+export async function supabaseRegistrationPending(): Promise<boolean> {
+  const { data, error } = await getSupabase().rpc("rpc_registration_status");
+  return !error && (data as { status?: string } | null)?.status === "pending";
+}
+
+export async function supabaseSignupMfaGate() {
+  const { data } = await getSupabase().auth.getSession();
+  if (!data.session?.user.email_confirmed_at || !(await supabaseRegistrationPending())) return null;
+  const { supabaseMfaStatus, supabaseMfaStartEnroll } = await import("./mfa");
+  const status = await supabaseMfaStatus();
+  if (status.enrolled || status.aal === "aal2") return null;
+  return { kind: "enroll" as const, status, enroll: await supabaseMfaStartEnroll() };
+}
+
 function mapAuthSignInError(error: { message?: string; code?: string; status?: number }): ApiError {
   const code = (error.code || "").toLowerCase();
   const message = error.message || "";
@@ -125,6 +139,9 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
   }
   try {
     const me = await supabaseMe();
+    if (me.permissions.client) {
+      throw new ApiError(403, "Workspace access is restricted to staff.", "workspace_client_excluded");
+    }
     // Session MFA for all roles: enroll once / challenge to aal2 before workspace.
     const { ensureSessionMfa } = await import("./mfa");
     await ensureSessionMfa(me);
@@ -136,6 +153,12 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
       // Keep the password session so Login can complete enroll/challenge.
       throw error;
     }
+    if (error instanceof ApiError && error.code === "workspace_client_excluded") {
+      await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
+      throw error;
+    }
+    const signupGate = await supabaseSignupMfaGate().catch(() => null);
+    if (signupGate) throw new MfaSessionPendingError(signupGate, undefined, true);
     const message = await registrationGateMessage();
     await recordLoginAttempt(normalizedEmail, false);
     await getSupabase().auth.signOut().catch(() => undefined);
@@ -197,6 +220,7 @@ export async function supabaseRegister(payload: {
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
     options: {
+      emailRedirectTo: typeof window !== "undefined" ? window.location.origin + "/login?mode=signup-mfa" : undefined,
       data: {
         first_name: payload.first_name.trim(),
         last_name: payload.last_name.trim(),
@@ -219,7 +243,6 @@ export async function supabaseRegister(payload: {
     const { data: reg, error: regError } = await getSupabase().rpc("rpc_submit_registration", {
       p_phone: (payload.phone || "").trim(),
     });
-    await getSupabase().auth.signOut().catch(() => undefined);
     if (regError) mapSupabaseError(regError);
     const message =
       (reg as { message?: string } | null)?.message ||
@@ -271,7 +294,7 @@ export type TaskListRow = {
   status: string;
   overdue: boolean;
   assignee: { name: string; id?: string };
-  project: { brand: string; id?: string; name?: string };
+  project: { brand: string; id?: string; name?: string; status?: string; archived?: boolean };
 };
 
 export type DashboardSummary = {
@@ -377,7 +400,7 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   let query = client
     .from("tasks")
     .select(
-      "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, projects(id, name, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name)",
+      "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, projects(id, name, status, archived, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name)",
     )
     .is("parent_id", null)
     .eq("archived", false)
@@ -393,7 +416,7 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   if (error) mapSupabaseError(error);
   return ((data || []) as Record<string, unknown>[]).map((row) => {
     const project = row.projects as
-      | { id?: string; name?: string; brands?: { name?: string } | null }
+      | { id?: string; name?: string; status?: string; archived?: boolean; brands?: { name?: string } | null }
       | null;
     const profile = row.profiles as { id?: string; first_name?: string; last_name?: string } | null;
     const due = (row.due_date as string | null) || "";
@@ -415,6 +438,8 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
         id: project?.id,
         name: project?.name,
         brand: project?.brands?.name || "",
+        status: project?.status,
+        archived: project?.archived,
       },
     };
   });

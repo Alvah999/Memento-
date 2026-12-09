@@ -195,7 +195,11 @@ export async function supabaseMfaPrepareGate(): Promise<MfaGateNeed> {
 export class MfaSessionPendingError extends ApiError {
   gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>;
   me?: import("../../api").Me;
-  constructor(gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>, me?: import("../../api").Me) {
+  constructor(
+    gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>,
+    me?: import("../../api").Me,
+    readonly signup = false,
+  ) {
     super(
       428,
       gate.kind === "enroll" ? "MFA enrollment required." : "MFA verification required.",

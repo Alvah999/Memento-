@@ -159,9 +159,20 @@ class Project(models.Model):
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="recurrence_children"
     )
     recurrence_occurrence_date = models.DateField(null=True, blank=True)
+    intake_fingerprint = models.CharField(max_length=64, blank=True, default="", editable=False)
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class ProjectIntakeDraft(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    version = models.PositiveBigIntegerField()
+    payload = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["organization", "owner"], name="unique_project_intake_draft")]
 
 
 class ProjectMember(models.Model):
@@ -179,6 +190,7 @@ class Task(models.Model):
     id = models.UUIDField(primary_key=True, default=uid, editable=False)
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="tasks")
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.CASCADE, related_name="subtasks")
+    sort_order = models.PositiveIntegerField(default=0)
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     status = models.CharField(max_length=20, default="todo")

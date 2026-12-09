@@ -33,6 +33,47 @@ import {
 } from "../lib/authz";
 import { ReportEditor } from "../components/ReportEditor";
 import { Field, Modal, Status } from "../ui";
+import { useLocale } from "../lib/i18n";
+import { getKpiReportRating, saveKpiReportRating, type KpiReportRating } from "../lib/workspace";
+
+function ReportKpiRating({ id }: { id: string }) {
+  const { locale } = useLocale();
+  const mnLocale = locale === "mn";
+  const label = mnLocale ? "Гүйцэтгэлийн үнэлгээ" : "KPI rating";
+  const [rating, setRating] = useState<KpiReportRating | null>();
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getKpiReportRating(id).then((result) => { if (live) setRating(result); })
+      .catch((reason) => { if (live) setError(reason.message); });
+    return () => { live = false; };
+  }, [id]);
+  if (rating === undefined) return error ? <p role="alert">{error}</p> : null;
+  return <form className="toolbar workspace-form" onChange={() => setSaved(false)} onSubmit={async (event) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const selected = fields.get("rating"), scope = fields.get("scope");
+    if ((selected !== "positive" && selected !== "negative") || (scope !== "staff" && scope !== "project")) return;
+    setBusy(true); setError("");
+    try { await saveKpiReportRating(id, { rating: selected, scope }); setSaved(true); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }}>
+    <label>{label}<select name="rating" defaultValue={rating?.rating || ""} required>
+      <option value="">—</option><option value="positive">{mnLocale ? "Эерэг" : "Positive"}</option>
+      <option value="negative">{mnLocale ? "Сөрөг" : "Negative"}</option>
+    </select></label>
+    <label>{mnLocale ? "Хамрах хүрээ" : "Scope"}<select name="scope" defaultValue={rating?.scope || "staff"}>
+      <option value="staff">{mnLocale ? "Ажилтан" : "Employee"}</option>
+      <option value="project">{mnLocale ? "Төсөл" : "Project"}</option>
+    </select></label>
+    <button className="btn" disabled={busy}>{mnLocale ? "Хадгалах" : "Save"}</button>
+    {saved && <span role="status">{mnLocale ? "Хадгалсан" : "Saved"}</span>}
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
 
 const kinds = [
   ["projects", mn.nav.projects],
@@ -532,6 +573,10 @@ export function ReportsPage() {
                     </>
                   )}
                 </div>
+
+                {dataBackend() === "supabase" && detail?.kind === "work" && detail.status === "approved" &&
+                  detail.task_id && detail.author_id !== me?.id && canApproveWorkReport(me) &&
+                  <ReportKpiRating key={detail.id} id={detail.id} />}
 
                 {detail && detail.versions?.length > 0 && (
                   <details className="report-history">

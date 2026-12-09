@@ -9,6 +9,13 @@ export const projects = {
   members: "Багийн гишүүд",
   deadline: "Дуусах хугацаа",
   myWork: "Миний ажлууд",
+  draftSaved: "Ноорог хадгалагдсан",
+  reloadDraft: "Нооргийг дахин ачаалах",
+  parentTask: "Үндсэн ажил",
+  reorderTask: "Байрлуулах · Shift дарж дэд ажил болгох",
+  moveUp: "Дээш зөөх",
+  moveDown: "Доош зөөх",
+  removeTaskRow: "Мөр арилгах",
   views: {
     table: "Хүснэгт",
     kanban: "Канбан",

@@ -1,5 +1,6 @@
 export const tasks = {
   title: "Tasks",
+  addSubtask: "Add subtask",
   status: {
     todo: "To do",
     in_progress: "In progress",

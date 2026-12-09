@@ -7,6 +7,7 @@ import {
   clearPasswordRecovery,
   isPasswordRecoveryPending,
   markPasswordRecovery,
+  prepareSignupMfa,
   registerAccount,
   requestPasswordReset,
   signIn,
@@ -21,6 +22,7 @@ import {
 import { tryGetSupabase } from "../lib/supabase/client";
 import {
   MfaSessionPendingError,
+  supabaseMfaStatus,
   supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
   type MfaGateNeed,
@@ -28,7 +30,7 @@ import {
 import { MfaGateModal } from "../components/MfaGateModal";
 import { useApp } from "../App";
 import { useT } from "../lib/i18n";
-import type { Me } from "../api";
+import { ApiError, type Me } from "../api";
 
 type AuthMode = "login" | "register" | "forgot" | "recovery";
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
@@ -48,10 +50,11 @@ function readFormString(form: FormData, key: string): string {
 
 function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const routeMode = useRouteAuthMode();
+  const resumeSignup = new URLSearchParams(useLocation().search).get("mode") === "signup-mfa";
   const [mode, setMode] = useState<AuthMode>(() =>
     isPasswordRecoveryPending() ? "recovery" : forcedMode || routeMode,
   );
-  const { refresh } = useApp();
+  const { me, refresh } = useApp();
   const navigate = useNavigate();
   const t = useT();
 
@@ -71,6 +74,28 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [pendingMe, setPendingMe] = useState<Me | null>(null);
+  const [pendingRecoveryPassword, setPendingRecoveryPassword] = useState<string | null>(null);
+  const [signupMfa, setSignupMfa] = useState(false);
+
+  useEffect(() => {
+    if (!resumeSignup || isPasswordRecoveryPending()) return;
+    let cancelled = false;
+    // Defer until auth has consumed the email confirmation callback.
+    const timer = window.setTimeout(() => {
+      void prepareSignupMfa().then((gate) => {
+        if (!cancelled && gate) {
+          setSignupMfa(true);
+          setMfaGate(gate);
+        }
+      }).catch((error: unknown) => {
+        if (!cancelled) setError(error instanceof Error ? error.message : String(error));
+      });
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [resumeSignup]);
 
   useEffect(() => {
     // Keep forgot/recovery panels until the user navigates away.
@@ -189,22 +214,34 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       if (err instanceof MfaSessionPendingError) {
         // Password accepted; complete enroll/challenge before workspace entry.
         setPendingMe(err.me || null);
+        setSignupMfa(err.signup);
         setMfaGate(err.gate);
         setMfaCode("");
         setBusy(false);
         return;
       }
-      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+      setError(
+        err instanceof Error && !(err instanceof ApiError && err.code === "workspace_client_excluded")
+          ? err.message
+          : t("auth.loginFailed"),
+      );
       setBusy(false);
     }
   }
 
   async function finishLogin(me: Me) {
+    if (me.permissions.client) {
+      await signOut();
+      await refresh();
+      setError(t("auth.loginFailed"));
+      setBusy(false);
+      return;
+    }
     await refresh();
     setUnlocked(true);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 520));
-    navigate(me.permissions.client ? "/portal" : "/");
+    navigate("/");
   }
 
   async function completeLoginMfa() {
@@ -215,10 +252,22 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       if (mfaGate.kind === "enroll") {
         await supabaseMfaVerifyEnroll(mfaGate.enroll.factorId, mfaCode);
       } else {
-        await supabaseMfaVerifyChallenge(mfaCode);
+        await supabaseMfaVerifyChallenge(mfaCode, mfaGate.status.factorId ?? undefined);
       }
       setMfaGate(null);
       setMfaCode("");
+      if (signupMfa) {
+        setSignupMfa(false);
+        setMessage(t("auth.pendingApproval"));
+        setBusy(false);
+        return;
+      }
+      if (pendingRecoveryPassword !== null) {
+        setPendingRecoveryPassword(null);
+        await finishPasswordRecovery(pendingRecoveryPassword);
+        setBusy(false);
+        return;
+      }
       // Re-run sign-in path via refresh after AAL2 — me already active.
       const { fetchMe } = await import("../lib/auth");
       const me = pendingMe || (await fetchMe());
@@ -235,6 +284,11 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   async function cancelLoginMfa() {
     setMfaGate(null);
     setMfaCode("");
+    if (pendingRecoveryPassword !== null) {
+      setPendingRecoveryPassword(null);
+      return;
+    }
+    setSignupMfa(false);
     setPendingMe(null);
     await signOut().catch(() => undefined);
     setBusy(false);
@@ -274,6 +328,12 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
         password: nextPassword,
         password_confirm: confirm,
       });
+      const gate = await prepareSignupMfa();
+      if (gate) {
+        setSignupMfa(true);
+        setMfaGate(gate);
+        return;
+      }
       // Approval message only — do not play door-unlock / login success animation.
       setMessage(result.message || t("auth.pendingApproval"));
       setUnlocked(false);
@@ -324,19 +384,29 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     setError("");
     setBusy(true);
     try {
-      await updatePasswordAfterRecovery(nextPassword);
-      clearPasswordRecovery();
-      // Stay on recovery success panel — do not flip to login (mode effect clears message).
-      setMessage(t("auth.passwordUpdated"));
-      await refresh();
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 480));
-      navigate("/");
+      const status = await supabaseMfaStatus();
+      if (status.factorId && status.aal !== "aal2") {
+        setPendingRecoveryPassword(nextPassword);
+        setMfaGate({ kind: "challenge", status });
+        setMfaCode("");
+        return;
+      }
+      await finishPasswordRecovery(nextPassword);
     } catch (err) {
       setError(authCatchMessage(err, "auth.loginFailed"));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function finishPasswordRecovery(password: string) {
+    await updatePasswordAfterRecovery(password);
+    clearPasswordRecovery();
+    setMessage(t("auth.passwordUpdated"));
+    await refresh();
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    await new Promise((resolve) => window.setTimeout(resolve, reduce ? 0 : 480));
+    navigate("/");
   }
 
   const doorMode = mode === "register" ? "register" : "login";
@@ -350,7 +420,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
           : t("auth.welcome");
 
   return (
-    <LivingDoorLayout mode={doorMode} unlocked={unlocked} tone={tone}>
+    <LivingDoorLayout mode={doorMode} unlocked={unlocked} tone={tone} showOpening={mode === "login" && !me}>
       <h1 className="ld-title">{title}</h1>
       {mode === "login" ? <p className="ld-intro">{t("auth.loginIntro")}</p> : null}
       {mode === "register" ? <p className="ld-intro">{t("auth.registerIntro")}</p> : null}
@@ -435,6 +505,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
           </div>
 
           {error ? <p id="auth-error" role="alert" className="ld-error">{error}</p> : null}
+          {message ? <p role="status" className="ld-success">{message}</p> : null}
 
           <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>
             {busy ? t("auth.signingIn") : unlocked ? t("auth.unlocked") : t("auth.openDoor")}

@@ -1,5 +1,6 @@
 import { ApiError, api, apiUrl, download, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
+import { callRpc } from "./supabase/rpc";
 import {
   supabaseCalendarFeed,
   supabaseCreateCalendarEvent,
@@ -42,6 +43,8 @@ import {
   supabaseGetTaskDetail,
   supabaseListPeople,
   supabasePatchTaskDates,
+  supabasePatchTaskTitle,
+  supabasePatchTaskField,
   supabaseRemoveProjectMember,
   supabaseToggleChecklist,
   type BrandDetail,
@@ -343,9 +346,15 @@ export async function updateProjectSchedule(
   startDate: string,
   dueDate: string,
   scope: "this" | "future" | "all" = "this",
+  previous?: { start: string | null; due: string | null },
 ): Promise<void> {
   if (dataBackend() === "supabase") {
-    if (scope === "this") {
+    if (scope === "this" && previous) {
+      await callRpc("rpc_move_project_dates", {
+        p_project_id: projectId, p_start: startDate, p_due: dueDate,
+        p_previous_start: previous.start, p_previous_due: previous.due,
+      });
+    } else if (scope === "this") {
       await supabaseProjectAction(projectId, "update-schedule", {
         start_date: startDate,
         due_date: dueDate,
@@ -357,8 +366,16 @@ export async function updateProjectSchedule(
   }
   await api(`/projects/${projectId}/update-schedule/`, {
     method: "POST",
-    body: { start_date: startDate, due_date: dueDate },
+    body: { start_date: startDate, due_date: dueDate, previous_schedule: previous },
   });
+}
+
+export async function editProjectField(id: string, field: "name" | "description", value: string, previous: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await callRpc("rpc_edit_project_field", { p_project_id: id, p_field: field, p_value: value, p_previous: previous });
+  } else {
+    await api(`/projects/${id}/`, { method: "PATCH", body: { field, value, previous } });
+  }
 }
 
 export async function getReportTable(kind: string): Promise<{ header: string[]; rows: string[][] }> {
@@ -617,6 +634,7 @@ export async function createTask(input: Record<string, FormDataEntryValue | null
   if (dataBackend() === "supabase") {
     await supabaseCreateTask({
       projectId: String(input.project_id || ""),
+      parentId: input.parent_id ? String(input.parent_id) : undefined,
       title: String(input.title || ""),
       dueDate: String(input.due_date || ""),
       assigneeId: String(input.primary_assignee_id || ""),
@@ -628,6 +646,32 @@ export async function createTask(input: Record<string, FormDataEntryValue | null
     return;
   }
   await api("/tasks/", { method: "POST", body: input });
+}
+
+export async function patchTaskTitle(taskId: string, title: string): Promise<void> {
+  if (dataBackend() === "supabase") return supabasePatchTaskTitle(taskId, title);
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { title } });
+}
+
+export async function patchTaskField(
+  taskId: string, field: "title" | "description" | "priority", value: string, previous: string,
+): Promise<void> {
+  if (dataBackend() === "supabase") return supabasePatchTaskField(taskId, field, value, previous);
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { [field]: value, previous_field: { field, value: previous } } });
+}
+
+export async function moveTaskTree(taskId: string, parent: string | null, before: string | null,
+  previous: { parent: string | null; order: number }): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await callRpc("rpc_move_task_tree", {
+      p_task_id: taskId, p_parent_id: parent, p_before_id: before,
+      p_previous_parent: previous.parent, p_previous_order: previous.order,
+    });
+  } else {
+    await api(`/tasks/${taskId}/tree/`, { method: "POST", body: {
+      parent_id: parent, before_id: before, previous_parent: previous.parent, previous_order: previous.order,
+    } });
+  }
 }
 
 export async function startTask(taskId: string): Promise<void> {
@@ -820,12 +864,14 @@ export async function getTaskDetail(taskId: string): Promise<TaskDetail> {
   return api(`/tasks/${taskId}/`);
 }
 
-export async function patchTaskDates(taskId: string, start: string | null, due: string): Promise<void> {
+export async function patchTaskDates(
+  taskId: string, start: string | null, due: string, previous?: { start: string | null; due: string | null },
+): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabasePatchTaskDates(taskId, start, due);
+    await supabasePatchTaskDates(taskId, start, due, previous);
     return;
   }
-  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { start_date: start, due_date: due } });
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { start_date: start, due_date: due, previous_schedule: previous } });
 }
 
 export async function toggleChecklistItem(taskId: string, itemId: string, isDone: boolean): Promise<void> {
@@ -933,7 +979,7 @@ export async function listPeople(): Promise<{ results: PersonRow[]; teams: TeamR
 export async function listDirectoryPeople(opts?: {
   projectId?: string | null;
   brandId?: string | null;
-}): Promise<{ id: string; name: string }[]> {
+}): Promise<{ id: string; name: string; role?: string }[]> {
   if (dataBackend() === "supabase") return supabaseDirectoryPeople(opts);
   if (opts?.projectId) {
     const data = await api<{ people: { id: string; name: string }[] }>(

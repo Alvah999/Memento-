@@ -22,6 +22,8 @@ function personName(profile: { first_name?: string; last_name?: string } | null 
 
 export type TaskDetail = {
   id: string;
+  parent_id: string | null;
+  sort_order: number;
   title: string;
   description: string;
   status: string;
@@ -34,7 +36,7 @@ export type TaskDetail = {
   assignee: { id: string; name: string };
   checklist: { id: string; title: string; is_done: boolean; required: boolean }[];
   comments: { id: string; body: string; author: { name: string }; created_at: string }[];
-  subtasks: { id: string; title: string; status: string }[];
+  subtasks: { id: string; title: string; status: string; sort_order: number }[];
   can_edit: boolean;
 };
 
@@ -42,7 +44,7 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
   const me = await supabaseMe();
   const { data, error } = await from("tasks")
     .select(
-      "id, title, description, status, priority, start_date, due_date, estimated_hours, primary_assignee_id, project_id, projects(id, name, brands(name)), assignee:profiles!tasks_primary_assignee_id_fkey(id, first_name, last_name)",
+      "id, parent_id, sort_order, title, description, status, priority, start_date, due_date, estimated_hours, primary_assignee_id, project_id, projects(id, name, brands(name)), assignee:profiles!tasks_primary_assignee_id_fkey(id, first_name, last_name)",
     )
     .eq("id", taskId)
     .maybeSingle();
@@ -61,10 +63,12 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
         .eq("task_id", taskId)
         .order("created_at"),
       from("tasks")
-        .select("id, title, status")
+        .select("id, title, status, sort_order")
         .eq("parent_id", taskId)
         .eq("archived", false)
-        .order("created_at"),
+        .order("sort_order")
+        .order("created_at")
+        .order("id"),
     ]);
   if (cErr) mapSupabaseError(cErr);
   if (mErr) mapSupabaseError(mErr);
@@ -83,6 +87,8 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
 
   return {
     id: String(row.id),
+    parent_id: row.parent_id ? String(row.parent_id) : null,
+    sort_order: Number(row.sort_order || 0),
     title: String(row.title || ""),
     description: String(row.description || ""),
     status,
@@ -119,6 +125,7 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
       id: String(item.id),
       title: String(item.title || ""),
       status: String(item.status || ""),
+      sort_order: Number(item.sort_order || 0),
     })),
     can_edit: canEdit,
   };
@@ -128,11 +135,31 @@ export async function supabasePatchTaskDates(
   taskId: string,
   start: string | null,
   due: string,
+  previous?: { start: string | null; due: string | null },
 ): Promise<void> {
-  const { error } = await from("tasks")
-    .update({ start_date: start || null, due_date: due })
-    .eq("id", taskId);
+  let query = from("tasks").update({ start_date: start || null, due_date: due }).eq("id", taskId);
+  if (previous) {
+    query = previous.start ? query.eq("start_date", previous.start) : query.is("start_date", null);
+    query = previous.due ? query.eq("due_date", previous.due) : query.is("due_date", null);
+  }
+  const { data, error } = await query.select("id").maybeSingle();
   if (error) mapSupabaseError(error);
+  if (!data) throw new ApiError(409, "Хуваарь өөрчлөгдсөн эсвэл засах эрхгүй.", "edit_conflict");
+}
+
+export async function supabasePatchTaskTitle(taskId: string, title: string): Promise<void> {
+  const { data, error } = await from("tasks").update({ title }).eq("id", taskId).select("id").maybeSingle();
+  if (error) mapSupabaseError(error);
+  if (!data) throw new ApiError(403, "Даалгавар засах эрхгүй.");
+}
+
+export async function supabasePatchTaskField(
+  taskId: string, field: "title" | "description" | "priority", value: string, previous: string,
+): Promise<void> {
+  const { data, error } = await from("tasks").update({ [field]: value }).eq("id", taskId)
+    .eq(field, previous).select("id").maybeSingle();
+  if (error) mapSupabaseError(error);
+  if (!data) throw new ApiError(409, "Даалгавар өөрчлөгдсөн эсвэл засах эрхгүй.", "edit_conflict");
 }
 
 export async function supabaseToggleChecklist(itemId: string, isDone: boolean): Promise<void> {
@@ -546,7 +573,7 @@ export async function supabaseListPeople(): Promise<{ results: PersonRow[]; team
 export async function supabaseDirectoryPeople(opts?: {
   projectId?: string | null;
   brandId?: string | null;
-}): Promise<{ id: string; name: string }[]> {
+}): Promise<{ id: string; name: string; role?: string }[]> {
   if (opts?.projectId || opts?.brandId) {
     return supabaseProjectEligiblePeople(opts);
   }

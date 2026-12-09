@@ -13,10 +13,11 @@ import {
 import { registerSessionMfaElevator } from "./lib/supabase/mfaAssurance";
 import {
   Briefcase,
-  Building2,
-  ChevronDown,
+  Clock3,
+  BarChart3,
+  Wrench,
   ClipboardCheck,
-  FileBarChart2,
+  FolderOpen,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -53,13 +54,14 @@ import { CalendarPage } from "./pages/Calendar";
 import { ChatsPage } from "./pages/Chats";
 import { FilesPage } from "./pages/Files";
 import { PeoplePage } from "./pages/People";
+import { EquipmentPage } from "./pages/Equipment";
+import { AttendancePage, KpiPage } from "./pages/Attendance";
 import { FinancePage } from "./pages/Finance";
 import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
 import { AdminConsole } from "./pages/admin/AdminConsole";
 import { NotificationsPage } from "./pages/Notifications";
-import { PortalPage } from "./pages/Portal";
-import { canDecideApprovals, canManage, canSeeReports, isInternal } from "./lib/authz";
+import { canDecideApprovals, isInternal } from "./lib/authz";
 import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; shortLabel?: string; icon: LucideIcon; end?: boolean };
@@ -73,33 +75,26 @@ type NavDef = {
   visible?: (me: Me) => boolean;
 };
 
-/** Workspace primaries — Materials stay inside projects, not the sidebar. */
-
 const WORKSPACE_NAV: NavDef[] = [
   { path: "/", labelKey: "nav.dashboard", shortLabelKey: "nav.home", icon: LayoutDashboard, end: true },
-  { path: "/projects", labelKey: "nav.projects", shortLabelKey: "nav.projectsShort", icon: Briefcase },
+  { path: "/projects", labelKey: "nav.projectWork", shortLabelKey: "nav.projectsShort", icon: Briefcase },
   { path: "/chats", labelKey: "nav.chats", shortLabelKey: "nav.chat", icon: MessageSquare },
+  { path: "/files", labelKey: "nav.materials", icon: FolderOpen },
+  { path: "/equipment", labelKey: "nav.equipment", icon: Wrench, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
 ];
 
-/** Management section — collapsible, permission-aware. */
-const MANAGEMENT_NAV: NavDef[] = [
+const TEAM_NAV: NavDef[] = [
+  { path: "/people", labelKey: "nav.people", icon: Users, visible: isInternal },
+  { path: "/attendance", labelKey: "nav.attendance", icon: Clock3, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
+  { path: "/kpi", labelKey: "nav.kpi", icon: BarChart3, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
+];
+
+const SETTINGS_NAV: NavDef[] = [
   {
     path: "/admin/overview",
     labelKey: "nav.adminControl",
     icon: Shield,
     visible: (me) => me.role === "super_admin",
-  },
-  {
-    path: "/people",
-    labelKey: "nav.teamMembers",
-    icon: Users,
-    visible: (me) => canManage(me) || isInternal(me),
-  },
-  {
-    path: "/reports",
-    labelKey: "nav.reports",
-    icon: FileBarChart2,
-    visible: (me) => canSeeReports(me),
   },
   {
     path: "/settings",
@@ -164,7 +159,6 @@ export function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
-          <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
           <Route path="/admin/*" element={<Guard><AdminConsole /></Guard>} />
           <Route path="/control/*" element={<ControlToAdminRedirect />} />
           <Route path="/*" element={<Guard><Shell /></Guard>} />
@@ -182,12 +176,14 @@ function ControlToAdminRedirect() {
   return <Navigate to={`/admin/${rest}${search}${hash}`} replace />;
 }
 
-function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
+function Guard({ children }: { children: ReactNode }) {
   const { me, refresh, toast } = useApp();
   const t = useT();
+  const isClient = me?.permissions.client ?? false;
   const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaCheckFailed, setMfaCheckFailed] = useState(false);
   /** Block workspace until session AAL2 is confirmed — prevents aal1 race on first paint. */
   const [mfaReady, setMfaReady] = useState(() => dataBackend() !== "supabase");
   const elevatorsRef = useRef<{
@@ -196,7 +192,8 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
   }>({ resolve: null, reject: null });
 
   useEffect(() => {
-    if (!me || dataBackend() !== "supabase") {
+    setMfaCheckFailed(false);
+    if (!me || isClient || dataBackend() !== "supabase") {
       setMfaGate(null);
       setMfaReady(true);
       registerSessionMfaElevator(null);
@@ -217,7 +214,8 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
           setMfaReady(false);
           return;
         }
-        setMfaReady(true);
+        setMfaCheckFailed(true);
+        catchError(error, toast);
       });
 
     registerSessionMfaElevator(async () => {
@@ -238,7 +236,7 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
       elevatorsRef.current = { resolve: null, reject: null };
       pending?.(new ApiError(403, "MFA verification cancelled.", "mfa_required"));
     };
-  }, [me?.id, me?.role]);
+  }, [me?.id, me?.role, isClient]);
 
   async function completeSessionMfa() {
     if (!mfaGate) return;
@@ -276,7 +274,8 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
 
   if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
   if (!me) return <Navigate to="/login" replace />;
-  if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
+  if (isClient) return <Navigate to="/login" replace />;
+  if (mfaCheckFailed) return <Navigate to="/login" replace />;
   return (
     <>
       {mfaGate && (
@@ -324,28 +323,11 @@ function Shell() {
     try { return window.localStorage.getItem("mementos.sidebar.collapsed") === "1"; }
     catch { return false; }
   });
-  const [mgmtOpen, setMgmtOpen] = useState<boolean>(() => {
-    try {
-      const saved = window.localStorage.getItem("mementos.nav.management");
-      if (saved === "0") return false;
-      if (saved === "1") return true;
-    } catch { /* Private session. */ }
-    return false;
-  });
 
   function toggleCollapsed() {
     setCollapsed((current) => {
       const next = !current;
       try { window.localStorage.setItem("mementos.sidebar.collapsed", next ? "1" : "0"); }
-      catch { /* Storage may be disabled. */ }
-      return next;
-    });
-  }
-
-  function toggleManagement() {
-    setMgmtOpen((current) => {
-      const next = !current;
-      try { window.localStorage.setItem("mementos.nav.management", next ? "1" : "0"); }
       catch { /* Storage may be disabled. */ }
       return next;
     });
@@ -358,10 +340,8 @@ function Shell() {
   if (!me) return null;
 
   const workspace = mapNav(WORKSPACE_NAV, me, t);
-  const management = mapNav(MANAGEMENT_NAV, me, t);
-  const mgmtActive = management.some((item) =>
-    item.path === "/" ? location.pathname === "/" : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`),
-  );
+  const team = mapNav(TEAM_NAV, me, t);
+  const settings = mapNav(SETTINGS_NAV, me, t);
   const iconOnly = collapsed;
 
   async function onSearch(value: string) {
@@ -399,10 +379,8 @@ function Shell() {
   }
 
   const bottomItems: NavItem[] = [
-    ...workspace,
-    ...(management.length
-      ? [{ path: management[0].path, label: t("nav.management"), shortLabel: t("nav.management"), icon: Building2 }]
-      : []),
+    ...workspace.slice(0, 4),
+    settings[settings.length - 1],
   ];
 
   return (
@@ -445,33 +423,15 @@ function Shell() {
         </div>
 
         <nav aria-label={t("nav.workspace")}>
-          <p className="nav-section-label">{t("nav.workspace")}</p>
-          {workspace.map((item) => renderLink(item))}
+          {renderLink(workspace[0])}
+          <hr className="workspace-nav-divider" aria-hidden="true" />
+          {workspace.slice(1, 4).map(renderLink)}
+          {workspace.slice(4).map(renderLink)}
+          {team.length > 0 && <hr className="workspace-nav-divider" aria-hidden="true" />}
+          {team.map(renderLink)}
         </nav>
 
-        {management.length > 0 && (
-          <div className={`nav-group${mgmtOpen || mgmtActive ? " open" : ""}`}>
-            <button
-              type="button"
-              className={`nav-group-toggle${mgmtActive ? " active" : ""}`}
-              aria-expanded={mgmtOpen || mgmtActive}
-              aria-label={t("nav.management")}
-              onClick={toggleManagement}
-              title={t("nav.management")}
-            >
-              <span className="nav-label">
-                <Building2 size={16} strokeWidth={1.9} aria-hidden="true" />
-                <span className="nav-text">{t("nav.management")}</span>
-              </span>
-              <ChevronDown size={16} className="nav-chevron" aria-hidden="true" />
-            </button>
-            {(mgmtOpen || mgmtActive) && (
-              <div className="nav-group-panel" role="group" aria-label={t("nav.management")}>
-                {management.map((item) => renderLink(item))}
-              </div>
-            )}
-          </div>
-        )}
+        <nav className="workspace-nav-settings" aria-label={t("nav.settings")}>{settings.map(renderLink)}</nav>
 
         <div className="mementos-account" title={t("nav.account")}>
           <div className="mementos-avatar" aria-hidden="true">{me.name.trim().slice(0, 1).toUpperCase()}</div>
@@ -567,6 +527,11 @@ function Shell() {
           <Route path="/files" element={<FilesPage />} />
           <Route path="/crm" element={<CrmPage />} />
           <Route path="/people" element={<PeoplePage />} />
+          {dataBackend() === "supabase" && <>
+            <Route path="/equipment" element={<EquipmentPage />} />
+            <Route path="/attendance" element={<AttendancePage />} />
+            <Route path="/kpi" element={<KpiPage />} />
+          </>}
           <Route path="/finance" element={<FinancePage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
@@ -581,8 +546,7 @@ function Shell() {
           const active =
             item.path === "/"
               ? location.pathname === "/"
-              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
-                || (item.label === t("nav.management") && mgmtActive);
+              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
           return (
             <NavLink
               key={`bottom-${item.path}`}

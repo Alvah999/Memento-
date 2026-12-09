@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useBrand } from "../brand";
 import {
   addChecklistItem,
@@ -14,7 +14,9 @@ import {
   listPeople,
   listProjects,
   listTasks,
+  moveTaskTree,
   patchTaskDates,
+  patchTaskField,
   reassignTask,
   startTask,
   submitTaskReview,
@@ -24,12 +26,15 @@ import {
 import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { canAssignTasks, canUpdateSchedule } from "../lib/authz";
+import { useT } from "../lib/i18n";
 import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
 import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
+import { InlineField } from "../components/InlineField";
 import { Field, Modal, Status } from "../ui";
 
 type Task = {
   id: string;
+  parent_id: string | null;
   title: string;
   description: string;
   status: string;
@@ -38,11 +43,11 @@ type Task = {
   due_date: string;
   estimated_hours: string;
   overdue: boolean;
-  project: { id: string; name: string; brand: string };
+  project: { id: string; name: string; brand: string; status?: string; archived?: boolean };
   assignee: { id: string; name: string };
   checklist: { id: string; title: string; is_done: boolean; required: boolean }[];
   comments: { id: string; body: string; author: { name: string }; created_at: string }[];
-  subtasks: { id: string; title: string; status: string }[];
+  subtasks: { id: string; title: string; status: string; sort_order: number }[];
   can_edit: boolean;
 };
 
@@ -56,6 +61,7 @@ export function TasksPage() {
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string; brand?: { name: string } }[]>([]);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [draggingTask, setDraggingTask] = useState<Task | null>(null);
   const [roster, setRoster] = useState<{ id: string; name: string; position?: string }[]>([]);
   const selected = params.get("task");
 
@@ -86,6 +92,19 @@ export function TasksPage() {
       .catch(() => undefined);
   }, [brand, isAll]);
   const visible = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
+
+  function canDragTask(row: Task) {
+    return !row.project.archived && ["in_progress", "revision"].includes(row.project.status || "")
+      && ["todo", "revision", "in_progress"].includes(row.status)
+      && (me?.id === row.assignee.id || canAssignTasks(me));
+  }
+
+  function canDropTask(row: Task, target: string) {
+    return canDragTask(row) && (
+      (target === "in_progress" && ["todo", "revision"].includes(row.status))
+      || (target === "in_review" && ["in_progress", "revision"].includes(row.status))
+    );
+  }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -156,10 +175,29 @@ export function TasksPage() {
       {view === "kanban" && (
         <div className="kanban">
           {Object.keys(taskStatus).map((status) => (
-            <section key={status} className="col">
+            <section key={status} className="col" data-task-status={status}
+              onDragOver={(event) => { if (draggingTask && canDropTask(draggingTask, status)) event.preventDefault(); }}
+              onDrop={async (event) => {
+                if (!draggingTask || !canDropTask(draggingTask, status)) return;
+                event.preventDefault();
+                const id = draggingTask.id;
+                setDraggingTask(null);
+                if (status === "in_review") {
+                  setParams({ task: id });
+                  return;
+                }
+                try { await startTask(id); await load(); } catch (error) { catchError(error, toast); }
+              }}>
               <strong>{taskStatus[status]}</strong>
               {visible.filter((row) => row.status === status).map((row) => (
-                <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}>
+                <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}
+                  draggable={canDragTask(row)}
+                  onDragStart={(event) => {
+                    if (!canDragTask(row)) return;
+                    event.dataTransfer.setData("text/plain", row.id);
+                    setDraggingTask(row);
+                  }}
+                  onDragEnd={() => setDraggingTask(null)}>
                   <b>{row.title}</b>
                   <span className="muted">{row.project.brand} · {row.assignee.name}</span>
                   <span>{row.due_date} · {priorityLabel[row.priority]}</span>
@@ -180,7 +218,9 @@ export function TasksPage() {
               canUpdateSchedule(me)
                 ? async (id, start, end) => {
                     try {
-                      await patchTaskDates(id, start, end);
+                      const before = visible.find((row) => row.id === id);
+                      if (!before) return;
+                      await patchTaskDates(id, start, end, { start: before.start_date || null, due: before.due_date || null });
                       toast(mn.toast.saved);
                       await load();
                     } catch (error) {
@@ -193,7 +233,7 @@ export function TasksPage() {
           />
         </div>
       )}
-      {selected && <TaskDrawer id={selected} onClose={() => setParams({})} onChange={load} />}
+      {selected && <TaskDrawer key={selected} id={selected} onClose={() => setParams({})} onChange={load} />}
       {open && (
         <Modal title={mn.action.addTask} onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
@@ -218,9 +258,14 @@ export function TasksPage() {
 
 function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
   const { me, toast } = useApp();
+  const t = useT();
   const [task, setTask] = useState<Task | null>(null);
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
+  const [addingSubtask, setAddingSubtask] = useState(false);
+  const [draggedChild, setDraggedChild] = useState<Task["subtasks"][number] | null>(null);
+  const [dropChild, setDropChild] = useState<string | null>(null);
+  const [movingChild, setMovingChild] = useState(false);
   const [files, setFiles] = useState<DeliverableRef[]>([]);
   const [uploadsBusy, setUploadsBusy] = useState(false);
   const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
@@ -252,13 +297,77 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   }, [id]);
   if (!task) return null;
 
+  const canRename = task.can_edit && (canAssignTasks(me) || canUpdateSchedule(me));
+
+  async function editField(field: "title" | "description" | "priority", value: string, previous: string) {
+    if (!task) return;
+    if (field === "title" && !value.trim()) throw new Error("Даалгаврын нэрийг оруулна уу.");
+    const next = field === "title" ? value.trim() : value;
+    await patchTaskField(task.id, field, next, previous);
+    await load();
+  }
+
+  async function editDate(field: "start" | "due", value: string, previous: string) {
+    if (!task) return;
+    const next = { start: task.start_date, due: task.due_date, [field]: value };
+    const expected = { start: task.start_date || null, due: task.due_date || null, [field]: previous || null };
+    await patchTaskDates(task.id, next.start || null, next.due, expected);
+    await load();
+  }
+
+  async function addSubtask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!task || addingSubtask) return;
+    const form = event.currentTarget;
+    setAddingSubtask(true);
+    try {
+      await createTask({
+        ...Object.fromEntries(new FormData(form)),
+        project_id: task.project.id,
+        parent_id: task.id,
+      });
+      form.reset();
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setAddingSubtask(false);
+    }
+  }
+
+  async function moveChild(row: Task["subtasks"][number], parent: string | null, before: string | null) {
+    if (!task || movingChild) return;
+    setMovingChild(true);
+    try {
+      await moveTaskTree(row.id, parent, before, { parent: task.id, order: row.sort_order });
+      await load();
+    } catch (error) { catchError(error, toast); }
+    finally { setMovingChild(false); }
+  }
+
   return (
     <div className="drawer-back" onMouseDown={onClose}>
       <aside className="drawer" onMouseDown={(event) => event.stopPropagation()} aria-label={task.title}>
-        <div className="page-head"><h2>{task.title}</h2><button className="btn ghost" onClick={onClose} aria-label="Хаах">×</button></div>
+        <div className="page-head">
+          <h2><InlineField label={t("field.name")} value={task.title} enabled={canRename}
+            save={(value, previous) => editField("title", value, previous)} onError={(error) => catchError(error, toast)} /></h2>
+          <button className="btn ghost" onClick={onClose} aria-label="Хаах">×</button>
+        </div>
         <p className="muted">{task.project.brand} · {task.project.name}</p>
-        <div className="toolbar"><Status value={task.status} /><span>{priorityLabel[task.priority]}</span><span>{task.due_date}</span></div>
-        {task.description ? <p>{task.description}</p> : null}
+        <div className="toolbar">
+          <Status value={task.status} />
+          <InlineField label={mn.field.priority} value={task.priority} enabled={canRename}
+            options={Object.entries(priorityLabel).map(([value, label]) => ({ value, label }))}
+            save={(value, previous) => editField("priority", value, previous)}
+            onError={(error) => catchError(error, toast)}>{priorityLabel[task.priority]}</InlineField>
+          <InlineField type="date" label={mn.field.start} value={task.start_date || ""} enabled={canUpdateSchedule(me)}
+            save={(value, previous) => editDate("start", value, previous)} onError={(error) => catchError(error, toast)} />
+          <InlineField type="date" label={mn.field.due} value={task.due_date || ""} enabled={canUpdateSchedule(me)}
+            save={(value, previous) => editDate("due", value, previous)} onError={(error) => catchError(error, toast)} />
+        </div>
+        {(task.description || task.can_edit) && <div><InlineField type="textarea" label={mn.field.description}
+          value={task.description || ""} enabled={task.can_edit} save={(value, previous) => editField("description", value, previous)}
+          onError={(error) => catchError(error, toast)}>{task.description || mn.field.description}</InlineField></div>}
         {canAssignTasks(me) && members.length > 0 ? (
           <Field label={mn.field.assignee}>
             <select
@@ -305,7 +414,63 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           <input value={check} onChange={(event) => setCheck(event.target.value)} placeholder="+" aria-label="Шалгах" />
           <button className="btn ghost" type="submit">+</button>
         </form>
-        {task.subtasks.length > 0 && <div>{task.subtasks.map((row) => <p key={row.id}>{row.title} · {taskStatus[row.status]}</p>)}</div>}
+        {task.subtasks.length > 0 && (
+          <div>{task.subtasks.map((row, index) => {
+            const editable = canAssignTasks(me) && !["done", "in_review"].includes(row.status);
+            const previous = task.subtasks[index - 1];
+            return (
+              <div key={row.id} data-task-child={row.id} className={`toolbar${dropChild === row.id ? " schedule-drop-target" : ""}`}
+                draggable={editable && !movingChild}
+                onDragStart={(event) => {
+                  if (!editable || movingChild) return;
+                  event.dataTransfer.setData("text/plain", row.id);
+                  setDraggedChild(row);
+                }}
+                onDragOver={(event) => {
+                  if (!draggedChild || draggedChild.id === row.id) return;
+                  event.preventDefault();
+                  setDropChild(row.id);
+                }}
+                onDrop={(event) => {
+                  if (!draggedChild || draggedChild.id === row.id) return;
+                  event.preventDefault();
+                  if (event.shiftKey && !["done", "in_review"].includes(row.status)) void moveChild(draggedChild, row.id, null);
+                  else if (!event.shiftKey) void moveChild(draggedChild, task.id, row.id);
+                  setDropChild(null);
+                  setDraggedChild(null);
+                }}
+                onDragEnd={() => { setDropChild(null); setDraggedChild(null); }}>
+                <Link to={`/tasks?task=${row.id}`} draggable={false}>{row.title}</Link>
+                <span>· {taskStatus[row.status]}</span>
+                {editable && <>
+                  <button className="btn ghost" type="button" disabled={!previous || movingChild} aria-label="Дэд ажлыг дээш зөөх"
+                    onClick={() => previous && void moveChild(row, task.id, previous.id)}>↑</button>
+                  <button className="btn ghost" type="button" disabled={index + 1 === task.subtasks.length || movingChild} aria-label="Дэд ажлыг доош зөөх"
+                    onClick={() => void moveChild(row, task.id, task.subtasks[index + 2]?.id ?? null)}>↓</button>
+                  <button className="btn ghost" type="button" disabled={!previous || ["done", "in_review"].includes(previous.status) || movingChild}
+                    aria-label="Өмнөх ажлын дэд ажил болгох" onClick={() => previous && void moveChild(row, previous.id, null)}>↳</button>
+                  <button className="btn ghost" type="button" disabled={movingChild} aria-label="Нэг түвшин дээш гаргах"
+                    onClick={() => void moveChild(row, task.parent_id, null)}>↰</button>
+                </>}
+              </div>
+            );
+          })}</div>
+        )}
+        {canAssignTasks(me) && members.length > 0 && !["in_review", "done"].includes(task.status) && (
+          <details>
+            <summary>{t("tasks.addSubtask")}</summary>
+            <form onSubmit={addSubtask}>
+              <Field label={t("field.name")}><input name="title" required /></Field>
+              <Field label={t("field.assignee")}>
+                <select name="primary_assignee_id" defaultValue={task.assignee.id} required>
+                  {members.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                </select>
+              </Field>
+              <Field label={t("field.due")}><input type="date" name="due_date" defaultValue={task.due_date} required /></Field>
+              <button className="btn" disabled={addingSubtask} type="submit">{t("action.save")}</button>
+            </form>
+          </details>
+        )}
         <section className="task-materials">
           <h3>{mn.nav.materials}</h3>
           {(task.status === "in_progress" || task.status === "revision") && (
