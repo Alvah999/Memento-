@@ -30,6 +30,59 @@ npm run test:e2e
 local anon/publishable key. The suite runs with one worker because MFA enrollment
 is per-account and sequential.
 
+## Windows PowerShell baseline
+
+Run from the repository root with Node 22, Python 3.12 and Docker Desktop's
+Linux engine. Use a fresh directory under the ignored `backend/.venv` so the
+existing workstation environments and linked project metadata stay separate.
+The Playwright config expects free ports 5173 and 54321.
+
+```powershell
+node -v
+py -3.12 -V
+py -3.12 -m venv backend/.venv/baseline-py312
+backend/.venv/baseline-py312/Scripts/python.exe -m pip install -r backend/requirements.txt
+npm.cmd ci --prefix frontend
+npm.cmd install --prefix backend/.venv/baseline-tools --no-audit --no-fund supabase@3.4.0
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location) 'backend/.venv/baseline-browsers'
+frontend/node_modules/.bin/playwright.cmd install chromium
+
+$env:DOCKER_CONTEXT = 'desktop-linux'
+docker info --format '{{.OSType}}'
+$workdir = Join-Path (Get-Location) 'backend/.venv/baseline-local'
+if (Test-Path $workdir) { throw 'Choose a fresh workdir or reuse the existing isolated stack explicitly.' }
+$dest = New-Item -ItemType Directory (Join-Path $workdir 'supabase')
+Copy-Item supabase/config.toml,supabase/migrations,supabase/seed.sql,supabase/functions -Destination $dest.FullName -Recurse
+$cfg = Join-Path $dest.FullName 'config.toml'
+$config = Get-Content $cfg -Raw -Encoding utf8
+$config = $config -replace '(?m)^project_id = .*$', 'project_id = "mementos-baseline-win"'
+$config = $config -replace 'https://mementosadmin\.vercel\.app|https://mementos-app\.vercel\.app', 'http://127.0.0.1:5173'
+$config += "`r`n[local_smtp]`r`nport = 55324`r`n"
+[IO.File]::WriteAllText($cfg, $config)
+$cli = (Resolve-Path backend/.venv/baseline-tools/node_modules/.bin/supabase.cmd).Path
+& $cli start --workdir $workdir -x studio,imgproxy,logflare,vector,supavisor | Out-Null
+if ($LASTEXITCODE) { throw 'Local Supabase failed to start.' }
+
+$db = 'supabase_db_mementos-baseline-win'
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+foreach ($file in (Get-ChildItem supabase/tests -Filter '*.sql' | Sort-Object Name)) {
+    Get-Content $file.FullName -Raw -Encoding utf8 | docker exec -i $db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE) { throw "SQL smoke failed: $($file.Name)" }
+}
+Get-Content tests/e2e/seed.sql -Raw -Encoding utf8 | docker exec -i $db psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+if ($LASTEXITCODE) { throw 'Synthetic browser fixture seed failed.' }
+
+# Force Playwright to start its own Vite instance with the loopback Supabase configuration.
+$env:CI = '1'
+npm.cmd run test:e2e --prefix frontend
+```
+
+The first start applies the checked-in migrations and base seed. The copied
+config uses the CLI v3 `[local_smtp]` name and a separate mail port so an older
+synthetic stack can keep its default mail port. Apply the browser fixture only
+to the database container for this workdir. PowerShell pipes it as UTF-8
+because Windows PowerShell 5.1 defaults to ASCII for native command input.
+
 ## Accounts
 
 All accounts share the synthetic local password `MementoE2E_local_2026!`.
@@ -55,9 +108,13 @@ All accounts share the synthetic local password `MementoE2E_local_2026!`.
 - Manager has no review UI and `rpc_attendance_request_inbox` returns `forbidden`
   (42501) because `attendance.review`/`attendance.request.approve` default off.
 - Client sign-in shows `Workspace access is restricted to staff.`, never opens the
-  MFA dialog, leaves no stored session, and the API confirms role `client`.
+  MFA dialog, leaves no stored session, sends no shell project request, and the
+  API confirms role `client`.
+- Five business-operation cases exercise expense persistence, project creation
+  and CEO approval, task assignment and submission, equipment booking and
+  cancellation, and purchases through private receipt upload and posting.
 
-## Recorded result (2026-12-10)
+## Historical five-spec result (2026-12-10)
 
 Two consecutive full runs of the five specs on the local Supabase stack passed
 without reseeding between them: **5 passed** in 46.9 s, rerun 47.8 s
@@ -67,12 +124,12 @@ run proves the MFA cleanup: factors are read from `GET /auth/v1/user` and
 deleted with the AAL2 token, so each run starts from enrollment rather than a
 challenge. `npx tsc --noEmit` (including the specs) is clean.
 
-## Expected browser noise
+## Browser observations
 
 `Observed` captures console errors, uncaught page errors and HTTP >= 400 responses
 (attached to each test as `observed-<role>.json`). Uncaught page errors must stay
-empty. Two HTTP failures are expected locally: `auth.ts` probes the legacy Django
-bridge on boot (`GET /api/v1/auth/csrf/` -> 404, `POST /api/v1/auth/logout/` ->
-501) because no Django API runs behind Vite locally; production rewrites `/api/*`
-to the API. The client-denial spec additionally records the transient
-`GET /rest/v1/projects` 401 from the short-lived pre-rejection session.
+empty. The older five-spec run observed bridge CSRF/logout requests and a Client
+project read. At `65495cb`, native login attempts bridge cleanup only with a
+visible legacy cookie, and the Client test checks that it sends no project read.
+See the Windows Batch 1 entry in [the progress log](../../docs/PROGRESS.md) for
+observations from the recovered ten-case suite.

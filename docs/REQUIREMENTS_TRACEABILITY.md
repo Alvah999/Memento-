@@ -53,3 +53,18 @@ Local migrations and tests only; none of these migrations has been applied to Si
 | Attendance policy configuration | `20261210090000_phase4_attendance_actions_and_requests.sql` | publish/backdate/role denial, no seeded policy |
 | Equipment asset metadata | `20261210093000_phase4_equipment_asset_metadata.sql` | 9-argument save, version conflict, cleared fields |
 | Five-role defaults for new permissions | `20261210090000_phase4_attendance_actions_and_requests.sql` | ceo/manager/employee inactive, super_admin implicit, client denied |
+
+## Windows Batch 1 baseline
+
+Baseline source `65495cb7c710977fbbe1eb524829ce8c72b48bb4`. Scope is the Windows checkout, fresh synthetic Supabase stack and existing automated suite. The evidence below does not grant production or visual signoff.
+
+| Area | Recovered evidence |
+| --- | --- |
+| Staff role coverage | One Playwright case each for Super Admin, CEO, Manager and Employee. Real login and TOTP, eleven staff routes, Super Admin console access and CEO denial, seeded Employee work and Manager attendance-review denial. |
+| Client exclusion | One Playwright case checks explicit staff-only rejection, no stored session or MFA prompt, and no shell project fetch. `Login.tsx` surfaces the rejection and `auth.ts` withholds the Client identity before shell hydration. The historical backend records sit outside this batch. |
+| Business operations | Five Playwright cases in `business-ops.spec.ts` cover Manager expense reload persistence, Manager project creation and CEO approval, Manager task assignment and Employee start/submission, Manager equipment booking and cancellation, and Employee purchase through receipt upload, verification and ledger posting. |
+| SQL and authorization | Seven executed files cover parity grants (`assert_parity_grants`), RPC invariants (`parity_rpc_smoke`), RLS grants (`rls_smoke`), Auth/Storage roles (`auth_storage_role_smoke`), workspace formulas and workflows (`batch3_workspace_smoke`), attendance requests, corrections, team KPI/history and equipment metadata (`phase4_attendance_smoke`), and brand-scoped workspace reads and denials across six synthetic actors (`cross_brand_isolation_smoke`). |
+| Auth cleanup and errors | `auth.ts` attempts the legacy Django logout only when a legacy cookie is visible, with one attempt per tab when session storage is available. `errors.ts` replaces matching infrastructure diagnostics and `services.ts` supplies safe fallback GoTrue sign-in messages. Browser network observations cover normal native login and Client rejection. Legacy-cookie-present cleanup and forced unknown-error branches have no dedicated case in this suite. |
+| Intentionally inactive | Client workspace and “Ажлын чиглэл” are excluded. Attendance policy is unseeded. Attendance review, request approval and team KPI grants default off for CEO, Manager and Employee. External rentals and optional purchasing configuration require explicit owner policy. |
+| Incomplete coverage | Staff route smoke checks establish navigation only where no mutation assertion exists. Dashboard notes, draft and hierarchy editing, Kanban/Gantt/Calendar persistence, chat, Materials, People, notifications, settings, reports and admin mutations lack dedicated cases in these ten specs. Existing historical evidence remains in `PROGRESS.md`. |
+| Unverified | Final approved Living Door and asset fidelity, theme/locale/mobile visual signoff, registration and recovery, and production deployment/migration status were outside the executed browser cases. The local release candidate does not establish those gates. |
