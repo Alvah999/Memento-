@@ -39,8 +39,12 @@ callers must be on the Phase-4 frontend build.
 - [ ] Owner gives explicit written approval for the production migration and deploy.
 - [ ] Latest Singapore backup exists and its restore has been verified
       (see `docs/SINGAPORE_BACKUP_RUNBOOK.md`).
-- [ ] `pg_cron` extension is enabled on Singapore. Without it, no attendance policy may carry
-      `retention_days`; publishing one raises `location_retention_unavailable`.
+- [ ] `pg_cron` extension is enabled on Singapore **before migration #10
+      (`20261209084136_batch3_policy_validation_and_location_expiry.sql`) runs**. The migration's
+      `DO` block schedules `mementos-attendance-location-expiry` only if the extension already
+      exists; enabling it afterwards leaves no job, and every policy carrying `retention_days`
+      keeps raising `location_retention_unavailable` because validation requires an **active**
+      `cron.job` row. Enabling the extension after apply requires scheduling that job manually.
 - [ ] `finance-evidence` bucket does not already exist (the migration inserts it with
       `public = false`, 10 MiB limit, PDF/JPEG/PNG/WebP). If it exists, the migration aborts.
 - [ ] Super Admin `aaminkhuslen@gmail.com` and all memberships are unchanged.
@@ -50,8 +54,8 @@ callers must be on the Phase-4 frontend build.
 ## 3. Staging rehearsal
 
 1. Apply the full `supabase/migrations/` directory to an isolated stack from the release commit;
-   `supabase db reset` must complete with no error (100 files today).
-2. Run every file in `supabase/tests/` under `psql -v ON_ERROR_STOP=1`; all six must pass.
+   `supabase db reset` must complete with no error (99 files today: 85 native + 14 pending).
+2. Run every file in `supabase/tests/` under `psql -v ON_ERROR_STOP=1`; all seven must pass.
 3. `cd frontend && npm ci && npm run build` — typecheck must pass.
 4. `cd backend && .venv/bin/python manage.py test apps.domain apps.accounts config` — 63 pass;
    `makemigrations --check --dry-run` reports no changes.
@@ -93,12 +97,14 @@ callers must be on the Phase-4 frontend build.
 
 - Migrations are additive, so an application-only rollback (redeploy the previous SPA bundle)
   is safe; the new tables and columns simply go unused.
-- One signature exception: `20261210093000_phase4_equipment_asset_metadata.sql` drops the
+- One signature change: `20261210093000_phase4_equipment_asset_metadata.sql` drops the
   four-argument `rpc_save_equipment_asset(uuid, uuid, text, bigint)` and keeps only the
-  nine-argument version. Rolling the SPA back to a batch-3-only build makes equipment saves
-  fail with "function not found". The SPA currently deployed to the official domains predates
-  batch 3 and never calls that RPC, so a rollback to it is unaffected; do not deploy an
-  intermediate batch-3 frontend after this migration.
+  nine-argument version. **This is not a rollback hazard:** the new parameters are trailing
+  and defaulted, so three- and four-argument calls (named or positional) resolve to the
+  nine-argument function. Verified empirically against the migrated local schema; the batch-3
+  build's 3/4-argument calls still work. Only builds that pass the new metadata arguments
+  require the migrated database, which is the intended forward order. PostgREST must reload its
+  schema cache after the DDL (Supabase's event trigger does this normally).
 - To retire a Phase-4 function, redeploy the previous migration body; do not drop tables that
   already contain user data.
 - The `finance-evidence` bucket and its private policies are the only storage change; leave the
@@ -106,9 +112,12 @@ callers must be on the Phase-4 frontend build.
 
 ## 7. Verification log (release candidate, 2026-12-10)
 
-Release candidate code: `integration/master-system` @ `dcd4422` (verification evidence),
-parent `1d79d53` (Phase 4), then `93b7c88` (hardening), base `680b412` (`origin/main`).
-Commits after `dcd4422` are documentation/evidence only. The earlier
+Release candidate code: the final commit on `integration/master-system` (SHA in §7 rows and
+`docs/PRODUCTION_RELEASE_APPROVAL.md` §6). It builds on `dcd4422` (five-role verification),
+`a46d4f5` (evidence), `1d79d53` (Phase 4) and `93b7c88` (hardening), base `680b412`
+(`origin/main`), and adds the browser E2E harness, the cross-brand isolation smoke and the
+`Login.tsx` client-rejection message fix. Documentation-only commits may follow the code SHA.
+The earlier
 `a1ef691`/`c9c0d92` pair was rewritten only to correct the Git author identity; the trees are
 identical and the old SHAs are no longer on the branch. Vercel blocked those commits because
 their author email was not a verified GitHub account. Repo-local identity is now
@@ -116,13 +125,16 @@ their author email was not a verified GitHub account. Repo-local identity is now
 
 | Gate | Result |
 |------|--------|
-| `supabase db reset --local` (100 migrations + seed) | pass |
-| SQL smokes under `ON_ERROR_STOP=1` (6 files, incl. `phase4_attendance_smoke.sql`) | pass |
+| `supabase db reset --local` (99 migrations + seed) | pass |
+| SQL smokes under `ON_ERROR_STOP=1` (7 files, incl. `phase4_attendance_smoke.sql`, `cross_brand_isolation_smoke.sql`) | pass |
 | Five-role defaults in `phase4_attendance_smoke.sql` (ceo/manager/employee inactive, super_admin implicit, client denied) | pass |
 | Frontend `npm run build` (typecheck + Vite) | pass |
 | Django `apps.domain apps.accounts config` | 63 pass |
 | `makemigrations --check --dry-run` | no changes |
 | `scripts/test_rbac_authz.mjs` / `test_rbac_matrix.py` / `mfa-assurance-smoke.mjs` | pass |
+| Browser E2E, five roles, real login + TOTP + every staff route (local Supabase) | 5 passed in 46.9 s; rerun 47.8 s; uncaught page errors 0 for every role |
+| E2E network guard (`expectCleanNetwork`) | only the legacy Django-bridge probes (`csrf` 404, `logout` 501) plus the client pre-rejection `projects` 401 |
+| E2E MFA idempotency (cleanup via `GET /auth/v1/user` + AAL2 delete) | second full run passed without reseeding |
 | GitHub `CI` run [48469781087](https://github.com/Alvah999/Memento-/actions/runs/48469781087) @ `1d79d53` | success |
 | GitHub `Supabase CI` run [48469781276](https://github.com/Alvah999/Memento-/actions/runs/48469781276) @ `1d79d53` | success |
 | GitHub `CI` run [48470663460](https://github.com/Alvah999/Memento-/actions/runs/48470663460) @ `dcd4422` | success |

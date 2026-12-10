@@ -31,3 +31,11 @@ __pycache__/
 supabase/.temp/
 supabase/.branches/
 backend/supabase/.temp/
+# Playwright local E2E artifacts (synthetic, local-only)
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/
+test-results/
+playwright-report/
+.env.e2e

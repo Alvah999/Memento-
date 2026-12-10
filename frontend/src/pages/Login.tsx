@@ -30,7 +30,7 @@ import {
 import { MfaGateModal } from "../components/MfaGateModal";
 import { useApp } from "../App";
 import { useT } from "../lib/i18n";
-import { ApiError, type Me } from "../api";
+import { type Me } from "../api";
 
 type AuthMode = "login" | "register" | "forgot" | "recovery";
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
@@ -220,11 +220,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
         setBusy(false);
         return;
       }
-      setError(
-        err instanceof Error && !(err instanceof ApiError && err.code === "workspace_client_excluded")
-          ? err.message
-          : t("auth.loginFailed"),
-      );
+      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
       setBusy(false);
     }
   }
