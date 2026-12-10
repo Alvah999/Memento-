@@ -7,11 +7,11 @@ import { listProjects, type ProjectListRow } from "../lib/data";
 import { useLocale } from "../lib/i18n";
 import { callRpc } from "../lib/supabase/rpc";
 import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
-import { equipmentData, purchaseData, purchaseReceiptUrl, uploadPurchaseReceipt, type EquipmentBooking, type EquipmentWorkspace, type PurchaseRequest, type PurchaseWorkspace } from "../lib/workspace";
+import { equipmentData, purchaseData, purchaseReceiptUrl, saveEquipmentAsset, uploadPurchaseReceipt, type EquipmentBooking, type EquipmentWorkspace, type PurchaseRequest, type PurchaseWorkspace } from "../lib/workspace";
 
 const copy = {
-  en: { asset: "Equipment", registry: "Asset registry", book: "Reserve", history: "Booking history", timeline: "Booking timeline", project: "Project", brand: "Brand", start: "Starts", end: "Ends", save: "Save", cancel: "Cancel reservation", add: "Add asset", purchases: "Purchases", item: "Item", estimate: "Estimated total", reason: "Reason", submit: "Submit request", forward: "Forward to CEO", approve: "Approve", return: "Return", record: "Record purchase", actual: "Actual total", date: "Purchase date", classification: "Classification", receipt: "Receipt", upload: "Upload receipt", open: "Open receipt", verify: "Verify receipt", post: "Post to ledger", rental: "External rentals", vendor: "Vendor", total: "Total", busy: "Reserved", overlap: "One or more assets are already reserved during this time.", empty: "No records", submitted: "Submitted", forwarded: "Forwarded", approved: "Approved", returned: "Returned", awaiting_receipt: "Awaiting receipt", recorded: "Recorded", verified: "Verified", posted: "Posted", cancelled: "Cancelled" },
-  mn: { asset: "Төхөөрөмж", registry: "Төхөөрөмжийн бүртгэл", book: "Захиалах", history: "Захиалгын түүх", timeline: "Захиалгын хуваарь", project: "Төсөл", brand: "Брэнд", start: "Эхлэх", end: "Дуусах", save: "Хадгалах", cancel: "Захиалга цуцлах", add: "Төхөөрөмж нэмэх", purchases: "Худалдан авалт", item: "Бараа", estimate: "Төсөвт дүн", reason: "Шалтгаан", submit: "Хүсэлт илгээх", forward: "Захиралд илгээх", approve: "Батлах", return: "Буцаах", record: "Худалдан авалт бүртгэх", actual: "Бодит дүн", date: "Авсан огноо", classification: "Ангилал", receipt: "Баримт", upload: "Баримт оруулах", open: "Баримт нээх", verify: "Баримт шалгах", post: "Санхүүд бүртгэх", rental: "Гадаад түрээс", vendor: "Нийлүүлэгч", total: "Нийт дүн", busy: "Захиалсан", overlap: "Энэ хугацаанд сонгосон төхөөрөмж захиалгатай байна.", empty: "Бүртгэл байхгүй", submitted: "Илгээсэн", forwarded: "Хянасан", approved: "Баталсан", returned: "Буцаасан", awaiting_receipt: "Баримт хүлээж байна", recorded: "Бүртгэсэн", verified: "Шалгасан", posted: "Санхүүд бүртгэсэн", cancelled: "Цуцалсан" },
+  en: { asset: "Equipment", registry: "Asset registry", book: "Reserve", history: "Booking history", timeline: "Booking timeline", project: "Project", brand: "Brand", start: "Starts", end: "Ends", save: "Save", cancel: "Cancel reservation", add: "Add asset", category: "Category", purpose: "Purpose", serial: "Serial number", registration: "Registration number", value: "Value", purchases: "Purchases", item: "Item", estimate: "Estimated total", reason: "Reason", submit: "Submit request", forward: "Forward to CEO", approve: "Approve", return: "Return", record: "Record purchase", actual: "Actual total", date: "Purchase date", classification: "Classification", receipt: "Receipt", upload: "Upload receipt", open: "Open receipt", verify: "Verify receipt", post: "Post to ledger", rental: "External rentals", vendor: "Vendor", total: "Total", busy: "Reserved", overlap: "One or more assets are already reserved during this time.", empty: "No records", submitted: "Submitted", forwarded: "Forwarded", approved: "Approved", returned: "Returned", awaiting_receipt: "Awaiting receipt", recorded: "Recorded", verified: "Verified", posted: "Posted", cancelled: "Cancelled" },
+  mn: { asset: "Төхөөрөмж", registry: "Төхөөрөмжийн бүртгэл", book: "Захиалах", history: "Захиалгын түүх", timeline: "Захиалгын хуваарь", project: "Төсөл", brand: "Брэнд", start: "Эхлэх", end: "Дуусах", save: "Хадгалах", cancel: "Захиалга цуцлах", add: "Төхөөрөмж нэмэх", category: "Ангилал", purpose: "Зориулалт", serial: "Серийн дугаар", registration: "Улсын дугаар", value: "Үнийн дүн", purchases: "Худалдан авалт", item: "Бараа", estimate: "Төсөвт дүн", reason: "Шалтгаан", submit: "Хүсэлт илгээх", forward: "Захиралд илгээх", approve: "Батлах", return: "Буцаах", record: "Худалдан авалт бүртгэх", actual: "Бодит дүн", date: "Авсан огноо", classification: "Ангилал", receipt: "Баримт", upload: "Баримт оруулах", open: "Баримт нээх", verify: "Баримт шалгах", post: "Санхүүд бүртгэх", rental: "Гадаад түрээс", vendor: "Нийлүүлэгч", total: "Нийт дүн", busy: "Захиалсан", overlap: "Энэ хугацаанд сонгосон төхөөрөмж захиалгатай байна.", empty: "Бүртгэл байхгүй", submitted: "Илгээсэн", forwarded: "Хянасан", approved: "Баталсан", returned: "Буцаасан", awaiting_receipt: "Баримт хүлээж байна", recorded: "Бүртгэсэн", verified: "Шалгасан", posted: "Санхүүд бүртгэсэн", cancelled: "Цуцалсан" },
 };
 type Copy = typeof copy.en;
 type Mutate = (operation: () => Promise<unknown>) => Promise<boolean>;
@@ -168,17 +168,38 @@ export function EquipmentPage() {
       <div className="mementos-widget-list">{equipment.assets.filter((asset) => !asset.archived).map((asset) => asset.can_edit
         ? <form key={asset.id + ":" + asset.version} className="toolbar" onSubmit={(event) => {
           const data = form(event);
-          void mutate(() => callRpc("rpc_save_equipment_asset", {
+          void mutate(() => saveEquipmentAsset({
             p_id: asset.id, p_brand_id: asset.brand_id, p_name: val(data, "name"), p_version: asset.version,
+            p_category: val(data, "category") || null, p_purpose: val(data, "purpose") || null,
+            p_serial_number: val(data, "serial_number") || null,
+            p_registration_number: val(data, "registration_number") || null,
+            p_value: val(data, "value") ? Number(data.get("value")) : null,
           }));
-        }}><input name="name" defaultValue={asset.name} aria-label={words.asset} required /><button className="btn" disabled={pending}>{words.save}</button></form>
-        : <div key={asset.id}>{asset.name}</div>)}</div>
+        }}><input name="name" defaultValue={asset.name} aria-label={words.asset} required maxLength={160} />
+          <input name="category" defaultValue={asset.category ?? ""} aria-label={words.category} maxLength={80} />
+          <input name="purpose" defaultValue={asset.purpose ?? ""} aria-label={words.purpose} maxLength={500} />
+          <input name="serial_number" defaultValue={asset.serial_number ?? ""} aria-label={words.serial} maxLength={120} />
+          <input name="registration_number" defaultValue={asset.registration_number ?? ""} aria-label={words.registration} maxLength={120} />
+          <input name="value" type="number" min="0" step="0.01" defaultValue={asset.value ?? ""} aria-label={words.value} />
+          <button className="btn" disabled={pending}>{words.save}</button></form>
+        : <div key={asset.id}>{asset.name}{asset.serial_number && <small> · {asset.serial_number}</small>}</div>)}</div>
       {canRegister && availableBrands.length > 0 && <Composer label={words.add} disabled={pending} submit={(data, id) => mutate(() =>
-        callRpc("rpc_save_equipment_asset", { p_id: id, p_brand_id: val(data, "brand"), p_name: val(data, "name") }))}>
-        <label>{words.asset}<input name="name" required maxLength={140} /></label>
+        saveEquipmentAsset({
+          p_id: id, p_brand_id: val(data, "brand"), p_name: val(data, "name"),
+          p_category: val(data, "category") || null, p_purpose: val(data, "purpose") || null,
+          p_serial_number: val(data, "serial_number") || null,
+          p_registration_number: val(data, "registration_number") || null,
+          p_value: val(data, "value") ? Number(data.get("value")) : null,
+        }))}>
+        <label>{words.asset}<input name="name" required maxLength={160} /></label>
         <label>{words.brand}<select name="brand" defaultValue={scope || undefined} required>
           {availableBrands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
         </select></label>
+        <label>{words.category}<input name="category" maxLength={80} /></label>
+        <label>{words.purpose}<input name="purpose" maxLength={500} /></label>
+        <label>{words.serial}<input name="serial_number" maxLength={120} /></label>
+        <label>{words.registration}<input name="registration_number" maxLength={120} /></label>
+        <label>{words.value}<input name="value" type="number" min="0" step="0.01" /></label>
       </Composer>}
     </section>
     <section className="panel-surface workspace-history">

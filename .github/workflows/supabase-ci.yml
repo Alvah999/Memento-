@@ -53,6 +53,7 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_smoke.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/auth_storage_role_smoke.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/batch3_workspace_smoke.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/phase4_attendance_smoke.sql
 
       - name: Auth + role synthetic verification
         run: |

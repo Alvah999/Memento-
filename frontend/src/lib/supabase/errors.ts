@@ -38,6 +38,30 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (message === "invalid_subtask_parent") {
     throw new ApiError(422, "Дэд ажлын үндсэн даалгавар буруу байна.", message);
   }
+  if (message === "attendance_request_required") {
+    throw new ApiError(422, "Энэ өдөрт зөвшөөрөгдсөн чөлөө эсвэл алсаас ажиллах хүсэлт байхгүй.");
+  }
+  if (message === "attendance_inactive") {
+    throw new ApiError(422, "Ирцийн бодлого идэвхгүй байна.");
+  }
+  if (message === "attendance_location_required") {
+    throw new ApiError(422, "Байршлын зөвшөөрөл шаардлагатай.");
+  }
+  if (message === "attendance_outside") {
+    throw new ApiError(422, "Ажлын байрны хүрээнээс гадуур байна.");
+  }
+  if (message === "invalid_state") {
+    throw new ApiError(422, "Одоогийн төлөвт энэ үйлдлийг хийх боломжгүй.");
+  }
+  if (message === "kpi_rules_incomplete") {
+    throw new ApiError(422, "KPI дүрмийн тохиргоо бүрэн бус байна.");
+  }
+  if (message === "location_retention_unavailable") {
+    throw new ApiError(422, "Байршлын хадгалалтын хугацааг энэ орчинд тохируулах боломжгүй.");
+  }
+  if (/duplicate key value violates unique constraint/i.test(message)) {
+    throw new ApiError(409, "Энэ огнооны бодлого аль хэдийн бүртгэгдсэн.");
+  }
   if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
     throw new ApiError(422, "Өгөгдөл буруу.");
   }

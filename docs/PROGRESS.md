@@ -1,5 +1,18 @@
 # Progress Log
 
+## 2026-12-10 (UTC) — Phase 4 batch-3 completion
+
+- Added four additive migrations (`20261210090000`–`20261210093000`) covering the remaining batch-3 workflows: overtime declaration and calculation, correction review, leave/WFH/business-trip requests with approval, team KPI access, KPI month history and equipment asset metadata. All are prospective, organization-scoped and denied by default.
+- RBAC catalog grew to 11 keys: `attendance.review`, `attendance.request.approve` and `kpi.team.read` are materialized for every organization with `allowed = false` for every role. No permission is granted by migration; an owner must enable them explicitly. Review and team-KPI RPCs additionally require AAL2 through `require_privileged_mfa()`.
+- `rpc_attendance_clock` now handles all nine actions (clock in/out, break start/end, WFH, business trip, leave, overtime start, automatic shift end) with per-(id, org, actor, action) idempotent replay. WFH/leave require an approved request covering the day; geofence checks apply only to clock in/out.
+- Attendance requests and corrections implemented as `rpc_attendance_request(_cancel|_decide|_inbox)` and `rpc_attendance_correction(_cancel|_decide|_inbox)` with notification de-duplication keys (`attendance-request:<id>`, `attendance-correction:<id>`), self-decision prevention and `invalid_state` on re-decision.
+- KPI personal workspace now returns per-day detail, overtime minutes and elapsed-month snapshots; frozen `kpi_monthly_snapshots` are reused for closed months so retroactive policy cannot disagree with the member's view. `rpc_kpi_team` (MFA + permission) and `rpc_kpi_history` (1–60 months) added.
+- Attendance policy publishing stays unapproved and inactive by default: there is no seeded policy, and `validate_attendance_policy_config()` still rejects location retention without `pg_cron` and incomplete `kpi_rules`. The new UI exposes the form with nullable fields rather than inventing defaults.
+- Equipment registry gained `category`, `purpose`, `serial_number`, `registration_number` and `value`; `rpc_save_equipment_asset` validates lengths and non-negative value, trims/nulls blanks, bumps `version` on update and raises `edit_conflict` on staleness. Both add and inline-edit forms in `frontend/src/pages/Equipment.tsx` send them.
+- Frontend integration for the above lives in `frontend/src/pages/Attendance.tsx` (requests panel, review panel, policy editor, day-detail KPI, history, team panel gated on `can_read_team`) and `frontend/src/lib/workspace.ts`. Mongolian error messages added in `frontend/src/lib/supabase/errors.ts`.
+- Verification on this device: `supabase db reset --local` applied all 100 migrations and seeded cleanly; all six SQL smokes pass under `ON_ERROR_STOP=1` including the new `supabase/tests/phase4_attendance_smoke.sql` (also wired into `supabase-ci.yml`); frontend `npm run build` (typecheck + Vite) passes; Django 63 tests pass with no migration drift; `scripts/test_rbac_authz.mjs` (14 cases), `scripts/test_rbac_matrix.py` and `frontend/scripts/mfa-assurance-smoke.mjs` pass.
+- Batch-2/3/4 migrations remain local-only. No production migration was applied, nothing was deployed and `main` was not promoted.
+
 ## 2026-12-10 (UTC) — New-device recovery and Phase 1–3 verification
 
 - Recovered the existing `integration/master-system` work on a new development machine. No functionality was rebuilt. The toolchain was re-created locally: Python 3.12.16 in `backend/.venv`, the pinned Supabase CLI 3.4.0, Docker Engine through Colima, and the frontend lockfile. `README.md` and `scripts/setup.sh` now agree on `backend/.venv`.
@@ -8,7 +21,7 @@
 - Django passed 63 tests (`apps.domain apps.accounts config`) with no migration drift. The frontend build passed (`tsc --noEmit` + Vite). The standalone RBAC check passed 14 role cases and the MFA assurance smoke passed.
 - CI/test hardening: both workflows now trigger on `integration/master-system`; `supabase-ci.yml` runs `batch3_workspace_smoke.sql`; `ci.yml` gained a Django job (`manage.py test` + `makemigrations --check --dry-run`); the frontend declares Node 22 and runs type-checking as part of `build`.
 - Fixed confirmed defects only: the task-drawer materials filter that dropped project-scoped files; `/people` and the admin console now gated to Supabase mode; `frontend/vercel.json` allows `geolocation=(self)` so attendance clock-in works on the deployed host; attendance shows an explicit partial-score state; `supabase/config.toml` declares Edge Function JWT settings; `registration-decide` is now a real proxy over `rpc_registration_decide`; environment examples reconciled.
-- Docs corrected for label drift (`PRODUCTION_LIVE.md`, `SUPABASE_PARITY.md`, `RELEASE_READINESS.md`, `assert_parity_grants.sql`). Batch-2/3 migrations remain local-only and no production change, deployment or `main` promotion was made. Phase 4 batch-3 completion (overtime minutes, correction review, leave/WFH/trip, team KPI, KPI history, attendance policy UI, asset metadata) is not started.
+- Docs corrected for label drift (`PRODUCTION_LIVE.md`, `SUPABASE_PARITY.md`, `RELEASE_READINESS.md`, `assert_parity_grants.sql`). Batch-2/3 migrations remain local-only and no production change, deployment or `main` promotion was made. Phase 4 batch-3 completion (overtime minutes, correction review, leave/WFH/trip, team KPI, KPI history, attendance policy UI, asset metadata) was not started at that point; it is recorded in the entry above.
 
 ## 2026-12-09 (UTC) — Batch 3 local Ventura integration
 

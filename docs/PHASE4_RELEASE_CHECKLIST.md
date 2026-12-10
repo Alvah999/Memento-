@@ -1,0 +1,109 @@
+# Phase 4 release candidate and production migration checklist
+
+Status: **local-only and verified on 2026-12-10. Nothing below has been executed against
+production.** Every step requires explicit owner approval; `main` is not promoted and the
+official domains are not redeployed by this checklist alone.
+
+## 1. What ships
+
+Application: `integration/master-system` (all Phase 1–4 commits). Backend target:
+Supabase Singapore `rtlmuclxvwdmoziwnzri`. Django remains a local/admin fallback.
+
+14 pending migrations, in filename order (the last 14 after the 85 native migrations already
+live on Singapore):
+
+| # | Migration | Scope |
+|---|-----------|-------|
+| 1 | `20261209071120_batch2_signup_mfa_and_task_hierarchy.sql` | signup MFA, task hierarchy |
+| 2 | `20261209072654_batch2_project_intake_and_edits.sql` | project intake + inline edits |
+| 3 | `20261209074001_batch2_task_lifecycle.sql` | task lifecycle |
+| 4 | `20261209074920_batch2_task_tree.sql` | task tree |
+| 5 | `20261209075350_batch2_task_insert_order.sql` | task insert order |
+| 6 | `20261209080911_batch3_workspace_dashboard_people.sql` | dashboard note, directory |
+| 7 | `20261209080912_batch3_internal_equipment_purchases.sql` | equipment registry/bookings |
+| 8 | `20261209081223_batch3_attendance_kpi.sql` | attendance + personal KPI |
+| 9 | `20261209081225_batch3_purchase_receipt_workflow.sql` | purchase receipts, `finance-evidence` bucket, ledger |
+| 10 | `20261209084136_batch3_policy_validation_and_location_expiry.sql` | policy validation, `pg_cron` location expiry |
+| 11 | `20261210090000_phase4_attendance_actions_and_requests.sql` | 9-action clock, requests, 11-key RBAC catalog |
+| 12 | `20261210091000_phase4_attendance_correction_review.sql` | correction review |
+| 13 | `20261210092000_phase4_kpi_overtime_team_history.sql` | overtime, team KPI, history |
+| 14 | `20261210093000_phase4_equipment_asset_metadata.sql` | asset metadata (5 columns) |
+
+All are additive: new tables, functions and columns. No existing table is dropped and no
+existing row is rewritten. Changes to existing functions are `create or replace` with
+superset signatures, except `rpc_save_equipment_asset`, which changes its parameter list —
+callers must be on the Phase-4 frontend build.
+
+## 2. Preconditions
+
+- [ ] Owner gives explicit written approval for the production migration and deploy.
+- [ ] Latest Singapore backup exists and its restore has been verified
+      (see `docs/SINGAPORE_BACKUP_RUNBOOK.md`).
+- [ ] `pg_cron` extension is enabled on Singapore. Without it, no attendance policy may carry
+      `retention_days`; publishing one raises `location_retention_unavailable`.
+- [ ] `finance-evidence` bucket does not already exist (the migration inserts it with
+      `public = false`, 10 MiB limit, PDF/JPEG/PNG/WebP). If it exists, the migration aborts.
+- [ ] Super Admin `aaminkhuslen@gmail.com` and all memberships are unchanged.
+- [ ] No `VITE_DATA_BACKEND` change is needed: production already runs the Supabase adapter.
+- [ ] Staging/local rehearsal passed (section 3) on the same commit.
+
+## 3. Staging rehearsal
+
+1. Apply the full `supabase/migrations/` directory to an isolated stack from the release commit;
+   `supabase db reset` must complete with no error (100 files today).
+2. Run every file in `supabase/tests/` under `psql -v ON_ERROR_STOP=1`; all six must pass.
+3. `cd frontend && npm ci && npm run build` — typecheck must pass.
+4. `cd backend && .venv/bin/python manage.py test apps.domain apps.accounts config` — 63 pass;
+   `makemigrations --check --dry-run` reports no changes.
+5. `node scripts/test_rbac_authz.mjs`, `python3 scripts/test_rbac_matrix.py` and
+   `node frontend/scripts/mfa-assurance-smoke.mjs` pass.
+6. Browser walkthrough in Supabase mode: login + MFA → `/people`, `/attendance`, `/equipment`,
+   `/kpi`; clock in/out, request, review, KPI detail/history, asset metadata round-trip.
+
+## 4. Production apply procedure
+
+1. Announce the window; freeze SPA deploys.
+2. Apply the 14 migrations in order with the Supabase CLI (`supabase db push`) or the SQL
+   editor, one file at a time, recording each exit status. Stop on the first error.
+3. Verify: `select count(*) from supabase_migrations.schema_migrations` shows all 14; key
+   tables (`attendance_requests`, `attendance_corrections`, `kpi_monthly_snapshots`,
+   `equipment_assets` new columns) exist; `select * from public.rbac_permission_catalog()`
+   returns 11 keys; `select * from public.role_permissions where permission in
+   ('attendance.review','attendance.request.approve','kpi.team.read')` returns rows with
+   `allowed = false`.
+4. Confirm the Super Admin can still sign in and that `require_privileged_mfa()` rejects AAL1.
+5. Deploy the Phase-4 frontend build to the official domains.
+6. Browser walkthrough against production with an AAL2 Super Admin, then a Manager and an
+   Employee account.
+
+## 5. Post-apply configuration (owner decisions, not migrations)
+
+- Enable `attendance.review` / `attendance.request.approve` / `kpi.team.read` per role only
+  after the owner records the decision in `docs/DECISIONS.md`. They ship disabled for every role.
+- Publish the first attendance policy through **Attendance → Policy**. No policy is seeded; the
+  KPI, late/absence and geofence logic stays inactive until one is published. Do not invent
+  values: work window, weekends, holidays, tracked users and KPI weights are owner inputs.
+- Location retention stays off unless `pg_cron` is enabled and the expiry job is active.
+- Enable external rentals and set purchase classifications only if the owner approves them.
+
+## 6. Rollback
+
+- Migrations are additive, so an application-only rollback (redeploy the previous SPA bundle)
+  is safe; the new tables and columns simply go unused.
+- To retire a Phase-4 function, redeploy the previous migration body; do not drop tables that
+  already contain user data.
+- The `finance-evidence` bucket and its private policies are the only storage change; leave the
+  bucket in place on rollback.
+
+## 7. Verification log (release candidate, 2026-12-10)
+
+| Gate | Result |
+|------|--------|
+| `supabase db reset --local` (100 migrations + seed) | pass |
+| SQL smokes under `ON_ERROR_STOP=1` (6 files, incl. `phase4_attendance_smoke.sql`) | pass |
+| Frontend `npm run build` (typecheck + Vite) | pass |
+| Django `apps.domain apps.accounts config` | 63 pass |
+| `makemigrations --check --dry-run` | no changes |
+| `scripts/test_rbac_authz.mjs` / `test_rbac_matrix.py` / `mfa-assurance-smoke.mjs` | pass |
+| Production migration applied | **not run — awaiting approval** |
+| Production deploy | **not run — awaiting approval** |
