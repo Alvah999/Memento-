@@ -39,3 +39,17 @@ verify_enabled = true
 
 [storage]
 enabled = true
+
+# Edge Function gateway settings. admin-notify is called by Auth/database webhooks
+# (no user JWT); every other function is user-scoped and verified by the gateway.
+[functions.admin-notify]
+verify_jwt = false
+
+[functions.admin-user-ops]
+verify_jwt = true
+
+[functions.mfa-admin-delete-factor]
+verify_jwt = true
+
+[functions.registration-decide]
+verify_jwt = true

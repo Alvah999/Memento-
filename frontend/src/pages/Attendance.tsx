@@ -9,8 +9,8 @@ import { attendanceData, kpiData, type AttendanceWorkspace, type KpiWorkspace } 
 
 const currentMonth = () => toZonedDateTimeInput(new Date().toISOString()).day.slice(0, 7);
 const labels = {
-  mn: { in: "Ирц бүртгэх", out: "Явц бүртгэх", inactive: "Ирцийн бодлого идэвхгүй байна.", location: "Байршлын зөвшөөрөл шаардлагатай.", week: "7 хоног", month: "Сар", correction: "Залруулга хүсэх", submitted: "Хүсэлт илгээгдсэн", hours: "Ажилласан цаг", breakdown: "Задаргаа", task: "Ажлын оноо", attendance: "Ирцийн оноо", overdue: "Хоцорсон даалгавар", impact: "Тайлангийн үнэлгээ", late: "Хоцорсон минут", absent: "Тасалсан өдөр", noKpi: "Гүйцэтгэлийн бодлого идэвхгүй байна.", arrival: "Ирсэн", departure: "Явсан" },
-  en: { in: "Clock in", out: "Clock out", inactive: "Attendance policy is inactive.", location: "Location permission is required.", week: "Week", month: "Month", correction: "Request correction", submitted: "Correction submitted", hours: "Hours worked", breakdown: "Breakdown", task: "Work score", attendance: "Attendance score", overdue: "Overdue tasks", impact: "Report impact", late: "Minutes late", absent: "Absent days", noKpi: "KPI policy is inactive.", arrival: "Arrival", departure: "Departure" },
+  mn: { in: "Ирц бүртгэх", out: "Явц бүртгэх", inactive: "Ирцийн бодлого идэвхгүй байна.", location: "Байршлын зөвшөөрөл шаардлагатай.", week: "7 хоног", month: "Сар", correction: "Залруулга хүсэх", submitted: "Хүсэлт илгээгдсэн", hours: "Ажилласан цаг", breakdown: "Задаргаа", task: "Ажлын оноо", attendance: "Ирцийн оноо", overdue: "Хоцорсон даалгавар", impact: "Тайлангийн үнэлгээ", late: "Хоцорсон минут", absent: "Тасалсан өдөр", noKpi: "Гүйцэтгэлийн бодлого идэвхгүй байна.", partial: "Зарим оноо энэ сард бэлэн болоогүй байна.", arrival: "Ирсэн", departure: "Явсан" },
+  en: { in: "Clock in", out: "Clock out", inactive: "Attendance policy is inactive.", location: "Location permission is required.", week: "Week", month: "Month", correction: "Request correction", submitted: "Correction submitted", hours: "Hours worked", breakdown: "Breakdown", task: "Work score", attendance: "Attendance score", overdue: "Overdue tasks", impact: "Report impact", late: "Minutes late", absent: "Absent days", noKpi: "KPI policy is inactive.", partial: "Some scores are not ready for this month yet.", arrival: "Arrival", departure: "Departure" },
 };
 
 export function AttendanceAction({ data, reload }: { data: AttendanceWorkspace; reload: () => void }) {
@@ -164,13 +164,17 @@ export function KpiPage() {
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">{t("toast.loading")}</p>}
     {data && !data.active && <p>{copy.noKpi}</p>}
-    {data?.active && data.task && data.attendance && <section className="panel-surface workspace-history">
-      <div className="toolbar"><strong>{copy.task} {data.task.score}</strong><strong>{copy.attendance} {data.attendance.score}</strong></div>
+    {data?.active && (!data.task || !data.attendance) && <p role="status">{copy.partial}</p>}
+    {data?.active && (data.task || data.attendance) && <section className="panel-surface workspace-history">
+      <div className="toolbar">
+        {data.task && <strong>{copy.task} {data.task.score}</strong>}
+        {data.attendance && <strong>{copy.attendance} {data.attendance.score}</strong>}
+      </div>
       <details><summary>{copy.breakdown}</summary><dl>
-        <dt>{copy.overdue}</dt><dd>{data.task.overdueCount} ({data.task.overdueDeduction})</dd>
-        <dt>{copy.impact}</dt><dd>{data.task.reportImpact}</dd>
-        <dt>{copy.late}</dt><dd>{data.attendance.lateMinutes}</dd>
-        <dt>{copy.absent}</dt><dd>{data.attendance.absentDays}</dd>
+        {data.task && <><dt>{copy.overdue}</dt><dd>{data.task.overdueCount} ({data.task.overdueDeduction})</dd>
+        <dt>{copy.impact}</dt><dd>{data.task.reportImpact}</dd></>}
+        {data.attendance && <><dt>{copy.late}</dt><dd>{data.attendance.lateMinutes}</dd>
+        <dt>{copy.absent}</dt><dd>{data.attendance.absentDays}</dd></>}
       </dl></details>
     </section>}
     {me && <KpiPuppy key={me.id} owner={me.id} />}

@@ -29,4 +29,5 @@ migration_artifacts/
 __pycache__/
 # Supabase CLI local metadata (never commit)
 supabase/.temp/
+supabase/.branches/
 backend/supabase/.temp/

@@ -1,4 +1,4 @@
--- Fail CI unless Phase 4/5 grant expectations hold after migrations 01–19.
+-- Fail CI unless Phase 4/5 grant expectations hold after all migrations.
 do $$
 begin
   if not has_function_privilege('authenticated', 'public.rpc_task_start(uuid)', 'execute') then

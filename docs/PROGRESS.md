@@ -1,5 +1,15 @@
 # Progress Log
 
+## 2026-12-10 (UTC) — New-device recovery and Phase 1–3 verification
+
+- Recovered the existing `integration/master-system` work on a new development machine. No functionality was rebuilt. The toolchain was re-created locally: Python 3.12.16 in `backend/.venv`, the pinned Supabase CLI 3.4.0, Docker Engine through Colima, and the frontend lockfile. `README.md` and `scripts/setup.sh` now agree on `backend/.venv`.
+- The isolated Supabase stack started and `supabase db reset` applied all 95 migrations in timestamp order (including the `_45_→_47_→_46_` and `_49_→_51_→_50_` reorderings) with no error, then seeded. This is local only; Singapore was not touched.
+- All five SQL smokes now execute under `psql -v ON_ERROR_STOP=1` and pass: `assert_parity_grants`, `parity_rpc_smoke`, `rls_smoke`, `auth_storage_role_smoke` and `batch3_workspace_smoke`. The two converted files initially failed with a nested-dollar-quote syntax error (inner `$$` labels closed the outer block); they now use a distinct `$do$` tag and therefore enforce their assertions. Inverting one batch-3 score expectation made the file fail as required, confirming enforcement.
+- Django passed 63 tests (`apps.domain apps.accounts config`) with no migration drift. The frontend build passed (`tsc --noEmit` + Vite). The standalone RBAC check passed 14 role cases and the MFA assurance smoke passed.
+- CI/test hardening: both workflows now trigger on `integration/master-system`; `supabase-ci.yml` runs `batch3_workspace_smoke.sql`; `ci.yml` gained a Django job (`manage.py test` + `makemigrations --check --dry-run`); the frontend declares Node 22 and runs type-checking as part of `build`.
+- Fixed confirmed defects only: the task-drawer materials filter that dropped project-scoped files; `/people` and the admin console now gated to Supabase mode; `frontend/vercel.json` allows `geolocation=(self)` so attendance clock-in works on the deployed host; attendance shows an explicit partial-score state; `supabase/config.toml` declares Edge Function JWT settings; `registration-decide` is now a real proxy over `rpc_registration_decide`; environment examples reconciled.
+- Docs corrected for label drift (`PRODUCTION_LIVE.md`, `SUPABASE_PARITY.md`, `RELEASE_READINESS.md`, `assert_parity_grants.sql`). Batch-2/3 migrations remain local-only and no production change, deployment or `main` promotion was made. Phase 4 batch-3 completion (overtime minutes, correction review, leave/WFH/trip, team KPI, KPI history, attendance policy UI, asset metadata) is not started.
+
 ## 2026-12-09 (UTC) — Batch 3 local Ventura integration
 
 - Dashboard now shows personal task periods, project progress, pending approvals, a single attendance action and versioned private notes. People uses the organization and brand-scoped directory without Client rows or email disclosure. The new workflows use the existing native Supabase adapter.

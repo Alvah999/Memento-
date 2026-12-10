@@ -84,7 +84,7 @@ const WORKSPACE_NAV: NavDef[] = [
 ];
 
 const TEAM_NAV: NavDef[] = [
-  { path: "/people", labelKey: "nav.people", icon: Users, visible: isInternal },
+  { path: "/people", labelKey: "nav.people", icon: Users, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
   { path: "/attendance", labelKey: "nav.attendance", icon: Clock3, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
   { path: "/kpi", labelKey: "nav.kpi", icon: BarChart3, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
 ];
@@ -94,7 +94,7 @@ const SETTINGS_NAV: NavDef[] = [
     path: "/admin/overview",
     labelKey: "nav.adminControl",
     icon: Shield,
-    visible: (me) => me.role === "super_admin",
+    visible: (me) => me.role === "super_admin" && dataBackend() === "supabase",
   },
   {
     path: "/settings",
@@ -526,8 +526,8 @@ function Shell() {
           <Route path="/chats" element={<ChatsPage />} />
           <Route path="/files" element={<FilesPage />} />
           <Route path="/crm" element={<CrmPage />} />
-          <Route path="/people" element={<PeoplePage />} />
           {dataBackend() === "supabase" && <>
+            <Route path="/people" element={<PeoplePage />} />
             <Route path="/equipment" element={<EquipmentPage />} />
             <Route path="/attendance" element={<AttendancePage />} />
             <Route path="/kpi" element={<KpiPage />} />

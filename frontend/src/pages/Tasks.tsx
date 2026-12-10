@@ -282,7 +282,8 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
       listDeliverableSubmissions({ taskId: id }).catch(() => []),
       getProjectDetail((detail as Task).project.id).catch(() => null),
     ]);
-    setMaterials(allFiles.filter((row) => row.task_id === id || (detail as Task).project?.id && row.project_id === (detail as Task).project.id).filter((row) => row.task_id === id));
+    const projectId = (detail as Task).project?.id;
+    setMaterials(allFiles.filter((row) => row.task_id === id || (projectId && row.project_id === projectId)));
     setVersions(
       submissions.map((row) => ({
         version_number: row.version_number,

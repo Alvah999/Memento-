@@ -116,7 +116,7 @@ export function AdminConsole() {
     return hit ? t(hit.labelKey) : t("admin.title");
   }, [location.pathname, t]);
 
-  if (!me || !isSuperAdmin) return <Navigate to="/" replace />;
+  if (!me || !isSuperAdmin || !supabaseMode) return <Navigate to="/" replace />;
 
   function toggleRail() {
     setOpen((prev) => {
