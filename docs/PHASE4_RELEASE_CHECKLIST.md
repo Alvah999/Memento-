@@ -114,9 +114,11 @@ callers must be on the Phase-4 frontend build.
 
 Release candidate code: `integration/master-system` @ `dc6f519`. Documentation-only commits may
 follow it. It builds on `dcd4422` (five-role verification),
-`a46d4f5` (evidence), `1d79d53` (Phase 4) and `93b7c88` (hardening), base `680b412`
-(`origin/main`), and adds the browser E2E harness, the cross-brand isolation smoke and the
-`Login.tsx` client-rejection message fix. Documentation-only commits may follow the code SHA.
+`a46d4f5` (evidence), `1d79d53` (Phase 4) and `93b7c88` (hardening), on base `680b412`.
+`origin/main` has since advanced to `e86f837` (only `.github/workflows/jekyll-gh-pages.yml`);
+the branch merges against it with no conflicts. The release commit adds the browser E2E
+harness, the cross-brand isolation smoke and the `Login.tsx` client-rejection message fix.
+Documentation-only commits may follow the code SHA.
 The earlier
 `a1ef691`/`c9c0d92` pair was rewritten only to correct the Git author identity; the trees are
 identical and the old SHAs are no longer on the branch. Vercel blocked those commits because

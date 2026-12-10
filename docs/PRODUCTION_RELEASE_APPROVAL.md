@@ -90,7 +90,7 @@ local gates in this document are already green.
 |------|-------|
 | Branch | `integration/master-system` |
 | Release candidate SHA | `dc6f519` (documentation-only commits may follow) |
-| Base `origin/main` | `680b412` |
+| Base `origin/main` | `e86f837` (Phase-4 base `680b412`; main since added only the Jekyll workflow). Merge check: clean, no conflicts. |
 | Supabase project | Singapore `rtlmuclxvwdmoziwnzri` (unchanged) |
 | Official domains | `https://mementos-app.vercel.app` / `https://mementosadmin.vercel.app` |
 
