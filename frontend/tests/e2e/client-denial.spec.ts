@@ -49,11 +49,9 @@ test("client is rejected at sign-in with the workspace-excluded message and neve
     expect(me.role).toBe("client");
     expect(me.permissions.client).toBe(true);
 
-    // Rejected before MFA, but the short-lived pre-rejection session still fires
-    // one workspace read that RLS answers with 401.
-    expectCleanNetwork(observed, [
-      { method: "GET", pathname: "/rest/v1/projects", status: 401 },
-    ]);
+    // Rejected before MFA. fetchMe must withhold the client identity, so the
+    // shell never mounts BrandProvider and no RLS-denied project read occurs.
+    expectCleanNetwork(observed);
   } finally {
     reportObserved(testInfo, "client-denial", observed);
     await cleanupMfa(page);

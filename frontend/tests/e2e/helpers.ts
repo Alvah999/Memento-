@@ -15,6 +15,7 @@ export const USERS = {
 export const SEED = {
   brand: "E2E Brand Aurora",
   project: "E2E Project Phoenix",
+  projectId: "33333333-3333-4333-8333-333333333333",
   task: "E2E Task Site survey",
   equipment: "E2E Camera Kit",
   equipmentSerial: "E2E-SN-001",
@@ -43,21 +44,16 @@ export type Observed = {
 
 export type AllowedHttpFailure = { method: string; pathname: string; status: number };
 
-/** Locally there is no Django behind Vite, so the legacy bridge probes always fail. */
-const LEGACY_PROBES: AllowedHttpFailure[] = [
-  { method: "GET", pathname: "/api/v1/auth/csrf/", status: 404 },
-  { method: "POST", pathname: "/api/v1/auth/logout/", status: 501 },
-];
-
 /**
- * Fail unless the only HTTP >= 400 responses are the known legacy-bridge probes
- * (plus explicitly allowed ones), and nothing threw at the page level.
+ * Fail on any HTTP >= 400 response (except explicitly allowed ones) and on any
+ * page error. Supabase mode must not emit legacy Django bridge probes: there is
+ * no visible legacy cookie in these contexts, so no CSRF/logout request is due.
  */
 export function expectCleanNetwork(
   observed: Observed,
   extraAllowed: AllowedHttpFailure[] = [],
 ): void {
-  const allowed = [...LEGACY_PROBES, ...extraAllowed];
+  const allowed = [...extraAllowed];
   const unexpected = observed.httpErrors.filter((error) => {
     const pathname = new URL(error.url).pathname;
     return !allowed.some(
@@ -210,6 +206,36 @@ export function callRpc(
       "Content-Type": "application/json",
     },
     data,
+  });
+}
+
+/** Read the current Supabase access token (AAL2 while an MFA session is live). */
+export async function sessionToken(page: Page): Promise<string> {
+  const token = await page.evaluate(() => {
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith("sb-") && key.endsWith("-auth-token")) {
+        const raw = window.localStorage.getItem(key);
+        if (raw) return (JSON.parse(raw) as { access_token?: string }).access_token ?? null;
+      }
+    }
+    return null;
+  });
+  expect(token).toBeTruthy();
+  return token as string;
+}
+
+/** Authorized PostgREST read, e.g. `projects?id=eq.<uuid>&select=id,status`. */
+export function restGet(
+  request: APIRequestContext,
+  token: string,
+  query: string,
+) {
+  return request.get(`${SUPABASE_URL}/rest/v1/${query}`, {
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${token}`,
+    },
   });
 }
 

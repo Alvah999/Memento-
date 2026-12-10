@@ -25,11 +25,31 @@ function clearLegacyDjangoCookies(): void {
   }
 }
 
+const LEGACY_CLEAR_MARKER = "mementos.auth.legacy_django_cleared";
+
+/** Only a visible legacy cookie proves this tab still has a Django bridge to clear. */
+function hasLegacyDjangoCookies(): boolean {
+  if (typeof document === "undefined") return false;
+  return /(?:^|;\s*)(?:csrftoken|sessionid)=/.test(document.cookie);
+}
+
 /**
  * Expire the first-party Django session via POST /auth/logout/ (same-origin
  * /api rewrite). Swallows bridge failures so Supabase JWT auth is never blocked.
+ *
+ * Supabase mode mounts this repeatedly (App transport prep, sign-in, sign-out,
+ * fetchMe failure). Probe only when a legacy Django cookie is still visible and
+ * only once per tab, so a pure Supabase session never emits CSRF/logout noise.
+ * Django mode never calls this — its own CSRF/logout path stays untouched.
  */
 async function clearLegacyDjangoSession(): Promise<void> {
+  if (!hasLegacyDjangoCookies()) return;
+  try {
+    if (sessionStorage.getItem(LEGACY_CLEAR_MARKER) === "1") return;
+    sessionStorage.setItem(LEGACY_CLEAR_MARKER, "1");
+  } catch {
+    /* blocked storage: fall through and attempt the one clear */
+  }
   clearLegacyDjangoCookies();
   try {
     await ensureCsrf();
@@ -141,7 +161,12 @@ export async function fetchMe(): Promise<Me | null> {
     if (isPasswordRecoveryPending()) return null;
     if (sessionMatchesRecovery(data.session)) return null;
     try {
-      return await supabaseMe();
+      const me = await supabaseMe();
+      // Client identities are rejected at sign-in. Never hydrate the shell for
+      // them: BrandProvider would fire RLS-denied project reads before the
+      // rejection lands. signInWithPassword's own cleanup handles the session.
+      if (me.permissions.client) return null;
+      return me;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 400)) {
         if (await supabaseRegistrationPending().catch(() => false)) return null;

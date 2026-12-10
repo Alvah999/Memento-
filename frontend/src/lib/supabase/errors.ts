@@ -92,5 +92,11 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/already_member|duplicate/i.test(message)) {
     throw new ApiError(409, "Энэ бүртгэл аль хэдийн гишүүн.");
   }
-  throw new ApiError(400, message);
+  // Unmapped Postgres/PostgREST text can name tables, columns, policies, or
+  // SQLSTATEs. Keep curated RAISE codes, but replace raw engine diagnostics.
+  const backendDetail =
+    /(row-level security|permission denied|syntax error|invalid input syntax|relation "[^"]*"|column "[^"]*"|function "[^"]*"|constraint "[^"]*"|violates |PGRST\d+|pg_|SQLSTATE)/i.test(
+      message,
+    );
+  throw new ApiError(400, backendDetail ? "Алдаа гарлаа." : message);
 }

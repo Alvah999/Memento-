@@ -105,7 +105,11 @@ function mapAuthSignInError(error: { message?: string; code?: string; status?: n
   if (/too many requests|rate limit/i.test(message)) {
     return new ApiError(429, "Хэт олон оролдлого. Түр хүлээнэ үү.");
   }
-  return new ApiError(error.status && error.status >= 400 ? error.status : 400, message || "Нэвтэрч чадсангүй.");
+  // Auth service internals are not user copy: never surface raw unknown GoTrue text.
+  if (error.status && error.status >= 500) {
+    return new ApiError(500, "Серверт алдаа гарлаа. Дахин оролдоно уу.");
+  }
+  return new ApiError(error.status && error.status >= 400 ? error.status : 400, "Нэвтэрч чадсангүй.");
 }
 
 /** Trim + normalize before Auth API — empty email triggers validation_failed. */
