@@ -1,6 +1,6 @@
 import { ApiError, type Me } from "../../api";
 import { isPasswordPolicySatisfied, mapPasswordErrorMn } from "../passwordPolicy";
-import { getSupabase } from "./client";
+import { getSupabase, passwordVerificationClient } from "./client";
 import { mapSupabaseError } from "./errors";
 
 type Sb = ReturnType<typeof getSupabase>;
@@ -267,11 +267,17 @@ export async function supabaseChangePassword(currentPassword: string, newPasswor
   const { data: userData } = await client.auth.getUser();
   const email = userData.user?.email;
   if (!email) throw new ApiError(401, "Нэвтрээгүй байна.");
-  const { error: reauthError } = await client.auth.signInWithPassword({
+  const verifier = passwordVerificationClient();
+  const { error: reauthError } = await verifier.auth.signInWithPassword({
     email,
     password: currentPassword,
   });
-  if (reauthError) throw new ApiError(400, "Одоогийн нууц үг буруу.");
+  if (reauthError) {
+    if (reauthError.code === "invalid_credentials") throw new ApiError(400, "Одоогийн нууц үг буруу.");
+    mapSupabaseError(reauthError);
+  }
+  const { error: closeError } = await verifier.auth.signOut({ scope: "local" });
+  if (closeError) mapSupabaseError(closeError);
   const { error } = await client.auth.updateUser({ password: newPassword });
   if (error) throw new ApiError(400, mapPasswordErrorMn(error));
 }

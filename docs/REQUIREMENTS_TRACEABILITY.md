@@ -93,3 +93,16 @@ Ventura's `index.html` attendance actions, geofence and logged session rules and
 | KPI | The existing Ventura formula assertions cover work and attendance scores. A closed-month SQL scenario has Team KPI read first, changes the underlying attendance fixture and then checks personal detail, history and unchanged frozen scores. The browser verifies personal detail and updated history, and stays outside Team KPI without a grant. Older snapshots retain their scores and have daily detail only if it was stored. |
 
 Organization policy, role activation, financial thresholds, rental terms, record retention and final production approval remain owner decisions in `DECISIONS.md`.
+
+## Batch 4 system-wide closure
+
+The current approved sidebar has Home, Work, Ops, Team and Settings. Calendar and authorized Finance are available directly, alongside their existing contextual entry points. Super Admin keeps its separate console and entry guard. The Client workspace is excluded. The active routes, search, code and database migration inventory contain no Work Direction catalog or route.
+
+| Workflow | Implementation and acceptance coverage |
+| --- | --- |
+| Search and navigation | Debounced literal brand, project and task name search uses caller RLS. The workspace test checks grouped links, destination routes, denied items, empty search, and task deep linking. |
+| Brands and preferences | Existing switcher persists an authorized brand ID per account and preferences persist on the device. Brand creation verifies staff scope and session MFA in the RPC. Configuration uses an audited organization update and retains personal controls if the organization cannot be read. |
+| Notifications | Recipient-scoped routes persist one-read and read-all acknowledgements. The shell refreshes the unread badge on acknowledgement, navigation, focus and periodic polling. |
+| Trash | Materials files and links are the approved restore scope. The existing archive flag still gates metadata and Storage. New Trash rows can be restored; historical archive rows keep their original state. Linked evidence, messages, shared files and files with missing Storage objects are protected. Attachments have no permanent delete action in the workspace or Super Admin console. |
+| Audit, registration and accounts | Existing board manages registrations and roles. Member role changes and Manager brand assignments save together. The workspace audit history uses the existing organization and Super Admin boundaries, including MFA. The existing Super Admin record is protected from the new account actions. |
+| Password and session management | Settings verifies the current password in an isolated Auth client so the workspace keeps its AAL2 session. Password reset email requires an authorized Super Admin or the existing self-service flow. Session revocation uses the authorized target's Auth sessions and records an audit entry. |

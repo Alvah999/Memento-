@@ -2,6 +2,8 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Eye, Grid3X3, List, MoreHorizontal, Pencil, Search, Trash2 } from "lucide-react";
 import { useBrand } from "../brand";
+import { ApiError } from "../api";
+import { dataBackend } from "../lib/supabase/client";
 import {
   createExternalLink,
   deleteAttachment,
@@ -22,11 +24,15 @@ const materialLabels = {
   mn: { rename: "Нэр солих", search: "Материал хайх", allProjects: "Бүх төсөл", type: "Төрөл", allTypes: "Бүх төрөл",
     image: "Зураг", doc: "Баримт", sheet: "Хүснэгт", video: "Видео", link: "Холбоос", other: "Бусад",
     uploader: "Байршуулагч", allPeople: "Бүх хүн", view: "Харах хэлбэр", grid: "Зургийн цомог", list: "Жагсаалт",
-    noPreview: "Урьдчилан харах боломжгүй. Татаж авна уу.", deletePrompt: (name: string) => `«${name}» устгах уу?` },
+    noPreview: "Урьдчилан харах боломжгүй. Татаж авна уу.", deletePrompt: (name: string) => `«${name}» устгах уу?`,
+    trash: "Хогийн сав руу зөөх", trashPrompt: (name: string) => `«${name}»-г хогийн сав руу зөөх үү?`,
+    inUse: "Энэ материал өөр бүртгэлд холбогдсон байна." },
   en: { rename: "Rename", search: "Search materials", allProjects: "All projects", type: "Type", allTypes: "All types",
     image: "Image", doc: "Document", sheet: "Spreadsheet", video: "Video", link: "Link", other: "Other",
     uploader: "Uploader", allPeople: "Everyone", view: "View", grid: "Gallery", list: "List",
-    noPreview: "Preview unavailable. Download the file to open it.", deletePrompt: (name: string) => `Delete “${name}”?` },
+    noPreview: "Preview unavailable. Download the file to open it.", deletePrompt: (name: string) => `Delete “${name}”?`,
+    trash: "Move to Trash", trashPrompt: (name: string) => `Move “${name}” to Trash?`,
+    inUse: "This material is linked to another record." },
 };
 
 function FileNameLabel({ name }: { name: string }) {
@@ -55,10 +61,11 @@ function fileTypeBucket(row: FileRow): string {
 }
 
 export function FilesPage() {
-  const { toast } = useApp();
+  const { me, toast } = useApp();
   const { locale, t } = useLocale();
   const copy = materialLabels[locale];
-  const { matches, isAll } = useBrand();
+  const { brands, matchesId } = useBrand();
+  const native = dataBackend() === "supabase";
   const [params] = useSearchParams();
   const projectFilter = params.get("project") || "";
   const projectIdParam = params.get("projectId") || "";
@@ -119,7 +126,7 @@ export function FilesPage() {
   }, [rows]);
 
   const visible = useMemo(() => {
-    const brandScoped = rows.filter((row) => isAll || matches(row.brand_name));
+    const brandScoped = rows.filter((row) => matchesId(row.brand_id));
     const projectScoped = projectSelect
       ? brandScoped.filter((row) => row.project_id === projectSelect)
       : projectFilter
@@ -140,7 +147,7 @@ export function FilesPage() {
         (row.uploader?.name || "").toLowerCase().includes(q) ||
         (row.brand_name || "").toLowerCase().includes(q),
     );
-  }, [rows, matches, isAll, projectFilter, projectSelect, query, typeFilter, uploaderFilter]);
+  }, [rows, matchesId, projectFilter, projectSelect, query, typeFilter, uploaderFilter]);
 
   async function addLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -187,19 +194,23 @@ export function FilesPage() {
   }
 
   async function onDelete(row: FileRow) {
-    if (!window.confirm(copy.deletePrompt(row.name))) return;
+    if (!window.confirm((native ? copy.trashPrompt : copy.deletePrompt)(row.name))) return;
     try {
       await deleteAttachment(row.id);
       setMenuFor(null);
       toast(t("toast.saved"));
       void load();
     } catch (err) {
-      catchError(err, toast);
+      if (err instanceof ApiError && err.code === "material_in_use") toast(copy.inUse, true);
+      else catchError(err, toast);
     }
   }
 
   function FileMenu({ row }: { row: FileRow }) {
     const open = menuFor === row.id;
+    const canEdit = me?.role === "super_admin" || me?.role === "ceo" ||
+      me?.id === row.uploader.id ||
+      (me?.role === "manager" && brands.some(({ id }) => id === row.brand_id));
     return (
       <div className="file-menu">
         <button
@@ -225,7 +236,7 @@ export function FilesPage() {
                 {t("action.download")}
               </button>
             ) : null}
-            <button
+            {canEdit && <button
               type="button"
               role="menuitem"
               onClick={() => {
@@ -235,10 +246,10 @@ export function FilesPage() {
               }}
             >
               <Pencil size={14} /> {copy.rename}
-            </button>
-            <button type="button" role="menuitem" className="danger" onClick={() => onDelete(row)}>
-              <Trash2 size={14} /> {t("action.delete")}
-            </button>
+            </button>}
+            {canEdit && (!native || !row.task_id) && <button type="button" role="menuitem" className="danger" onClick={() => onDelete(row)}>
+              <Trash2 size={14} /> {native ? copy.trash : t("action.delete")}
+            </button>}
           </div>
         ) : null}
       </div>

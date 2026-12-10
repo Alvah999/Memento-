@@ -558,36 +558,12 @@ export async function supabaseOrganizationSettings(): Promise<Record<string, str
 export async function supabaseUpdateOrganizationSettings(
   patch: Record<string, string>,
 ): Promise<Record<string, string>> {
-  const current = await supabaseOrganizationSettings();
-  const { data, error } = await from("organizations")
-    .update({
-      name: patch.name ?? current.name,
-      email: patch.email ?? current.email,
-      phone: patch.phone ?? current.phone,
-      address: patch.address ?? current.address,
-    } as never)
-    .eq("id", current.id)
-    .select("id, name, email, phone, address, timezone, currency")
-    .single();
-  if (error) mapSupabaseError(error);
-  const row = data as {
-    id: string;
-    name: string;
-    email: string;
-    phone: string;
-    address: string;
-    timezone: string;
-    currency: string;
-  };
-  return {
-    id: row.id,
-    name: row.name || "",
-    email: row.email || "",
-    phone: row.phone || "",
-    address: row.address || "",
-    timezone: row.timezone || "Asia/Ulaanbaatar",
-    currency: row.currency || "MNT",
-  };
+  return callRpc<Record<string, string>>("rpc_update_workspace_organization", {
+    p_name: patch.name,
+    p_email: patch.email,
+    p_phone: patch.phone,
+    p_address: patch.address,
+  });
 }
 
 export async function supabaseDecideApproval(

@@ -2,6 +2,9 @@ import { ApiError } from "../../api";
 
 export function mapSupabaseError(error: { message?: string; code?: string } | null): never {
   const message = error?.message || "Алдаа гарлаа.";
+  if (message === "material_in_use" || message === "material_unavailable") {
+    throw new ApiError(422, "Материалын төлөв энэ үйлдлийг зөвшөөрөхгүй байна.", message);
+  }
   if (/read_only/i.test(message)) {
     throw new ApiError(422, "Дууссан төслийн чат зөвхөн уншина.");
   }

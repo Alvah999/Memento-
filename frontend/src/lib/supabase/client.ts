@@ -42,6 +42,13 @@ export function tryGetSupabase(): SupabaseClient<Database> | null {
   }
 }
 
+export function passwordVerificationClient() {
+  if (!url || !anon) throw new Error("Supabase is not configured.");
+  return createClient<Database>(url, anon, {
+    auth: { storageKey: "mementos.password-verification", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
+
 export function materialUploadStorage(signal?: AbortSignal) {
   const shared = getSupabase();
   if (!signal || !url || !anon) return shared.storage.from("materials");

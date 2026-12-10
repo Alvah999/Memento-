@@ -25,21 +25,25 @@ create extension if not exists pgcrypto;
 -- task    44444444-4444-4444-8444-444444444444
 -- asset   55555555-5555-4555-8555-555555555555
 
-insert into public.organizations (id, name, slug, timezone, currency, language)
+-- Public registration targets the oldest organization. Route local signups to
+-- the same synthetic organization as the browser Super Admin.
+insert into public.organizations (id, name, slug, timezone, currency, language, created_at)
 values (
   '11111111-1111-4111-8111-111111111111',
   'Memento E2E Local',
   'memento-e2e-local',
   'Asia/Ulaanbaatar',
   'MNT',
-  'en'
+  'en',
+  '2000-01-01T00:00:00Z'
 )
 on conflict (id) do update set
   name = excluded.name,
   slug = excluded.slug,
   timezone = excluded.timezone,
   currency = excluded.currency,
-  language = excluded.language;
+  language = excluded.language,
+  created_at = excluded.created_at;
 
 -- Five GoTrue users. The auth.users trigger creates profiles and, because no
 -- membership exists at insert time, a pending registration_request; the latter
@@ -352,5 +356,12 @@ begin
         "flexibleShiftEnabled":true,"flexibleShiftNeutralizeLate":false}');
 end;
 $attendance_fixture$;
+
+insert into public.notifications (id, recipient_id, kind, message, url, read_at)
+values (
+  '48100000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003',
+  'assignment', 'E2E workspace notification', '/projects/33333333-3333-4333-8333-333333333333', null
+)
+on conflict (id) do update set read_at = null;
 
 commit;

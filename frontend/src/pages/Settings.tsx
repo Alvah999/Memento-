@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { AccentSwitcher, AppearanceSwitcher } from "../appearance";
 import { changePassword } from "../lib/auth";
@@ -8,7 +9,7 @@ import {
   localizePasswordError,
   PASSWORD_MIN_LENGTH,
 } from "../lib/passwordPolicy";
-import { dataBackend, getSupabase } from "../lib/supabase/client";
+import { dataBackend } from "../lib/supabase/client";
 import {
   supabaseMfaPrepareGate,
   supabaseMfaStatus,
@@ -29,6 +30,10 @@ export function SettingsPage() {
   const t = useT();
   const [org, setOrg] = useState<Record<string, string> | null>(null);
   const [orgReady, setOrgReady] = useState(false);
+  const [orgError, setOrgError] = useState(false);
+  const [orgRetry, setOrgRetry] = useState(0);
+  const [orgBusy, setOrgBusy] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const [requests, setRequests] = useState<{ id: string; status: string; name: string; email: string }[]>([]);
   const [audit, setAudit] = useState<{ id: string; action: string; message: string; actor: string; created_at: string }[]>([]);
   const [backups, setBackups] = useState<{ id: string; created_at: string; path: string }[]>([]);
@@ -39,7 +44,7 @@ export function SettingsPage() {
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
   const pendingDecideRef = useRef<null | (() => Promise<void>)>(null);
   const supabaseMode = dataBackend() === "supabase";
-  const privileged = Boolean(me && (me.role === "super_admin" || me.role === "ceo"));
+  const canAudit = Boolean(me?.permissions.audit);
   // MFA manager is available to every active role (session enrollment policy).
   const showMfaManager = Boolean(me && supabaseMode);
 
@@ -93,97 +98,58 @@ export function SettingsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    setOrgReady(false);
+    setOrgError(false);
     (async () => {
       try {
         const next = await getOrganizationSettings();
         if (!cancelled) setOrg(next);
-      } catch (error) {
-        if (supabaseMode && me?.organization) {
-          // Fallback so MFA / password still render when org row is unavailable.
-          if (!cancelled) {
-            setOrg({
-              id: me.organization.id,
-              name: me.organization.name,
-              email: "",
-              phone: "",
-              address: "",
-              timezone: me.organization.timezone,
-              currency: me.organization.currency,
-            });
-          }
-        } else if (!cancelled) {
-          catchError(error, toast);
-        }
+      } catch {
+        if (!cancelled) setOrgError(true);
       } finally {
         if (!cancelled) setOrgReady(true);
       }
     })();
 
-    if (me?.permissions.audit) {
-      if (supabaseMode) {
-        void (async () => {
-          try {
-            // Prefer SECURITY DEFINER board RPC so pending applicants are visible
-            // even when profiles RLS blocks nested PostgREST embeds.
-            const { data: board, error: boardError } = await getSupabase().rpc("rpc_admin_control_board");
-            if (!boardError && board) {
-              const pending = ((board as { pending_registrations?: { id: string; status: string; name?: string; email?: string }[] })
-                .pending_registrations || []).map((row) => ({
-                id: row.id,
-                status: row.status || "pending",
-                name: (row.name || "").trim() || "—",
-                email: row.email || "",
-              }));
-              if (!cancelled) setRequests(pending);
-              return;
-            }
-            const { data, error } = await getSupabase()
-              .from("registration_requests")
-              .select("id, status, profiles(first_name, last_name, email)")
-              .eq("status", "pending");
-            if (error) throw error;
-            if (cancelled) return;
-            setRequests(
-              ((data || []) as {
-                id: string;
-                status: string;
-                profiles?: { first_name?: string; last_name?: string; email?: string } | null;
-              }[]).map((row) => ({
-                id: row.id,
-                status: row.status,
-                name: `${row.profiles?.first_name || ""} ${row.profiles?.last_name || ""}`.trim() || "—",
-                email: row.profiles?.email || "",
-              })),
-            );
-          } catch (error) {
-            if (!cancelled) catchError(error, toast);
-          }
-        })();
-      } else {
-        api<{ results: typeof requests }>("/settings/registration-requests/").then((data) => setRequests(data.results));
-        api<{ results: typeof audit }>("/settings/audit-logs/").then((data) => setAudit(data.results));
-        api<{ results: typeof backups }>("/settings/backups/").then((data) => setBackups(data.results));
-      }
+    if (canAudit && !supabaseMode) {
+      void Promise.all([
+        api<{ results: typeof requests }>("/settings/registration-requests/"),
+        api<{ results: typeof audit }>("/settings/audit-logs/"),
+        api<{ results: typeof backups }>("/settings/backups/"),
+      ]).then(([pending, logs, stored]) => {
+        if (cancelled) return;
+        setRequests(pending.results);
+        setAudit(logs.results);
+        setBackups(stored.results);
+      }).catch((error) => {
+        if (!cancelled) catchError(error, toast);
+      });
     }
     return () => {
       cancelled = true;
     };
-  }, [me, privileged, supabaseMode, toast]);
+  }, [me?.organization.id, canAudit, supabaseMode, toast, orgRetry]);
 
   async function saveOrg(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!me?.permissions.org_settings || !org || orgError || orgBusy) return;
     const form = new FormData(event.currentTarget);
+    setOrgBusy(true);
     try {
       setOrg(await updateOrganizationSettings(Object.fromEntries(form.entries()) as Record<string, string>));
-      toast("Байгууллага шинэчлэгдлээ.");
+      toast(t("toast.saved"));
     } catch (error) {
       catchError(error, toast);
+    } finally {
+      setOrgBusy(false);
     }
   }
 
   async function password(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    if (passwordBusy) return;
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const next = String(form.get("password") || "");
     const confirm = String(form.get("password_confirm") || "");
     const failure = firstPasswordFailure(next);
@@ -203,23 +169,26 @@ export function SettingsPage() {
       toast(t("auth.passwordMismatch"), true);
       return;
     }
+    setPasswordBusy(true);
     try {
       await changePassword(Object.fromEntries(form.entries()));
       setNewPassword("");
       setNewPasswordConfirm("");
-      event.currentTarget.reset();
+      formElement.reset();
       toast(t("settings.passwordChanged"));
     } catch (error) {
       const raw = error instanceof Error ? error.message : "";
       toast(localizePasswordError(raw, t) || t("auth.passwordPolicyFailed"), true);
+    } finally {
+      setPasswordBusy(false);
     }
   }
 
-  if (!me || !orgReady || !org) return <div className="page" role="status">{t("toast.loading")}</div>;
+  if (!me) return null;
   return (
     <div className="page">
       <div className="page-head">
-        <h1>{t("settings.title")}</h1>
+        <h1>{t("nav.configuration")}</h1>
       </div>
       <div className="grid-2">
         <article className="card" style={{ display: "grid", gap: 16 }}>
@@ -238,27 +207,30 @@ export function SettingsPage() {
           </div>
           <p className="muted">{t("settings.colorModeHint")}</p>
         </article>
-        <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
+        {!orgReady ? <article className="card" role="status">{t("toast.loading")}</article> :
+          orgError || !org ? <article className="card mementos-form-error" role="alert">
+            {t("toast.error")} <button type="button" className="btn ghost" onClick={() => setOrgRetry((value) => value + 1)}>{t("settings.retry")}</button>
+          </article> : <form className="card" onSubmit={saveOrg} style={{ display: "grid", gap: 8 }}>
           <h2>{t("settings.organization")}</h2>
           {!me.permissions.org_settings && <p className="muted">{t("settings.orgReadOnly")}</p>}
           <Field label={t("field.name")}>
-            <input name="name" defaultValue={org.name} disabled={!me.permissions.org_settings} />
+            <input name="name" defaultValue={org.name} maxLength={200} required disabled={!me.permissions.org_settings || orgBusy} />
           </Field>
           <Field label={t("field.email")}>
-            <input name="email" defaultValue={org.email} disabled={!me.permissions.org_settings} />
+            <input name="email" type="email" defaultValue={org.email} maxLength={254} disabled={!me.permissions.org_settings || orgBusy} />
           </Field>
           <Field label={t("field.phone")}>
-            <input name="phone" defaultValue={org.phone} disabled={!me.permissions.org_settings} />
+            <input name="phone" defaultValue={org.phone} maxLength={80} disabled={!me.permissions.org_settings || orgBusy} />
           </Field>
           <Field label={t("field.address")}>
-            <input name="address" defaultValue={org.address} disabled={!me.permissions.org_settings} />
+            <input name="address" defaultValue={org.address} maxLength={1000} disabled={!me.permissions.org_settings || orgBusy} />
           </Field>
           {me.permissions.org_settings && (
-            <button className="btn" type="submit">
+            <button className="btn" type="submit" disabled={orgBusy}>
               {t("action.save")}
             </button>
           )}
-        </form>
+        </form>}
         <form className="card" onSubmit={password} style={{ display: "grid", gap: 8 }}>
           <h2>{t("settings.passwordTitle")}</h2>
           <Field label={t("settings.passwordCurrent")}>
@@ -287,11 +259,14 @@ export function SettingsPage() {
             />
           </Field>
           <PasswordRequirements password={newPassword} confirm={newPasswordConfirm} />
-          <button className="btn" type="submit">
+          <button className="btn" type="submit" disabled={passwordBusy}>
             {t("settings.passwordChange")}
           </button>
         </form>
       </div>
+      {supabaseMode && me.permissions.audit && <article className="card">
+        <Link to="/admin/requests">{t("admin.nav.requests")}</Link>
+      </article>}
       {showMfaManager && (
         <article className="card" style={{ marginTop: 16 }}>
           <MfaManagerPanel
@@ -309,7 +284,7 @@ export function SettingsPage() {
           />
         </article>
       )}
-      {me.permissions.audit && (
+      {me.permissions.audit && !supabaseMode && (
         <>
           <article className="card">
             <div className="page-head">

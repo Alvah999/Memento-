@@ -1,5 +1,17 @@
 # Progress Log
 
+## 2026-12-10 (UTC) — Batch 4 system-wide closure
+
+- **Recovered baseline.** Started from `20d8a9f46ef5673c161aea9a95e095f847ba8a8e` on a clean `integration/master-system` worktree. GitHub's integration ref was independently confirmed at `65495cb7c710977fbbe1eb524829ce8c72b48bb4`.
+- **Workspace.** Restored Calendar and Finance to the approved Home, Work, Ops, Team and Settings structure. Finance follows the existing permission. The Super Admin console remains separate, and Contextual Calendar, Expenses and existing deep links remain available. No active Work Direction catalog or route was present in the application. Client workspace exclusion remains in force.
+- **Scoped operations.** Search uses caller RLS for brands, projects and tasks. Notifications persist acknowledgement and refresh the shell badge. Brand selection persists by account, and organization changes and brand creation are audited. Configuration reports failed organization loads while personal preferences remain usable.
+- **Materials and audit.** Added recoverable Trash only for approved operational Materials. Repairs reuse the existing archive flag and Storage controls, block removal of linked evidence, preserve historical archives and remove the hard-delete path for Materials from the admin console. The Audit History page uses the existing Super Admin scope with session MFA.
+- **Account management.** The role matrix uses a write-capable transaction for legacy initialization. Manager brand grants and profile role changes are atomic. Password changes preserve the AAL2 session, and session revocation uses the selected staff member's Auth sessions. Registration approval and mailbox tests use synthetic accounts. The oldest test organization is set by the fixture because registration already uses that selection rule.
+- **Execution.** The unlinked Windows Supabase stack replayed all 105 migrations, and stored versions matched the repository inventory. All seven SQL checks passed with `psql -X -v ON_ERROR_STOP=1`. Chromium passed 16 of 16 in 4.5 min. The native production build and its typecheck passed with the existing Vite chunk-size warning (1,261.73 kB minified). Django passed 63 tests in 21.852 s and reported no migration drift. The standalone checks passed 14 RBAC cases, the Python permission matrix and MFA assurance. Local security advisors returned zero errors and five existing mutable search-path warnings. Dark Mongolian desktop and 390 px mobile captures were reviewed.
+- **Supplemental Admin check.** Chromium passed the extended case in a 26.6 s run, including all seven Admin rail links, synthetic staff suspension and restoration, a rejected token refresh after session revocation, and exactly one recovery and revocation audit entry for the target account.
+- **Release conditions.** Hosted delivery and Vercel/Singapore release checks require owner authorization. The local test mailbox is separate from the hosted provider. Exact visual signoff remains open.
+- **Batch 4 GO for the tested local workflows.** Production remains gated. If the frontend must be rolled back, retain the additive migration and the existing material archive and audit records.
+
 ## 2026-12-10 (UTC) — Batch 3 operational workflows
 
 - **Reference.** Ran Ventura's standalone functional fixtures read-only. Compared attendance events, geofence behavior, work and attendance KPI inputs, and the reservation and receipt workflow with the existing native modules. MEMENTOS screens and navigation were preserved.

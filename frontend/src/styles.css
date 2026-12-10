@@ -270,6 +270,21 @@ input:focus, select:focus, textarea:focus {
 .side nav { display: grid; gap: 2px; overflow: auto; flex: 1; align-content: start; }
 .side nav.workspace-nav-settings { flex: none; border-top: 1px solid var(--line); }
 .workspace-nav-divider { width: 100%; margin: .35rem 0; border: 0; border-block-start: 1px solid var(--line); }
+.workspace-nav-group { display: grid; gap: 2px; }
+.workspace-nav-group + .workspace-nav-group { border-top: 1px solid var(--line); margin-top: .35rem; padding-top: .35rem; }
+.notification-indicator { position: relative; }
+.notification-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.15rem;
+  border-radius: 1rem;
+  padding: 0 .2rem;
+  text-align: center;
+  font-size: .68rem;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
 .side .nav-section {
   margin: 12px 10px 6px;
   font-size: 10px;

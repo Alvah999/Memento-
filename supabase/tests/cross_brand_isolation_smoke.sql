@@ -19,6 +19,9 @@ declare
   cli uuid := '00000000-0000-4000-8000-000000000116';
   project_b uuid := '00000000-0000-4000-8000-000000000601';
   project_a uuid := gen_random_uuid();
+  material_a uuid := gen_random_uuid();
+  material_b uuid := gen_random_uuid();
+  linked_material uuid := gen_random_uuid();
   asset_a uuid := '00000000-0000-4000-8000-000000000701';
   asset_b uuid := '00000000-0000-4000-8000-000000000702';
   booking uuid := gen_random_uuid();
@@ -84,6 +87,63 @@ begin
   insert into public.project_members (project_id,user_id,project_role) values (project_a,emp_a,'member');
   insert into public.project_finances (project_id,contract_amount) values (project_a,1000)
     on conflict (project_id) do update set contract_amount = excluded.contract_amount;
+
+  insert into public.attachments (id, organization_id, brand_id, project_id, name, kind, external_url, uploaded_by_id)
+    values (material_a, org, brand_a, project_a, 'Brand A material', 'link', 'https://example.test/a', emp_a),
+           (material_b, org, brand_b, project_b, 'Brand B material', 'link', 'https://example.test/b', mgr_b),
+           (linked_material, org, brand_a, project_a, 'Shared material', 'link', 'https://example.test/share', mgr_a);
+  insert into public.attachment_shares(attachment_id, user_id) values (linked_material, emp_a);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', mgr_a, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  if jsonb_array_length(public.rpc_search('Cross Brand B')->'brands') <> 0
+    or jsonb_array_length(public.rpc_search('Cross Brand B')->'projects') <> 0
+    or jsonb_array_length(public.rpc_search('Cross Brand A')->'brands') <> 1
+    or jsonb_array_length(public.rpc_search('%%')->'brands') <> 0 then
+    raise exception 'workspace search failed to respect RLS or literal matching';
+  end if;
+  begin
+    perform public.rpc_delete_attachment(material_b);
+    raise exception 'Manager could trash a different brand material';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.rpc_delete_attachment(linked_material);
+    raise exception 'shared material was moved to Trash';
+  exception when check_violation then
+    if SQLERRM <> 'material_in_use' then raise; end if;
+  end;
+  begin
+    perform public.rpc_update_workspace_organization('Renamed', '', '', '');
+    raise exception 'Manager could change organization settings';
+  exception when insufficient_privilege then null;
+  end;
+  perform public.rpc_delete_attachment(material_a);
+  perform public.rpc_delete_attachment(material_a);
+  if public.can_read_attachment(material_a) or (select count(*) from public.rpc_list_material_trash(brand_a)) <> 1
+    or (select count(*) from public.rpc_list_material_trash(brand_b)) <> 0 then
+    raise exception 'Trash list, visible materials, or brand filtering is inconsistent';
+  end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', mgr_b, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  begin
+    perform public.rpc_restore_material(material_a);
+    raise exception 'Manager could restore a different brand material';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', mgr_a, 'aal', 'aal1', 'role', 'authenticated')::text, true);
+  begin
+    perform public.rpc_restore_material(material_a);
+    raise exception 'AAL1 restore succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', mgr_a, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_restore_material(material_a);
+  perform public.rpc_restore_material(material_a);
+  if not public.can_read_attachment(material_a) then raise exception 'restored material is unavailable'; end if;
+  execute 'reset role';
+  if (select count(*) from public.audit_logs where entity_id = material_a and action in ('material_trashed', 'material_restored')) <> 2 then
+    raise exception 'duplicate or missing audit entries for Trash';
+  end if;
 
   insert into public.equipment_assets (id, organization_id, brand_id, name, created_by) values
     (asset_a, org, brand_a, 'Brand A Kit', mgr_a),

@@ -58,8 +58,10 @@ export function BrandsPage() {
   }, []);
   const visible = useMemo(() => rows.filter((row) => matches(row.name)), [rows, matches]);
   useEffect(() => {
-    if (open) listDirectoryPeople().then(setPeople).catch(() => undefined);
-  }, [open]);
+    if (open) void listDirectoryPeople()
+      .then((rows) => setPeople(rows.filter((row) => !row.role || ["super_admin", "ceo", "manager"].includes(row.role))))
+      .catch((reason) => catchError(reason, toast));
+  }, [open, toast]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -126,7 +128,7 @@ export function BrandsPage() {
         <Modal title={mn.action.addBrand} onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
             <Field label={mn.field.name}>
-              <input name="name" required />
+              <input name="name" required maxLength={80} />
             </Field>
             <Field label="Харилцагч">
               <input name="client_name" required />

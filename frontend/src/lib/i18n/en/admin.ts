@@ -9,6 +9,8 @@ export const admin = {
   reject: "Reject",
   confirm: "Confirm",
   noBrand: "No brand",
+  confirmDeactivate: "Deactivate the account for {email}?",
+  resetFailed: "Could not send the password recovery email.",
   export: "Export",
   details: "Details",
   authNote: "Auth",

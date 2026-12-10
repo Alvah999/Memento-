@@ -74,6 +74,7 @@ if ($LASTEXITCODE) { throw 'Synthetic browser fixture seed failed.' }
 
 # Force Playwright to start its own Vite instance with the loopback Supabase configuration.
 $env:CI = '1'
+$env:E2E_MAIL_URL = 'http://127.0.0.1:55324'
 npm.cmd run test:e2e --prefix frontend
 ```
 
@@ -82,6 +83,12 @@ config uses the CLI v3 `[local_smtp]` name and a separate mail port so an older
 synthetic stack can keep its default mail port. Apply the browser fixture only
 to the database container for this workdir. PowerShell pipes it as UTF-8
 because Windows PowerShell 5.1 defaults to ASCII for native command input.
+
+The system-wide workflow spec uses the Supabase CLI v3 local Mailpit inbox for
+confirmation and password recovery emails. The default is
+`http://127.0.0.1:54324`. Set `E2E_MAIL_URL` when using a different loopback
+port. The fixture makes the synthetic E2E organization the default for signups
+on that stack so the synthetic Super Admin can review the requests.
 
 ## Accounts
 

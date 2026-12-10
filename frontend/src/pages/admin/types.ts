@@ -57,4 +57,4 @@ export type Board = {
 };
 
 export const ROLES = ["super_admin", "ceo", "manager", "employee", "client"] as const;
-export const APPROVE_ROLES = ["ceo", "manager", "employee", "client"] as const;
+export const APPROVE_ROLES = ["ceo", "manager", "employee"] as const;

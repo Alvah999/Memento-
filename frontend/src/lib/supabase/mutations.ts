@@ -412,7 +412,7 @@ export async function supabaseUploadAttachment(
   options.onProgress(meta.upload_required ? 35 : 100);
   if (!meta.upload_required) return meta;
   if (options.signal?.aborted) {
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw new DOMException("Aborted", "AbortError");
   }
 
@@ -425,16 +425,16 @@ export async function supabaseUploadAttachment(
   try {
     result = await uploadPromise;
   } catch (error) {
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw error;
   }
   if (signal?.aborted) {
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw new DOMException("Aborted", "AbortError");
   }
   if (result.error) {
     // Best-effort soft delete so a failed upload does not orphan ACL rows forever.
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw new ApiError(400, result.error.message || "Файл байршуулахад алдаа гарлаа.");
   }
   options.onProgress(100);

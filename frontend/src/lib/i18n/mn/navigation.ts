@@ -39,4 +39,12 @@ export const navigation = {
   expand: "Цэс дэлгэх",
   collapse: "Цэс хураах",
   home: "Нүүр",
+  teamGroup: "Баг",
+  ops: "Үйл ажиллагаа",
+  configuration: "Тохиргоо",
+  trash: "Хогийн сав",
+  auditHistory: "Лог түүх",
+  searchEmpty: "Тохирох үр дүн алга.",
+  searchError: "Хайлт амжилтгүй боллоо. Хайлтаа өөрчлөөд дахин оролдоно уу.",
+  forbidden: "Энэ хуудсыг харах эрхгүй байна.",
 } as const;

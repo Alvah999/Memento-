@@ -37,7 +37,7 @@ import {
   supabaseMfaVerifyEnroll,
   type MfaGateNeed,
 } from "../../lib/supabase/mfa";
-import { supabaseAdminSetBrandMemberships } from "../../lib/supabase/mutations";
+import { callRpc } from "../../lib/supabase/rpc";
 import { AppearanceSwitcher } from "../../appearance";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { MfaGateModal } from "../../components/MfaGateModal";
@@ -191,9 +191,9 @@ export function AdminConsole() {
         {!loading && boardError && (
           <div className="sa-empty" role="alert" style={{ marginBottom: 12 }}>
             <p>{boardError}</p>
-            <button type="button" className="sa-icon-btn" onClick={() => navigate("/settings")}>
-              <SettingsIcon size={16} />
-              <span className="label">{t("admin.nav.settings")}</span>
+            <button type="button" className="sa-icon-btn" onClick={() => void load()}>
+              <Activity size={16} />
+              <span className="label">{t("admin.refresh")}</span>
             </button>
           </div>
         )}
@@ -559,8 +559,10 @@ function UsersPanel({
 }) {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<MemberRow | null>(null);
-  const [brandId, setBrandId] = useState("");
   const [brandIds, setBrandIds] = useState<string[]>([]);
+  const [draftRole, setDraftRole] = useState("");
+  const [draftStatus, setDraftStatus] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function setMembership(userId: string, role: string, status: string) {
     const { error } = await getSupabase().rpc("rpc_admin_set_membership", {
@@ -575,17 +577,13 @@ function UsersPanel({
     const { error } = await getSupabase().rpc("rpc_admin_user_action", {
       p_user_id: userId,
       p_action: action,
-      p_brand_id: brandId || null,
+      p_brand_id: null,
       p_confirm: confirm,
     });
     if (error) mapSupabaseError(error);
   }
 
-  async function saveBrandMemberships(userId: string) {
-    await supabaseAdminSetBrandMemberships(userId, brandIds);
-  }
-
-  async function authUserOp(userId: string, action: "reset_password" | "revoke_sessions") {
+  async function sendPasswordReset(userId: string) {
     const { data: sessionData } = await getSupabase().auth.getSession();
     const token = sessionData.session?.access_token;
     if (!token) throw new Error("unauthorized");
@@ -599,60 +597,60 @@ function UsersPanel({
           "") as string,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ action, user_id: userId }),
+      body: JSON.stringify({ action: "reset_password", user_id: userId }),
     });
-    const payload = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) throw new Error(payload.error || "auth_op_failed");
+    if (!res.ok) throw new Error(t("admin.resetFailed"));
   }
 
   async function run(action: string, row: MemberRow) {
+    if (busy || row.role === "super_admin") return;
+    setBusy(true);
     try {
-      if (action === "edit") {
-        setDrawer(row);
-        setMenuId(null);
-        return;
-      }
-      if (action === "change_role") {
+      if (action === "edit" || action === "change_role" || action === "assign_brand") {
+        const { data, error } = await getSupabase().from("brand_members").select("brand_id").eq("user_id", row.user_id);
+        if (error) mapSupabaseError(error);
+        setBrandIds((data || []).map(({ brand_id }) => brand_id));
+        setDraftRole(row.role);
+        setDraftStatus(row.status);
         setDrawer(row);
         setMenuId(null);
         return;
       }
       if (action === "suspend") await setMembership(row.user_id, row.role, "suspended");
       if (action === "restore") await setMembership(row.user_id, row.role, "active");
-      if (action === "assign_brand") {
-        if (brandIds.length > 0) {
-          await saveBrandMemberships(row.user_id);
-        } else {
-          await userAction(row.user_id, "assign_brand");
-        }
+      if (action === "reset_password") await sendPasswordReset(row.user_id);
+      if (action === "revoke_sessions") await callRpc("rpc_admin_revoke_workspace_sessions", { p_user_id: row.user_id });
+      if (action === "delete") {
+        if (!window.confirm(t("admin.confirmDeactivate").replace("{email}", row.email))) return;
+        await userAction(row.user_id, "deactivate", "DELETE");
       }
-      if (action === "reset_password") await authUserOp(row.user_id, "reset_password");
-      if (action === "revoke_sessions") await authUserOp(row.user_id, "revoke_sessions");
-      if (action === "delete") await userAction(row.user_id, "deactivate", "DELETE");
       toast(t("admin.toast.saved"));
       setMenuId(null);
       await reload();
     } catch (error) {
       catchError(error, toast);
+    } finally {
+      setBusy(false);
     }
   }
 
   async function saveDrawer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!drawer) return;
-    const form = new FormData(event.currentTarget);
+    if (!drawer || busy) return;
+    setBusy(true);
     try {
-      const nextRole = String(form.get("role") || drawer.role);
-      await setMembership(drawer.user_id, nextRole, String(form.get("status") || drawer.status));
-      if (nextRole === "manager" && brandIds.length > 0) {
-        await saveBrandMemberships(drawer.user_id);
-      }
+      await callRpc("rpc_admin_save_workspace_member", {
+        p_user_id: drawer.user_id, p_role: draftRole, p_status: draftStatus,
+        p_brand_ids: draftRole === "manager" && draftStatus === "active" ? brandIds : null,
+      });
       toast(t("admin.toast.saved"));
       setDrawer(null);
       setBrandIds([]);
       await reload();
     } catch (error) {
       catchError(error, toast);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -684,10 +682,11 @@ function UsersPanel({
                   <span className={`sa-status ${statusDot(row.status)}`} title={row.status} />
                 </td>
                 <td>
-                  <div className="sa-menu">
+                  {row.role !== "super_admin" && <div className="sa-menu">
                     <button
                       type="button"
                       className="sa-act"
+                      disabled={busy}
                       title="•••"
                       aria-label="menu"
                       onClick={() => setMenuId((id) => (id === row.membership_id ? null : row.membership_id))}
@@ -708,26 +707,9 @@ function UsersPanel({
                         <button type="button" onClick={() => void run("restore", row)}>
                           {t("admin.menu.restore")}
                         </button>
-                        <div className="sa-brand-multi" style={{ padding: "0.25rem 0.55rem" }}>
-                          {(board.brands || []).map((b) => (
-                            <label key={b.id}>
-                              <input
-                                type="checkbox"
-                                checked={brandIds.includes(b.id) || brandId === b.id}
-                                onChange={() => {
-                                  setBrandId("");
-                                  setBrandIds((prev) =>
-                                    prev.includes(b.id) ? prev.filter((x) => x !== b.id) : [...prev, b.id],
-                                  );
-                                }}
-                              />
-                              {b.name}
-                            </label>
-                          ))}
-                        </div>
-                        <button type="button" onClick={() => void run("assign_brand", row)}>
+                        {row.role === "manager" && <button type="button" onClick={() => void run("assign_brand", row)}>
                           {t("admin.menu.assignBrand")}
-                        </button>
+                        </button>}
                         <button type="button" onClick={() => void run("reset_password", row)}>
                           {t("admin.menu.resetPassword")}
                         </button>
@@ -739,7 +721,7 @@ function UsersPanel({
                         </button>
                       </div>
                     )}
-                  </div>
+                  </div>}
                 </td>
               </tr>
             ))}
@@ -755,8 +737,8 @@ function UsersPanel({
               <strong>{drawer.name || drawer.email}</strong>
               <label>
                 {t("admin.col.role")}
-                <select name="role" defaultValue={drawer.role}>
-                  {ROLES.map((role) => (
+                <select name="role" value={draftRole} onChange={(event) => setDraftRole(event.target.value)}>
+                  {ROLES.filter((role) => role !== "client" || drawer.role === "client").map((role) => (
                     <option key={role} value={role}>
                       {role}
                     </option>
@@ -765,7 +747,7 @@ function UsersPanel({
               </label>
               <label>
                 {t("admin.col.status")}
-                <select name="status" defaultValue={drawer.status}>
+                <select name="status" value={draftStatus} onChange={(event) => setDraftStatus(event.target.value)}>
                   {["active", "suspended", "deactivated"].map((status) => (
                     <option key={status} value={status}>
                       {status}
@@ -773,7 +755,7 @@ function UsersPanel({
                   ))}
                 </select>
               </label>
-              <fieldset className="sa-brand-multi" aria-label={t("admin.col.brands")}>
+              {draftRole === "manager" && draftStatus === "active" && <fieldset className="sa-brand-multi" aria-label={t("admin.col.brands")}>
                 <legend>{t("admin.col.brands")}</legend>
                 {(board.brands || []).map((b) => (
                   <label key={b.id}>
@@ -789,8 +771,8 @@ function UsersPanel({
                     {b.name}
                   </label>
                 ))}
-              </fieldset>
-              <button className="btn" type="submit">
+              </fieldset>}
+              <button className="btn" type="submit" disabled={busy}>
                 {t("admin.confirm")}
               </button>
             </form>
@@ -813,7 +795,7 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
   const [adding, setAdding] = useState(false);
   const limit = 25;
   const canWrite = table === "holidays" || table === "brands";
-  const canDelete = table === "holidays" || table === "notifications" || table === "attachments";
+  const canDelete = table === "holidays" || table === "notifications";
 
   async function loadTables() {
     const { data, error } = await getSupabase().rpc("rpc_admin_list_tables");
@@ -1045,39 +1027,40 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
 
 function FilesPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void; t: (k: string) => string }) {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   async function load() {
-    const { data, error } = await getSupabase().rpc("rpc_admin_table_rows", {
-      p_table: "attachments",
-      p_limit: 50,
-      p_offset: 0,
-      p_q: "",
-    });
-    if (error) mapSupabaseError(error);
-    setRows(((data as { rows?: Record<string, unknown>[] })?.rows) || []);
-  }
-
-  useEffect(() => {
-    void load().catch((error) => catchError(error, toast));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toast]);
-
-  async function remove(id: string) {
+    setLoading(true);
+    setFailed(false);
     try {
-      const { error } = await getSupabase().rpc("rpc_admin_table_delete", {
-        p_table: "attachments",
-        p_id: id,
-        p_confirm: "DELETE",
+      const data = await callRpc<{ rows?: Record<string, unknown>[] }>("rpc_admin_table_rows", {
+        p_table: "attachments", p_limit: 50, p_offset: 0, p_q: "",
       });
-      if (error) mapSupabaseError(error);
-      toast(t("admin.toast.saved"));
-      await load();
+      setRows(data?.rows || []);
     } catch (error) {
+      setFailed(true);
       catchError(error, toast);
+    } finally {
+      setLoading(false);
     }
   }
 
+  useEffect(() => {
+    void load();
+  }, [toast]);
+
   return (
+    <>
+    <div className="sa-toolbar">
+      <NavLink className="btn ghost" to="/files">{t("nav.materials")}</NavLink>
+      <NavLink className="btn ghost" to="/settings/trash">{t("nav.trash")}</NavLink>
+    </div>
+    {loading && <p role="status">{t("toast.loading")}</p>}
+    {failed && <div role="alert">
+      {t("toast.error")} <button type="button" className="btn ghost" onClick={() => void load()}>{t("settings.retry")}</button>
+    </div>}
+    {!loading && !failed &&
     <div className="sa-table-wrap">
       <table className="sa-table">
         <thead>
@@ -1086,7 +1069,6 @@ function FilesPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void
             <th>mime</th>
             <th>size</th>
             <th>{t("admin.col.time")}</th>
-            <th />
           </tr>
         </thead>
         <tbody>
@@ -1096,28 +1078,19 @@ function FilesPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void
               <td>{String(row.mime ?? "—")}</td>
               <td>{String(row.size ?? "—")}</td>
               <td>{row.created_at ? new Date(String(row.created_at)).toLocaleString() : "—"}</td>
-              <td>
-                <button
-                  type="button"
-                  className="sa-act bad"
-                  title={t("admin.menu.delete")}
-                  onClick={() => void remove(String(row.id))}
-                >
-                  <X size={14} />
-                </button>
-              </td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={5} className="sa-empty">
+              <td colSpan={4} className="sa-empty">
                 —
               </td>
             </tr>
           )}
         </tbody>
       </table>
-    </div>
+    </div>}
+    </>
   );
 }
 
@@ -1243,9 +1216,12 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
   const [roles, setRoles] = useState<string[]>(["ceo", "manager", "employee"]);
   const [matrix, setMatrix] = useState<Record<string, Record<string, boolean>>>({});
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   async function load() {
     setLoading(true);
+    setFailed(false);
     try {
       const { data, error } = await getSupabase().rpc("rpc_admin_get_role_permissions");
       if (error) mapSupabaseError(error);
@@ -1258,6 +1234,7 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
       setRoles(payload.roles || ["ceo", "manager", "employee"]);
       setMatrix(payload.matrix || {});
     } catch (error) {
+      setFailed(true);
       catchError(error, toast);
     } finally {
       setLoading(false);
@@ -1280,6 +1257,8 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
   }
 
   async function save() {
+    if (saving) return;
+    setSaving(true);
     try {
       const { error } = await getSupabase().rpc("rpc_admin_set_role_permissions", { p_matrix: matrix });
       if (error) mapSupabaseError(error);
@@ -1288,10 +1267,14 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
       await load();
     } catch (error) {
       catchError(error, toast);
+    } finally {
+      setSaving(false);
     }
   }
 
   async function reset() {
+    if (saving) return;
+    setSaving(true);
     try {
       const { error } = await getSupabase().rpc("rpc_admin_reset_role_permissions");
       if (error) mapSupabaseError(error);
@@ -1300,18 +1283,23 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
       await load();
     } catch (error) {
       catchError(error, toast);
+    } finally {
+      setSaving(false);
     }
   }
 
-  if (loading) return <div className="sa-empty">…</div>;
+  if (loading) return <div className="sa-empty" role="status">{t("toast.loading")}</div>;
+  if (failed) return <div className="sa-empty" role="alert">
+    {t("toast.error")} <button type="button" className="btn ghost" onClick={() => void load()}>{t("settings.retry")}</button>
+  </div>;
 
   return (
     <>
       <div className="sa-toolbar">
-        <button type="button" className="btn" onClick={() => void save()}>
+        <button type="button" className="btn" disabled={saving} onClick={() => void save()}>
           {t("admin.save")}
         </button>
-        <button type="button" className="btn ghost" onClick={() => void reset()}>
+        <button type="button" className="btn ghost" disabled={saving} onClick={() => void reset()}>
           {t("admin.reset")}
         </button>
       </div>
@@ -1333,6 +1321,7 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
                   <td key={`${role}-${permission}`}>
                     <input
                       type="checkbox"
+                      disabled={saving}
                       checked={Boolean(matrix[role]?.[permission])}
                       onChange={() => toggle(role, permission)}
                       aria-label={`${role} ${permission}`}
