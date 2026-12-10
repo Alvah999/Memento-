@@ -106,11 +106,13 @@ callers must be on the Phase-4 frontend build.
 
 ## 7. Verification log (release candidate, 2026-12-10)
 
-Release candidate: `integration/master-system` @ `1d79d53` (Phase 4), parent `93b7c88`
-(hardening), base `680b412` (`origin/main`). The earlier `a1ef691`/`c9c0d92` pair was
-rewritten only to correct the Git author identity; the trees are identical and the old SHAs
-are no longer on the branch. Vercel blocked those commits because their author email was not a
-verified GitHub account. Repo-local identity is now `aaminkhuslen <aaminkhuslen@gmail.com>`.
+Release candidate code: `integration/master-system` @ `dcd4422` (verification evidence),
+parent `1d79d53` (Phase 4), then `93b7c88` (hardening), base `680b412` (`origin/main`).
+Commits after `dcd4422` are documentation/evidence only. The earlier
+`a1ef691`/`c9c0d92` pair was rewritten only to correct the Git author identity; the trees are
+identical and the old SHAs are no longer on the branch. Vercel blocked those commits because
+their author email was not a verified GitHub account. Repo-local identity is now
+`aaminkhuslen <aaminkhuslen@gmail.com>`.
 
 | Gate | Result |
 |------|--------|
@@ -123,8 +125,10 @@ verified GitHub account. Repo-local identity is now `aaminkhuslen <aaminkhuslen@
 | `scripts/test_rbac_authz.mjs` / `test_rbac_matrix.py` / `mfa-assurance-smoke.mjs` | pass |
 | GitHub `CI` run [48469781087](https://github.com/Alvah999/Memento-/actions/runs/48469781087) @ `1d79d53` | success |
 | GitHub `Supabase CI` run [48469781276](https://github.com/Alvah999/Memento-/actions/runs/48469781276) @ `1d79d53` | success |
-| Vercel `mementos-admin` status @ `1d79d53` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/mementos-admin/H9D4DFtKYZiomAVT1NfKtXe9xH5i) |
-| Vercel `memento-os-api` status @ `1d79d53` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/memento-os-api/231j1jNLXLUcKFPwwp6v9T9Zw4nB) |
+| GitHub `CI` run [48470663460](https://github.com/Alvah999/Memento-/actions/runs/48470663460) @ `dcd4422` | success |
+| GitHub `Supabase CI` run [48470663481](https://github.com/Alvah999/Memento-/actions/runs/48470663481) @ `dcd4422` | success |
+| Vercel `mementos-admin` status @ `dcd4422` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/mementos-admin/G5gaxkRawyCykB9FkTN6wd1XTSnt) |
+| Vercel `memento-os-api` status @ `dcd4422` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/memento-os-api/BwsSkRW9ZKDRL7VKneuVX4cWCuHU) |
 | Official domains `mementos-app` / `mementosadmin` | unchanged (still serving `assets/index-CWTn-_y7.js`) |
 | Singapore production schema | unchanged; batch-2/3/4 tables still absent (`PGRST205`) |
 | Production migration applied | **not run — awaiting approval** |
