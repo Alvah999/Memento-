@@ -16,6 +16,7 @@ export const SEED = {
   brand: "E2E Brand Aurora",
   project: "E2E Project Phoenix",
   projectId: "33333333-3333-4333-8333-333333333333",
+  restrictedProjectId: "33333333-3333-4333-8333-333333333334",
   task: "E2E Task Site survey",
   equipment: "E2E Camera Kit",
   equipmentSerial: "E2E-SN-001",

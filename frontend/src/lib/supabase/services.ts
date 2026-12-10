@@ -337,15 +337,16 @@ function personName(profile: { first_name?: string; last_name?: string } | null 
   return `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—";
 }
 
-export async function supabaseListProjects(): Promise<ProjectListRow[]> {
+export async function supabaseListProjects(opts?: { includeArchived?: boolean }): Promise<ProjectListRow[]> {
   const client = getSupabase();
-  const { data, error } = await client
+  let query = client
     .from("projects")
     .select(
       "id, name, status, priority, archived, start_date, due_date, brand_id, brands(id, name, color), primary_manager_id, manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name)",
     )
-    .eq("archived", false)
     .order("updated_at", { ascending: false });
+  if (!opts?.includeArchived) query = query.eq("archived", false);
+  const { data, error } = await query;
   if (error) mapSupabaseError(error);
 
   const { data: taskRows, error: taskError } = await client
@@ -389,7 +390,7 @@ export async function supabaseListProjects(): Promise<ProjectListRow[]> {
   });
 }
 
-export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string }): Promise<TaskListRow[]> {
+export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string; includeSubtasks?: boolean }): Promise<TaskListRow[]> {
   const client = getSupabase();
   let contributorIds: string[] = [];
   if (opts?.mine && opts.userId) {
@@ -406,9 +407,9 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
     .select(
       "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, projects(id, name, status, archived, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name)",
     )
-    .is("parent_id", null)
     .eq("archived", false)
     .order("due_date", { ascending: true });
+  if (!opts?.includeSubtasks) query = query.is("parent_id", null);
 
   if (opts?.mine && opts.userId) {
     const parts = [`primary_assignee_id.eq.${opts.userId}`];

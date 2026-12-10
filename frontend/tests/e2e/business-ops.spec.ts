@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../playwright.config";
 import {
   callRpc,
   cleanupMfa,
@@ -27,6 +29,7 @@ function digits(text: string | null): number {
 async function openStaffPage(browser: Browser, email: string): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext();
   const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
   await prepare(page);
   await signInWithMfa(page, email);
   return { context, page };
@@ -103,12 +106,13 @@ test("manager records an expense and the ledger entry persists after reload", as
   }
 });
 
-test("manager creates a project, CEO approves it, and the new status is authorized and persisted", async ({ browser, request }, testInfo) => {
-  test.setTimeout(120_000);
+test("project draft, scoped membership, CEO decisions, schedule and completion persist across sessions", async ({ browser, request }, testInfo) => {
+  test.setTimeout(180_000);
   const manager = await openStaffPage(browser, USERS.manager);
   const managerObserved = observe(manager.page);
   const projectName = `E2E Project ${Date.now()}`;
   let ceo: { context: BrowserContext; page: Page } | null = null;
+  let employee: { context: BrowserContext; page: Page } | null = null;
   const ceoObserved: ReturnType<typeof observe> = { consoleErrors: [], pageErrors: [], httpErrors: [] };
   try {
     // A previous interrupted run may have left a submitted draft with a spent
@@ -146,11 +150,25 @@ test("manager creates a project, CEO approves it, and the new status is authoriz
     await dialog.locator('input[name="name"]').fill(projectName);
     await dialog.locator('input[name="start_date"]').fill(isoDay(0));
     await dialog.locator('input[name="due_date"]').fill(isoDay(14));
+    await dialog.locator("summary").filter({ hasText: "Нэмэлт мэдээлэл" }).click();
+    const member = dialog.locator('input[name="member_ids"][value="10000000-0000-4000-8000-000000000004"]');
+    await expect(member).toBeVisible();
+    await member.check();
     // No task rows were requested for this project.
     const removeRows = dialog.getByRole("button", { name: "Remove row" });
     for (let remaining = await removeRows.count(); remaining > 0; remaining = await removeRows.count()) {
       await removeRows.first().click();
     }
+    await expect.poll(async () => {
+      const response = await callRpc(request, token, "rpc_read_project_draft");
+      const saved = await response.json();
+      return saved?.payload;
+    }).toMatchObject({ name: projectName, member_ids: ["10000000-0000-4000-8000-000000000004"], tasks: [] });
+    await manager.page.reload();
+    await manager.page.getByRole("button", { name: "+ Төсөл", exact: true }).click();
+    await expect(dialog.locator('input[name="name"]')).toHaveValue(projectName);
+    await dialog.locator("summary").filter({ hasText: "Нэмэлт мэдээлэл" }).click();
+    await expect(member).toBeChecked();
     const save = dialog.getByRole("button", { name: "Хадгалах", exact: true });
     await expect(save).toBeEnabled({ timeout: 20_000 });
     await save.click();
@@ -161,10 +179,6 @@ test("manager creates a project, CEO approves it, and the new status is authoriz
     ).toBeVisible({ timeout: 20_000 });
     expectCleanNetwork(managerObserved);
 
-    // Close the creator session before the approver signs in.
-    await cleanupMfa(manager.page);
-    await manager.context.close();
-
     ceo = await openStaffPage(browser, USERS.ceo);
     Object.assign(ceoObserved, observe(ceo.page));
     await ceo.page.goto("/projects");
@@ -174,9 +188,44 @@ test("manager creates a project, CEO approves it, and the new status is authoriz
     await link.click();
     await expect(ceo.page).toHaveURL(/\/projects\/[0-9a-f-]{36}/);
     const projectId = new URL(ceo.page.url()).pathname.split("/").pop() as string;
+    const denied = await callRpc(request, token, "rpc_project_approve", { p_project_id: projectId });
+    expect(denied.status()).toBe(403);
+    expect(await denied.json()).toMatchObject({ message: "forbidden" });
+
+    employee = await openStaffPage(browser, USERS.employee);
+    const employeeToken = await sessionToken(employee.page);
+    const roster = await restGet(request, employeeToken, `project_members?project_id=eq.${projectId}&select=user_id`);
+    expect(await roster.json()).toEqual(expect.arrayContaining([{ user_id: "10000000-0000-4000-8000-000000000004" }]));
+    const excluded = await restGet(request, employeeToken, `projects?id=eq.${SEED.restrictedProjectId}&select=id`);
+    expect(excluded.status()).toBe(200);
+    expect(await excluded.json()).toEqual([]);
+    const excludedManager = await restGet(request, token, `projects?id=eq.${SEED.restrictedProjectId}&select=id`);
+    expect(await excludedManager.json()).toEqual([]);
     const head = ceo.page.locator(".page-head").first();
     await expect(head.locator("h1")).toContainText(projectName, { timeout: 20_000 });
     await expect(head).toContainText("Хүлээгдэж буй");
+    await ceo.page.goto("/projects");
+    await ceo.page.getByRole("button", { name: "Канбан" }).click();
+    const card = ceo.page.locator(".mementos-project-kanban a").filter({ hasText: projectName });
+    const activeColumn = ceo.page.locator(".mementos-project-column").filter({ has: ceo.page.getByText("Идэвхтэй", { exact: true }) });
+    await card.dragTo(activeColumn);
+    await expect(ceo.page).toHaveURL(new RegExp(`/projects/${projectId}$`));
+    await expect(head).toContainText("Хүлээгдэж буй");
+
+    const returnNote = "Revise the intake before activation";
+    ceo.page.once("dialog", (prompt) => prompt.accept(returnNote));
+    await ceo.page.getByRole("button", { name: /^(Request revision|Засвар хүсэх|Засварт буцаах)$/ }).click();
+    await expect(ceo.page.getByText(returnNote, { exact: false })).toBeVisible();
+    await expect(head).toContainText("Хүлээгдэж буй");
+    await manager.page.goto(`/projects/${projectId}`);
+    await expect(manager.page.getByText(returnNote, { exact: false })).toBeVisible();
+    await manager.page.getByRole("button", { name: "Тайлбар байхгүй.", exact: true }).click();
+    const description = manager.page.getByRole("textbox", { name: "Тайлбар", exact: true });
+    await description.fill("Updated intake after CEO feedback");
+    await description.press("Control+Enter");
+    await expect(manager.page.getByRole("button", { name: "Updated intake after CEO feedback", exact: true })).toBeVisible();
+    await ceo.page.reload();
+    await expect(ceo.page.getByText("Updated intake after CEO feedback", { exact: true })).toBeVisible();
 
     const approve = ceo.page.getByRole("button", { name: "Төсөл батлах", exact: true });
     await expect(approve).toBeVisible({ timeout: 20_000 });
@@ -195,24 +244,83 @@ test("manager creates a project, CEO approves it, and the new status is authoriz
     const projects = (await projectResponse.json()) as { id: string; status: string; name: string }[];
     expect(projects).toEqual([{ id: projectId, status: "in_progress", name: projectName }]);
 
+    const invalidCompletion = await callRpc(request, ceoToken, "rpc_project_complete", { p_project_id: projectId });
+    expect(await invalidCompletion.json()).toMatchObject({ message: "invalid_state" });
+    const invalidDelivery = await callRpc(request, token, "rpc_submit_project_completion", {
+      p_project_id: projectId, p_attachment_ids: [randomUUID()],
+    });
+    expect(invalidDelivery.status()).toBe(403);
+    const afterInvalidDelivery = await restGet(request, ceoToken, `projects?id=eq.${projectId}&select=status`);
+    expect(await afterInvalidDelivery.json()).toEqual([{ status: "in_progress" }]);
+
+    await manager.page.goto("/projects");
+    await manager.page.getByRole("button", { name: "Гантт" }).click();
+    const timeline = manager.page.locator(".mementos-timeline-row").filter({ hasText: projectName });
+    await timeline.locator('[data-date-edge="start"]').press("ArrowLeft");
+    await expect(timeline.locator("[data-schedule-start]")).toHaveAttribute("data-schedule-start", isoDay(-1));
+    await timeline.locator('[data-date-edge="due"]').press("ArrowRight");
+    await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
+    await manager.page.reload();
+    await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
+    await timeline.getByRole("link", { name: projectName }).click();
+    await manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true }).click();
+    await expect(manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true })).toHaveCount(0);
+    await ceo.page.reload();
+    const revise = ceo.page.getByRole("button", { name: "Засварт буцаах", exact: true });
+    await expect(revise).toBeVisible();
+    ceo.page.once("dialog", (prompt) => prompt.accept("Review the final delivery"));
+    await revise.click();
+    await expect(ceo.page.getByText("Review the final delivery", { exact: false })).toBeVisible();
+    await manager.page.reload();
+    await manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true }).click();
+    await expect.poll(async () => {
+      const response = await restGet(request, ceoToken, `projects?id=eq.${projectId}&select=status`);
+      return (await response.json())[0]?.status;
+    }).toBe("review");
+    await ceo.page.reload();
+    await ceo.page.getByRole("button", { name: "Дуусгалыг батлах", exact: true }).click();
+    await expect.poll(async () => {
+      const response = await restGet(request, employeeToken, `projects?id=eq.${projectId}&select=status,start_date,due_date`);
+      return (await response.json())[0];
+    }).toEqual({ status: "done", start_date: isoDay(-1), due_date: isoDay(15) });
+    await ceo.page.goto("/projects");
+    await ceo.page.getByRole("button", { name: "Канбан" }).click();
+    await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
+    await expect(ceo.page.locator(".mementos-project-kanban a").filter({ hasText: projectName })).toBeVisible();
+    await ceo.page.getByRole("button", { name: "Жагсаалт" }).click();
+    await expect(ceo.page.getByRole("link", { name: projectName, exact: true }).first()).toBeVisible();
+    await ceo.page.getByRole("link", { name: projectName, exact: true }).first().click();
+    await ceo.page.getByRole("button", { name: "Архивлах", exact: true }).click();
+    await expect(ceo.page.getByRole("button", { name: "Архивлах", exact: true })).toHaveCount(0);
+    await ceo.page.goto("/projects");
+    await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
+    await expect(ceo.page.getByRole("link", { name: projectName, exact: true })).toHaveCount(0);
+    await ceo.page.getByLabel("Архивласан").check();
+    await expect(ceo.page.getByRole("link", { name: projectName, exact: true }).first()).toBeVisible();
+
     expectCleanNetwork(ceoObserved);
   } finally {
     reportObserved(testInfo, "business-project-manager", managerObserved);
     reportObserved(testInfo, "business-project-ceo", ceoObserved);
+    if (employee) {
+      await cleanupMfa(employee.page);
+      await employee.context.close();
+    }
     if (ceo) {
       await cleanupMfa(ceo.page);
       await ceo.context.close();
-    } else if (manager.context) {
-      await cleanupMfa(manager.page);
     }
+    await cleanupMfa(manager.page);
+    await manager.context.close();
   }
 });
 
-test("manager assigns a task and the employee starts and submits it for review", async ({ browser, request }, testInfo) => {
-  test.setTimeout(120_000);
+test("assigned tasks and subtasks enforce prerequisites, revision, attachment review and completion", async ({ browser, request }, testInfo) => {
+  test.setTimeout(180_000);
   const manager = await openStaffPage(browser, USERS.manager);
   const managerObserved = observe(manager.page);
   const title = `E2E Task ${Date.now()}`;
+  const childTitle = `${title} prerequisite`;
   let employee: { context: BrowserContext; page: Page } | null = null;
   const employeeObserved: ReturnType<typeof observe> = { consoleErrors: [], pageErrors: [], httpErrors: [] };
   try {
@@ -239,8 +347,38 @@ test("manager assigns a task and the employee starts and submits it for review",
     ).toBeVisible({ timeout: 20_000 });
     expectCleanNetwork(managerObserved);
 
-    await cleanupMfa(manager.page);
-    await manager.context.close();
+    await manager.page.locator("button.task-card").filter({ hasText: title }).first().click();
+    const managerDrawer = manager.page.locator("aside.drawer");
+    const parentId = new URL(manager.page.url()).searchParams.get("task");
+    expect(parentId).toBeTruthy();
+    await managerDrawer.getByRole("button", { name: "Дунд", exact: true }).click();
+    const priority = managerDrawer.getByLabel("Зэрэг");
+    await priority.selectOption("high");
+    await priority.press("Enter");
+    const managerToken = await sessionToken(manager.page);
+    await expect.poll(async () => {
+      const response = await restGet(request, managerToken, `tasks?id=eq.${parentId}&select=priority`);
+      return (await response.json())[0]?.priority;
+    }).toBe("high");
+    await managerDrawer.locator("details").filter({ has: manager.page.locator('input[name="title"]') }).locator("summary").click();
+    const subtaskForm = managerDrawer.locator("form").filter({ has: manager.page.locator('input[name="title"]') });
+    await subtaskForm.locator('input[name="title"]').fill(childTitle);
+    await subtaskForm.locator('select[name="primary_assignee_id"]').selectOption({ label: "E2E Employee" });
+    await subtaskForm.locator('input[name="due_date"]').fill(isoDay(7));
+    await subtaskForm.getByRole("button", { name: /^(Save|Хадгалах)$/ }).click();
+    const childLink = managerDrawer.getByRole("link", { name: childTitle, exact: true });
+    await expect(childLink).toBeVisible();
+    const childId = (await childLink.getAttribute("href"))!.split("task=")[1];
+    const dependencyPicker = managerDrawer.getByLabel(/Add prerequisite|Урьдчилсан даалгавар нэмэх/);
+    await expect(dependencyPicker).toBeVisible();
+    await dependencyPicker.selectOption(childId);
+    await expect(managerDrawer.getByRole("heading", { name: /^(Prerequisites|Урьдчилсан даалгавар)$/ })).toBeVisible();
+    await expect(managerDrawer.getByRole("link", { name: childTitle, exact: true })).toHaveCount(2);
+    const cycle = await callRpc(request, managerToken, "rpc_set_task_dependency", {
+      p_task_id: childId,
+      p_prerequisite_id: parentId,
+    });
+    expect(await cycle.json()).toMatchObject({ message: "invalid_dependency" });
 
     employee = await openStaffPage(browser, USERS.employee);
     Object.assign(employeeObserved, observe(employee.page));
@@ -252,7 +390,45 @@ test("manager assigns a task and the employee starts and submits it for review",
     const drawer = employee.page.locator("aside.drawer").filter({ hasText: title });
     await expect(drawer).toBeVisible({ timeout: 20_000 });
     const taskId = new URL(employee.page.url()).searchParams.get("task");
-    expect(taskId).toBeTruthy();
+    expect(taskId).toBe(parentId);
+    const employeeToken = await sessionToken(employee.page);
+    const blocked = await callRpc(request, employeeToken, "rpc_task_start", { p_task_id: parentId });
+    expect(await blocked.json()).toMatchObject({ message: "blocked_dependency" });
+    await expect(drawer.getByRole("button", { name: "Эхлүүлэх", exact: true })).toBeDisabled();
+    await drawer.getByRole("link", { name: childTitle, exact: true }).first().click();
+    const childDrawer = employee.page.locator("aside.drawer").filter({ hasText: childTitle });
+    await childDrawer.getByRole("button", { name: "Эхлүүлэх", exact: true }).click();
+    const evidenceName = `evidence-${Date.now()}.txt`;
+    await childDrawer.locator('input[type="file"]').setInputFiles({
+      name: evidenceName,
+      mimeType: "text/plain",
+      buffer: Buffer.from("Synthetic task delivery"),
+    });
+    await expect(childDrawer.getByText(evidenceName, { exact: true })).toBeVisible();
+    await childDrawer.getByRole("button", { name: "Хянуулах", exact: true }).click();
+    await expect(childDrawer).toContainText("Хянагдаж буй");
+
+    await manager.page.goto("/approvals");
+    const approvalCard = manager.page.locator("article").filter({ has: manager.page.getByRole("heading", { name: childTitle, exact: true }) });
+    await expect(approvalCard.getByRole("button", { name: evidenceName })).toBeVisible();
+    const approvalResponse = await restGet(request, managerToken, `approvals?task_id=eq.${childId}&status=eq.pending&select=id`);
+    const [{ id: approvalId }] = await approvalResponse.json();
+    const selfReview = await callRpc(request, employeeToken, "rpc_decide_approval", { p_approval_id: approvalId, p_action: "approve" });
+    expect(selfReview.status()).toBe(403);
+    await approvalCard.getByRole("button", { name: "Засварт буцаах" }).click();
+    const revision = manager.page.getByRole("dialog", { name: "Засварт буцаах" });
+    await revision.locator("textarea").fill("Add the missing acceptance notes");
+    await revision.getByRole("button", { name: "Засварт буцаах" }).click();
+    await expect(approvalCard).toHaveCount(0);
+    await employee.page.reload();
+    await expect(childDrawer).toContainText("Засварт");
+    await expect(childDrawer.getByText("Add the missing acceptance notes", { exact: false })).toBeVisible();
+    await childDrawer.getByRole("button", { name: "Хянуулах", exact: true }).click();
+    await expect(childDrawer).toContainText("Хянагдаж буй");
+    await manager.page.reload();
+    await approvalCard.getByRole("button", { name: "Батлах", exact: true }).click();
+    await expect(approvalCard).toHaveCount(0);
+    await employee.page.goto(`/tasks?task=${parentId}`);
 
     await drawer.getByRole("button", { name: "Эхлүүлэх", exact: true }).click();
     await expect(drawer.getByRole("button", { name: "Хянуулах", exact: true })).toBeVisible({
@@ -263,7 +439,6 @@ test("manager assigns a task and the employee starts and submits it for review",
     await expect(drawer.getByRole("button", { name: "Хянуулах", exact: true })).toHaveCount(0);
 
     // Authorized read proves the submit actually moved the persisted row.
-    const employeeToken = await sessionToken(employee.page);
     const taskResponse = await restGet(
       request,
       employeeToken,
@@ -272,6 +447,12 @@ test("manager assigns a task and the employee starts and submits it for review",
     expect(taskResponse.status(), await taskResponse.text()).toBe(200);
     const tasks = (await taskResponse.json()) as { id: string; status: string; title: string }[];
     expect(tasks).toEqual([{ id: taskId, status: "in_review", title }]);
+    await manager.page.reload();
+    const parentApproval = manager.page.locator("article").filter({ has: manager.page.getByRole("heading", { name: title, exact: true }) });
+    await parentApproval.getByRole("button", { name: "Батлах", exact: true }).click();
+    await expect(parentApproval).toHaveCount(0);
+    await employee.page.reload();
+    await expect(drawer).toContainText("Дууссан");
 
     expectCleanNetwork(employeeObserved);
   } finally {
@@ -280,8 +461,174 @@ test("manager assigns a task and the employee starts and submits it for review",
     if (employee) {
       await cleanupMfa(employee.page);
       await employee.context.close();
-    } else if (manager.context) {
-      await cleanupMfa(manager.page);
+    }
+    await cleanupMfa(manager.page);
+    await manager.context.close();
+  }
+});
+
+test("calendar event scheduling, recurring creation and deletion persist across roles", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const manager = await openStaffPage(browser, USERS.manager);
+  const employee = await openStaffPage(browser, USERS.employee);
+  const title = `E2E Calendar ${Date.now()}`;
+  const recurringTitle = `${title} series`;
+  let releaseCalendar = () => {};
+  const pendingCalendar = new Promise<void>((resolve) => { releaseCalendar = resolve; });
+  const add = async (name: string, recurring = false) => {
+    await manager.page.getByRole("button", { name: "+ Үйл явдал", exact: true }).click();
+    const dialog = manager.page.getByRole("dialog", { name: "+ Үйл явдал" });
+    await expect(dialog).toBeVisible();
+    releaseCalendar();
+    await dialog.locator('input[name="title"]').fill(name);
+    await dialog.locator('input[name="day"]').fill(isoDay(0));
+    await dialog.locator('select[name="project_id"]').selectOption(SEED.projectId);
+    if (recurring) {
+      await dialog.locator('select[name="recurrence_frequency"]').selectOption("daily");
+      await dialog.locator('input[name="recurrence_count_limit"]').fill("2");
+    }
+    await dialog.getByRole("button", { name: "Хадгалах", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  try {
+    await manager.page.route(/\/rest\/v1\/calendar_events\?/, async (route) => {
+      await pendingCalendar;
+      await route.continue();
+    }, { times: 1 });
+    await manager.page.goto("/calendar");
+    await add(title);
+    const item = manager.page.getByRole("link", { name: title, exact: true });
+    await item.dragTo(manager.page.locator(`[data-calendar-day="${isoDay(1)}"]`));
+    const edit = manager.page.getByRole("dialog", { name: "Үйл явдал засах" });
+    await expect(edit.locator('input[name="day"]')).toHaveValue(isoDay(1));
+    await edit.locator('input[name="title"]').fill(`${title} edited`);
+    await edit.getByRole("button", { name: "Хадгалах", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+
+    await add(recurringTitle, true);
+    await manager.page.reload();
+    const editedItem = manager.page.getByRole("link", { name: `${title} edited`, exact: true });
+    await expect(manager.page.locator(`[data-calendar-day="${isoDay(1)}"]`).getByRole("link", { name: `${title} edited`, exact: true })).toBeVisible();
+    const employeeToken = await sessionToken(employee.page);
+    const managerToken = await sessionToken(manager.page);
+    const series = await restGet(request, employeeToken, `calendar_events?title=eq.${encodeURIComponent(recurringTitle)}&select=id,project_id`);
+    expect(await series.json()).toEqual([
+      { id: expect.any(String), project_id: SEED.projectId }, { id: expect.any(String), project_id: SEED.projectId },
+    ]);
+    const invalidTitle = `${title} invalid`;
+    const invalid = await callRpc(request, managerToken, "rpc_create_recurring_calendar_event", {
+      p_title: invalidTitle, p_starts_at: `${isoDay(0)}T02:00:00Z`, p_ends_at: `${isoDay(0)}T03:00:00Z`,
+      p_project_id: SEED.projectId, p_description: "", p_recurrence: { frequency: "daily", countLimit: 367 },
+    });
+    expect(invalid.ok()).toBe(false);
+    const partial = await restGet(request, managerToken, `calendar_events?title=eq.${encodeURIComponent(invalidTitle)}&select=id`);
+    expect(await partial.json()).toEqual([]);
+
+    await editedItem.click();
+    await edit.getByRole("button", { name: "Устгах", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await employee.page.goto("/calendar");
+    await expect(employee.page.getByRole("link", { name: recurringTitle, exact: true }).first()).toBeVisible();
+    await expect(employee.page.getByRole("link", { name: `${title} edited`, exact: true })).toHaveCount(0);
+  } finally {
+    releaseCalendar();
+    for (const staff of [employee, manager]) {
+      await cleanupMfa(staff.page);
+      await staff.context.close();
+    }
+  }
+});
+
+test("project chat delivers notifications and a private attachment that Materials previews and downloads", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const manager = await openStaffPage(browser, USERS.manager);
+  const employee = await openStaffPage(browser, USERS.employee);
+  let ceo: Awaited<ReturnType<typeof openStaffPage>> | null = null;
+  const message = `E2E chat ${Date.now()}`;
+  const name = `project-preview-${Date.now()}.png`;
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2QAAAAASUVORK5CYII=", "base64");
+  try {
+    await manager.page.goto(`/projects/${SEED.projectId}`);
+    await manager.page.locator(`a[href="/chats?project=${SEED.projectId}"]`).first().click();
+    await expect(manager.page.getByRole("option", { name: new RegExp(SEED.project) })).toHaveAttribute("aria-selected", "true");
+    await manager.page.locator('.mementos-chat-attach input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer: image });
+    await manager.page.getByRole("textbox", { name: "Мессеж" }).fill(message);
+    await manager.page.getByRole("button", { name: "Илгээх", exact: true }).click();
+    await expect(manager.page.locator(".message-body").getByText(message)).toBeVisible();
+
+    const employeeToken = await sessionToken(employee.page);
+    const conversations = await restGet(request, employeeToken, `conversations?project_id=eq.${SEED.projectId}&select=id`);
+    const [{ id: conversationId }] = await conversations.json();
+    const messages = await restGet(request, employeeToken,
+      `messages?conversation_id=eq.${conversationId}&body=eq.${encodeURIComponent(message)}&select=id,created_at`);
+    const [{ id: messageId, created_at: createdAt }] = await messages.json();
+    const notices = await restGet(request, employeeToken, `notifications?dedup_key=eq.chat:${messageId}&select=url`);
+    expect(await notices.json()).toEqual([{ url: `/chats?chat=${conversationId}` }]);
+    const cursor = () => restGet(request, employeeToken, `read_cursors?conversation_id=eq.${conversationId}&select=last_read_at`);
+    const before = (await (await cursor()).json())[0]?.last_read_at;
+    expect(!before || new Date(before) < new Date(createdAt)).toBe(true);
+    await employee.page.goto("/notifications");
+    await employee.page.locator(`a[href="/chats?chat=${conversationId}"]`).first().click();
+    await expect(employee.page.locator(".message-body").getByText(message)).toBeVisible();
+    await expect(employee.page.locator(".chat-attachments").getByRole("button", { name, exact: true })).toBeVisible();
+    await expect.poll(async () => {
+      const value = (await (await cursor()).json())[0]?.last_read_at;
+      return value ? new Date(value).getTime() : 0;
+    }).toBeGreaterThanOrEqual(new Date(createdAt).getTime());
+    await employee.page.reload();
+    await expect(employee.page.getByRole("option", { name: new RegExp(SEED.project) })).toHaveAttribute("aria-selected", "true");
+    await employee.page.bringToFront();
+    const followUp = `${message} follow-up`;
+    await manager.page.getByRole("textbox", { name: "Мессеж" }).fill(followUp);
+    await manager.page.getByRole("button", { name: "Илгээх", exact: true }).click();
+    await expect(employee.page.locator(".message-body").getByText(followUp, { exact: true })).toBeVisible({ timeout: 15_000 });
+
+    await employee.page.goto(`/files?projectId=${SEED.projectId}`);
+    const material = employee.page.locator("article.mementos-material-card").filter({ hasText: name });
+    await expect(material).toContainText(SEED.project);
+    await material.getByRole("button", { name: /^(Preview|Урьдчилан харах)$/ }).click();
+    const preview = employee.page.getByRole("dialog", { name });
+    const previewImage = preview.getByRole("img", { name });
+    await expect(previewImage).toBeVisible();
+    await expect.poll(() => previewImage.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    const downloaded = employee.page.waitForEvent("download");
+    await preview.getByRole("button", { name: /^(Download|Татах)$/ }).click();
+    const file = await downloaded;
+    expect(file.suggestedFilename()).toBe(name);
+    expect(await readFile(await file.path())).toEqual(image);
+
+    ceo = await openStaffPage(browser, USERS.ceo);
+    const restrictedName = `restricted-${Date.now()}`;
+    await ceo.page.goto(`/files?projectId=${SEED.restrictedProjectId}`);
+    await ceo.page.locator('input[type="file"]').setInputFiles({
+      name: `${restrictedName}.txt`, mimeType: "text/plain", buffer: Buffer.from("Distinct restricted synthetic attachment"),
+    });
+    await ceo.page.getByRole("button", { name: /^(Upload|Байршуулах)$/ }).click();
+    await expect(ceo.page.locator("article.mementos-material-card").filter({ hasText: restrictedName })).toContainText("E2E Restricted Project");
+    const ceoToken = await sessionToken(ceo.page);
+    const attachments = await restGet(request, ceoToken,
+      `attachments?project_id=eq.${SEED.restrictedProjectId}&name=eq.${restrictedName}&select=id,storage_path`);
+    const [{ id: restrictedAttachmentId, storage_path: path }] = await attachments.json();
+    const restrictedChats = await restGet(request, ceoToken, `conversations?project_id=eq.${SEED.restrictedProjectId}&select=id`);
+    const [{ id: restrictedConversation }] = await restrictedChats.json();
+    const denied = await callRpc(request, employeeToken, "rpc_send_chat_message", {
+      p_conversation_id: restrictedConversation, p_body: "Unauthorized synthetic send",
+    });
+    expect(denied.status()).toBe(403);
+    const managerToken = await sessionToken(manager.page);
+    for (const token of [managerToken, employeeToken]) {
+      const metadata = await restGet(request, token, `attachments?id=eq.${restrictedAttachmentId}&select=id`);
+      expect(await metadata.json()).toEqual([]);
+      const sign = await request.post(`${SUPABASE_URL}/storage/v1/object/sign/materials/${path.split("/").map(encodeURIComponent).join("/")}`, {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` }, data: { expiresIn: 60 },
+      });
+      expect(sign.ok()).toBe(false);
+    }
+  } finally {
+    for (const staff of [ceo, employee, manager]) {
+      if (!staff) continue;
+      await cleanupMfa(staff.page);
+      await staff.context.close();
     }
   }
 });
@@ -292,16 +639,14 @@ test("manager books equipment, cancels the reservation, and the cancellation per
   const observed = observe(page);
   try {
     await page.goto("/equipment");
-    // The picker only renders when more than one project is visible, and the
-    // wrapping label owns the select, so match the label rather than its text.
-    const picker = page.locator("label").filter({ hasText: "Project" }).locator("select").first();
-    await expect(picker).toBeVisible({ timeout: 20_000 });
-    await picker.selectOption({ label: SEED.project });
-
     const composer = page.locator("form.toolbar.workspace-form").filter({
       has: page.getByRole("button", { name: "Reserve", exact: true }),
     });
-    await expect(composer).toBeVisible({ timeout: 20_000 });
+    // The page selects the only eligible project automatically.
+    const picker = page.locator("label").filter({ hasText: "Project" }).locator("select").first();
+    await expect(picker.or(composer).first()).toBeVisible({ timeout: 20_000 });
+    if (await picker.isVisible()) await picker.selectOption({ label: SEED.project });
+    await expect(composer).toBeVisible();
     await composer.getByRole("checkbox", { name: SEED.equipment }).check();
 
     // A randomized far-future window keeps reruns clear of previous bookings.

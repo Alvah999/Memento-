@@ -1,4 +1,8 @@
 export const tasks = {
+  dependencies: "Prerequisites",
+  addDependency: "Add prerequisite",
+  removeDependency: "Remove prerequisite",
+  dependencyBlocked: "Complete the prerequisite tasks first.",
   title: "Tasks",
   addSubtask: "Add subtask",
   status: {

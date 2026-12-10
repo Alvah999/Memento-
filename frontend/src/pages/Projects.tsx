@@ -9,7 +9,6 @@ import {
   editProjectField,
   getProjectDetail,
   getWorkload,
-  linkProjectCompletionFiles,
   listAttachments,
   listBrands,
   listDeliverableSubmissions,
@@ -17,6 +16,7 @@ import {
   listProjects,
   removeProjectMember,
   runProjectAction,
+  submitProjectCompletion,
   updateProjectSchedule,
   type AttachmentListRow,
 } from "../lib/data";
@@ -47,6 +47,7 @@ type Project = {
   due_date: string;
   progress: number;
   description?: string;
+  approval_feedback?: string;
   limited?: boolean;
   brand: { id: string; name: string; color: string };
   manager: { name: string; id: string };
@@ -217,7 +218,7 @@ export function ProjectsPage() {
     setLoading(true);
     setLoadError("");
     try {
-      setRows((await listProjects()) as Project[]);
+      setRows((await listProjects({ includeArchived: true })) as Project[]);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Төслүүдийг ачаалж чадсангүй.");
     } finally {
@@ -438,7 +439,7 @@ export function ProjectsPage() {
 
       {!loading && !loadError && visible.length > 0 && view === "kanban" && (
         <div className="mementos-project-kanban">
-          {KANBAN_COLUMNS.map((status) => {
+          {(visible.some((row) => row.status === "done") ? [...KANBAN_COLUMNS, "done"] : KANBAN_COLUMNS).map((status) => {
             const column = visible.filter((row) => row.status === status);
             return (
               <section key={status} className="mementos-project-column"
@@ -653,7 +654,7 @@ export function ProjectDetailPage() {
         <Link to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
         {dataBackend() === "supabase" && project.finance && !project.limited &&
           <Link to={`/equipment?expenses=${encodeURIComponent(project.id)}`}>{t("label.expense")}</Link>}
-        <Link to="/chats">{mn.nav.chat}</Link>
+        <Link to={`/chats?project=${project.id}`}>{mn.nav.chat}</Link>
         <Link to="/approvals">Зөвшөөрөл</Link>
       </div>
       <div className="page-head">
@@ -704,8 +705,16 @@ export function ProjectDetailPage() {
                   enabled={canEditProperties} save={(value, previous) => editField("description", value, previous)}
                   onError={(error) => catchError(error, toast)}>{project.description || "Тайлбар байхгүй."}</InlineField></div>
                 <div className="toolbar" style={{ marginTop: 12 }}>
-                  {canApproveProject(me) && project.status === "planned" && (
-                    <button className="btn" onClick={() => act("approve")}>{projectsI18n.lifecycle.approve}</button>
+                  {canApproveProject(me) && project.status === "planned" && !project.archived && (
+                    <>
+                      <button className="btn" onClick={() => act("approve")}>{projectsI18n.lifecycle.approve}</button>
+                      {dataBackend() === "supabase" && (
+                        <button className="btn ghost" onClick={() => {
+                          const reason = window.prompt(t("field.reason"))?.trim();
+                          if (reason) void act("request-revisions", { reason });
+                        }}>{t("action.requestRevision")}</button>
+                      )}
+                    </>
                   )}
                   {canUpdateSchedule(me) && (project.status === "in_progress" || project.status === "revision") && (
                     <button
@@ -714,10 +723,7 @@ export function ProjectDetailPage() {
                       onClick={async () => {
                         if (completionBusy) return;
                         try {
-                          if (completionFiles.length) {
-                            await linkProjectCompletionFiles(project.id, deliverableIds(completionFiles));
-                          }
-                          await runProjectAction(project.id, "request-completion");
+                          await submitProjectCompletion(project.id, deliverableIds(completionFiles));
                           setCompletionFiles([]);
                           toast(mn.toast.saved);
                           await load();
@@ -753,10 +759,13 @@ export function ProjectDetailPage() {
                       <button className="btn pine" onClick={() => act("complete")}>{projectsI18n.lifecycle.approveCompletion}</button>
                     </>
                   )}
-                  {me?.role === "super_admin" || me?.role === "ceo" ? (
+                  {(me?.role === "super_admin" || me?.role === "ceo") && project.status === "done" && !project.archived ? (
                     <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button>
                   ) : null}
                 </div>
+                {project.approval_feedback && (
+                  <p><strong>{t("field.reason")}</strong> · {project.approval_feedback}</p>
+                )}
                 {canUpdateSchedule(me) && project.status !== "done" && !project.archived && (
                   <form onSubmit={saveSchedule} style={{ display: "grid", gap: 8, marginTop: 16 }}>
                     <h3>Хуваарь</h3>
@@ -969,7 +978,7 @@ export function ProjectDetailPage() {
             <article className="card">
               <h2>{mn.nav.chat}</h2>
               <p className="muted">Төсөлтэй холбоотой яриаг чат модульд үргэлжлүүлнэ.</p>
-              <Link className="btn" to="/chats">Чат нээх</Link>
+              <Link className="btn" to={`/chats?project=${project.id}`}>Чат нээх</Link>
             </article>
           )}
         </>

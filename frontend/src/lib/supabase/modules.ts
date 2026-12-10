@@ -9,6 +9,8 @@ import {
   supabaseListProjects,
   supabaseListTasks,
   supabaseMe,
+  type ProjectListRow,
+  type TaskListRow,
 } from "./services";
 
 type Sb = ReturnType<typeof getSupabase>;
@@ -208,16 +210,23 @@ export async function supabaseListMessages(conversationId: string): Promise<{
 }> {
   const me = await supabaseMe();
   const project = await loadConversationProject(conversationId);
-  const { data, error } = await from("messages")
-    .select(
-      "id, body, created_at, sender_id, profiles:sender_id(first_name, last_name), message_attachments(attachment_id, attachments(id, name, mime, size, kind))",
-    )
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true });
-  if (error) mapSupabaseError(error);
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 500;
+  for (let first = 0; ; first += pageSize) {
+    const { data, error } = await from("messages")
+      .select("id, body, created_at, sender_id, profiles:sender_id(first_name, last_name), message_attachments(attachment_id, attachments(id, name, mime, size, kind))")
+      .eq("conversation_id", conversationId)
+      .order("created_at")
+      .order("id")
+      .range(first, first + pageSize - 1);
+    if (error) mapSupabaseError(error);
+    const page = (data || []) as Record<string, unknown>[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
   return {
     read_only: chatReadOnly(project, me.permissions.client),
-    messages: ((data || []) as Record<string, unknown>[]).map((row) => {
+    messages: rows.map((row) => {
       const profile = row.profiles as { first_name?: string; last_name?: string } | null;
       const links = (row.message_attachments as
         | {
@@ -265,17 +274,8 @@ export async function supabaseSendMessage(
   }
 }
 
-export async function supabaseMarkChatRead(conversationId: string): Promise<void> {
-  const me = await supabaseMe();
-  const { error } = await from("read_cursors").upsert(
-    {
-      conversation_id: conversationId,
-      user_id: me.id,
-      last_read_at: new Date().toISOString(),
-    } as never,
-    { onConflict: "conversation_id,user_id" },
-  );
-  if (error) mapSupabaseError(error);
+export async function supabaseMarkChatRead(conversationId: string, messageId: string): Promise<void> {
+  await callRpc("rpc_mark_chat_read", { p_conversation_id: conversationId, p_message_id: messageId });
 }
 
 /** Subscribe to new messages; returns unsubscribe. */
@@ -658,6 +658,8 @@ export async function supabaseDecideApproval(
 }
 
 export type CalendarFeed = {
+  projects?: ProjectListRow[];
+  tasks?: TaskListRow[];
   items: {
     kind: string;
     id: string;
@@ -676,7 +678,7 @@ export async function supabaseCalendarFeed(): Promise<CalendarFeed> {
       from("calendar_events").select("id, title, starts_at, ends_at, project_id").order("starts_at"),
       from("holidays").select("date, name").order("date"),
       supabaseListProjects(),
-      supabaseListTasks(),
+      supabaseListTasks({ includeSubtasks: true }),
     ]);
   if (eventError) mapSupabaseError(eventError);
   if (holidayError) mapSupabaseError(holidayError);
@@ -725,6 +727,8 @@ export async function supabaseCalendarFeed(): Promise<CalendarFeed> {
 
   return {
     items,
+    projects,
+    tasks,
     holidays: ((holidays || []) as { date: string; name: string }[]).map((row) => ({
       date: row.date,
       name: row.name,
@@ -738,13 +742,17 @@ export async function supabaseCreateCalendarEvent(input: {
   endsAt: string;
   projectId?: string | null;
   description?: string;
+  recurrence?: { frequency: string } | null;
 }): Promise<{ id: string }> {
-  const data = await callRpc<{ id?: string } | null>("rpc_create_calendar_event", {
+  const recurrence = input.recurrence?.frequency !== "none" ? input.recurrence : null;
+  const data = await callRpc<{ id?: string } | null>(
+    recurrence ? "rpc_create_recurring_calendar_event" : "rpc_create_calendar_event", {
     p_title: input.title,
     p_starts_at: input.startsAt,
     p_ends_at: input.endsAt,
     p_project_id: input.projectId || null,
     p_description: input.description || "",
+    ...(recurrence ? { p_recurrence: recurrence } : {}),
   });
   return { id: String(data?.id || "") };
 }

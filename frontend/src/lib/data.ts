@@ -24,6 +24,7 @@ import {
   supabaseSendPortalFeedback,
   supabaseSubscribeMessages,
   supabaseUpdateOrganizationSettings,
+  type CalendarFeed,
   type ChatListRow,
   type ChatMessage,
   type CrmBrandRow,
@@ -68,7 +69,6 @@ import {
   supabaseRegistrationDecide,
   supabaseSearch,
   supabaseDeleteAttachment,
-  supabaseLinkProjectCompletionFiles,
   supabaseListDeliverableSubmissions,
   supabaseRenameAttachment,
   supabaseShareAttachment,
@@ -129,8 +129,8 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   return api<DashboardSummary>("/dashboard/summary/");
 }
 
-export async function listProjects(): Promise<ProjectListRow[]> {
-  if (dataBackend() === "supabase") return supabaseListProjects();
+export async function listProjects(opts?: { includeArchived?: boolean }): Promise<ProjectListRow[]> {
+  if (dataBackend() === "supabase") return supabaseListProjects(opts);
   const data = await api<{ results: ProjectListRow[] }>("/projects/");
   return data.results;
 }
@@ -233,18 +233,7 @@ export async function decideApproval(
   });
 }
 
-export async function getCalendarFeed(): Promise<{
-  items: {
-    kind: string;
-    id: string;
-    title: string;
-    start: string;
-    end: string;
-    status?: string;
-    project_id?: string | null;
-  }[];
-  holidays: { date: string; name: string }[];
-}> {
+export async function getCalendarFeed(): Promise<CalendarFeed> {
   if (dataBackend() === "supabase") return supabaseCalendarFeed();
   return api("/calendar/");
 }
@@ -258,21 +247,7 @@ export async function createCalendarEvent(input: {
   recurrence?: RecurrenceInput | null;
 }): Promise<{ id?: string }> {
   if (dataBackend() === "supabase") {
-    const created = await supabaseCreateCalendarEvent(input);
-    if (created.id && input.recurrence && input.recurrence.frequency !== "none") {
-      try {
-        await supabaseSetCalendarRecurrence(created.id, input.recurrence);
-      } catch (error) {
-        // Roll back the parent event so retry does not create a duplicate series root.
-        try {
-          await supabaseDeleteCalendarEvent(created.id);
-        } catch {
-          /* best-effort */
-        }
-        throw error;
-      }
-    }
-    return created;
+    return supabaseCreateCalendarEvent(input);
   }
   const created = await api<{ id: string }>("/calendar/events/", {
     method: "POST",
@@ -506,12 +481,16 @@ export async function sendChatMessage(
   });
 }
 
-export async function markChatRead(conversationId: string): Promise<void> {
+export async function markChatRead(conversationId: string, messageId: string): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseMarkChatRead(conversationId);
+    await supabaseMarkChatRead(conversationId, messageId);
     return;
   }
   await api(`/chats/${conversationId}/read/`, { method: "POST", body: {} });
+}
+
+export async function setTaskDependency(taskId: string, prerequisiteId: string, remove = false): Promise<void> {
+  await callRpc("rpc_set_task_dependency", { p_task_id: taskId, p_prerequisite_id: prerequisiteId, p_remove: remove });
 }
 
 export function subscribeChatMessages(conversationId: string, onChange: () => void): () => void {
@@ -697,19 +676,20 @@ export async function submitTaskReview(
   });
 }
 
-export async function linkProjectCompletionFiles(
-  projectId: string,
-  attachmentIds: string[],
-  note = "",
-): Promise<void> {
+export async function submitProjectCompletion(projectId: string, attachmentIds: string[]): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseLinkProjectCompletionFiles(projectId, attachmentIds, note);
+    await callRpc("rpc_submit_project_completion", {
+      p_project_id: projectId, p_attachment_ids: attachmentIds,
+    });
     return;
   }
-  await api(`/projects/${projectId}/completion-files/`, {
-    method: "POST",
-    body: { attachment_ids: attachmentIds, note },
-  });
+  if (attachmentIds.length) {
+    await api(`/projects/${projectId}/completion-files/`, {
+      method: "POST",
+      body: { attachment_ids: attachmentIds, note: "" },
+    });
+  }
+  await runProjectAction(projectId, "request-completion");
 }
 
 export async function listDeliverableSubmissions(opts?: {

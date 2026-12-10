@@ -38,6 +38,15 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (message === "invalid_subtask_parent") {
     throw new ApiError(422, "Дэд ажлын үндсэн даалгавар буруу байна.", message);
   }
+  if (message === "invalid_dependency") {
+    throw new ApiError(422, "Сонгосон урьдчилсан даалгавар буруу эсвэл давталт үүсгэж байна.", message);
+  }
+  if (message === "blocked_dependency") {
+    throw new ApiError(422, "Урьдчилсан даалгавруудыг эхэлж дуусгана уу.", message);
+  }
+  if (message === "open_tasks" || message === "pending_approval") {
+    throw new ApiError(422, "Дуусаагүй ажил эсвэл хүлээгдэж буй зөвшөөрөл байна.", message);
+  }
   if (message === "attendance_request_required") {
     throw new ApiError(422, "Энэ өдөрт зөвшөөрөгдсөн чөлөө эсвэл алсаас ажиллах хүсэлт байхгүй.");
   }

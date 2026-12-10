@@ -68,3 +68,13 @@ Baseline source `65495cb7c710977fbbe1eb524829ce8c72b48bb4`. Scope is the Windows
 | Intentionally inactive | Client workspace and “Ажлын чиглэл” are excluded. Attendance policy is unseeded. Attendance review, request approval and team KPI grants default off for CEO, Manager and Employee. External rentals and optional purchasing configuration require explicit owner policy. |
 | Incomplete coverage | Staff route smoke checks establish navigation only where no mutation assertion exists. Dashboard notes, draft and hierarchy editing, Kanban/Gantt/Calendar persistence, chat, Materials, People, notifications, settings, reports and admin mutations lack dedicated cases in these ten specs. Existing historical evidence remains in `PROGRESS.md`. |
 | Unverified | Final approved Living Door and asset fidelity, theme/locale/mobile visual signoff, registration and recovery, and production deployment/migration status were outside the executed browser cases. The local release candidate does not establish those gates. |
+
+## Batch 2 core workflows
+
+| Workflow | Source and regression coverage |
+| --- | --- |
+| Project intake and lifecycle | `ProjectIntakeForm.tsx` uses the existing versioned draft and atomic intake. `Projects.tsx` uses the same persisted project IDs in List, Kanban and Gantt. The first Batch 2 migration adds staff-scoped review feedback. Intake remains pending until explicitly approved. The second migration wraps completion and delivery attachment linking in one transaction. |
+| Task hierarchy and review | The existing task drawer and Approvals page handle assignment, editing, submission, review and revision. The additive migrations add scoped prerequisite links, cycle checks across hierarchy and dependencies, rejection of blocked transitions, unfinished-child checks at approval and completion, and assignee access to the reviewer's recorded reason. |
+| Calendar | Native views and editors use the project and task rows already read for the feed, including subtasks. The recurring-create wrapper uses the existing event and recurrence RPCs in one transaction. |
+| Project chat and Materials | Project and notification links select the authorized conversation. Native message notifications target active staff project members. Read cursors use the last loaded message and advance monotonically. Existing Materials Storage and signed downloads remain the source for attachments and previews. |
+| Execution | `business-ops.spec.ts` extends the project and task cases and adds two cases for Calendar and chat/Materials. Exact outcomes and limits are recorded in `PROGRESS.md`. |

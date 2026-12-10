@@ -51,7 +51,6 @@ export function CalendarPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Item | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [pickerProjects, setPickerProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<TaskListRow[]>([]);
   const [view, setView] = useState<"month" | "week" | "day" | "workload">("month");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -61,7 +60,8 @@ export function CalendarPage() {
   const [dropDay, setDropDay] = useState<string | null>(null);
 
   async function refresh() {
-    const [data, projects, tasks] = await Promise.all([getCalendarFeed(), listProjects(), listTasks()]);
+    const data = await getCalendarFeed();
+    const [projects, tasks] = await Promise.all([data.projects ?? listProjects(), data.tasks ?? listTasks()]);
     setItems(data.items);
     setHolidays(data.holidays);
     setProjects(projects);
@@ -72,10 +72,10 @@ export function CalendarPage() {
     refresh().catch((error) => catchError(error, toast));
   }, [toast]);
 
+  const visibleProjects = useMemo(() => projects.filter((row) => matches(row.brand.name)), [projects, matches]);
   const scopedItems = useMemo(() => {
     if (isAll) return items;
-    const brandProjects = projects.filter((row) => matches(row.brand.name));
-    const projectIds = new Set(brandProjects.map((row) => row.id));
+    const projectIds = new Set(visibleProjects.map((row) => row.id));
     const taskIds = new Set(tasks.filter((row) => matches(row.project.brand)).map((row) => row.id));
     return items.filter((item) => {
       if (item.kind === "project") return projectIds.has(item.id);
@@ -83,7 +83,7 @@ export function CalendarPage() {
       if (item.kind === "event") return !item.project_id || projectIds.has(item.project_id);
       return false;
     });
-  }, [items, projects, tasks, matches, isAll]);
+  }, [items, visibleProjects, tasks, matches, isAll]);
 
   const cells = useMemo(() => {
     const year = cursor.getFullYear();
@@ -291,10 +291,7 @@ export function CalendarPage() {
                 else navigateMonth(1);
               }}>→</button>
               {canUpdateCalendar(me) && (
-                <button className="btn" onClick={() => {
-                  setPickerProjects(projects.filter((row) => matches(row.brand.name)));
-                  setOpen(true);
-                }}>+ Үйл явдал</button>
+                <button className="btn" onClick={() => setOpen(true)}>+ Үйл явдал</button>
               )}
             </>
           )}
@@ -398,7 +395,7 @@ export function CalendarPage() {
             <Field label={mn.field.project}>
               <select name="project_id">
                 <option value="">—</option>
-                {pickerProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                {visibleProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
             </Field>
             <Field label={mn.field.date}><input name="day" type="date" required /></Field>
@@ -431,7 +428,7 @@ export function CalendarPage() {
                 <Field label={mn.field.project}>
                   <select name="project_id" defaultValue={editing.project_id || ""}>
                     <option value="">—</option>
-                    {projects.filter((row) => matches(row.brand.name)).map((project) => (
+                    {visibleProjects.map((project) => (
                       <option key={project.id} value={project.id}>{project.name}</option>
                     ))}
                   </select>

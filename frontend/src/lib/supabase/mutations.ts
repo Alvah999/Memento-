@@ -28,18 +28,6 @@ export async function supabaseTaskSubmitReview(
   });
 }
 
-export async function supabaseLinkProjectCompletionFiles(
-  projectId: string,
-  attachmentIds: string[],
-  note = "",
-): Promise<void> {
-  await rpc("rpc_link_project_completion_files", {
-    p_project_id: projectId,
-    p_attachment_ids: attachmentIds,
-    p_note: note,
-  });
-}
-
 export async function supabaseListDeliverableSubmissions(opts?: {
   projectId?: string | null;
   taskId?: string | null;

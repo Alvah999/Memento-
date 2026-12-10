@@ -110,9 +110,12 @@ All accounts share the synthetic local password `MementoE2E_local_2026!`.
 - Client sign-in shows `Workspace access is restricted to staff.`, never opens the
   MFA dialog, leaves no stored session, sends no shell project request, and the
   API confirms role `client`.
-- Five business-operation cases exercise expense persistence, project creation
-  and CEO approval, task assignment and submission, equipment booking and
-  cancellation, and purchases through private receipt upload and posting.
+- Seven business-operation cases exercise expense persistence, project draft
+  recovery through CEO approval and archive, task prerequisites and versioned
+  review, Calendar drag scheduling and recurrence, project chat and private
+  Materials, equipment booking and cancellation, and purchases through private
+  receipt upload and posting. The cross-brand fixture includes a restricted
+  project that the synthetic Manager and Employee cannot read.
 
 ## Historical five-spec result (2026-12-10)
 

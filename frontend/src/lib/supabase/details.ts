@@ -3,7 +3,7 @@
  * Call only when dataBackend() === "supabase". Never use service_role here.
  */
 import { ApiError } from "../../api";
-import { canCreateProject } from "../authz";
+import { canAssignTasks, canCreateProject, canUpdateSchedule } from "../authz";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
 import { callRpc } from "./rpc";
@@ -32,11 +32,14 @@ export type TaskDetail = {
   due_date: string;
   estimated_hours: string;
   overdue: boolean;
-  project: { id: string; name: string; brand: string };
+  project: { id: string; name: string; brand: string; status?: string; archived?: boolean };
   assignee: { id: string; name: string };
   checklist: { id: string; title: string; is_done: boolean; required: boolean }[];
   comments: { id: string; body: string; author: { name: string }; created_at: string }[];
   subtasks: { id: string; title: string; status: string; sort_order: number }[];
+  dependencies?: { id: string; title: string; status: string }[];
+  dependencyOptions?: { id: string; title: string }[];
+  revisionReason?: string | null;
   can_edit: boolean;
 };
 
@@ -44,7 +47,7 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
   const me = await supabaseMe();
   const { data, error } = await from("tasks")
     .select(
-      "id, parent_id, sort_order, title, description, status, priority, start_date, due_date, estimated_hours, primary_assignee_id, project_id, projects(id, name, brands(name)), assignee:profiles!tasks_primary_assignee_id_fkey(id, first_name, last_name)",
+      "id, parent_id, sort_order, title, description, status, priority, start_date, due_date, estimated_hours, primary_assignee_id, project_id, projects(id, name, status, archived, brands(name)), assignee:profiles!tasks_primary_assignee_id_fkey(id, first_name, last_name)",
     )
     .eq("id", taskId)
     .maybeSingle();
@@ -52,10 +55,11 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
   if (!data) throw new ApiError(404, "Даалгавар олдсонгүй.");
 
   const row = data as Record<string, unknown>;
-  const project = row.projects as { id?: string; name?: string; brands?: { name?: string } | null } | null;
+  const project = row.projects as { id?: string; name?: string; status?: string; archived?: boolean; brands?: { name?: string } | null } | null;
   const assignee = row.assignee as { id?: string; first_name?: string; last_name?: string } | null;
 
-  const [{ data: checklist, error: cErr }, { data: comments, error: mErr }, { data: subtasks, error: sErr }] =
+  const [{ data: checklist, error: cErr }, { data: comments, error: mErr }, { data: subtasks, error: sErr },
+    { data: dependencies, error: dErr }, { data: options, error: oErr }, revisionReason] =
     await Promise.all([
       from("checklist_items").select("id, title, is_done, required").eq("task_id", taskId).order("title"),
       from("comments")
@@ -69,10 +73,21 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
         .order("sort_order")
         .order("created_at")
         .order("id"),
+      from("task_dependencies").select("prerequisite:tasks!task_dependencies_prerequisite_id_fkey(id,title,status)")
+        .eq("task_id", taskId),
+      canAssignTasks(me) || canUpdateSchedule(me)
+        ? from("tasks").select("id,title").eq("project_id", row.project_id).eq("archived", false)
+          .neq("id", taskId).order("title")
+        : { data: [], error: null },
+      row.status === "revision" || row.status === "in_progress"
+        ? callRpc<string | null>("rpc_task_latest_revision_reason", { p_task_id: taskId })
+        : null,
     ]);
   if (cErr) mapSupabaseError(cErr);
   if (mErr) mapSupabaseError(mErr);
   if (sErr) mapSupabaseError(sErr);
+  if (dErr) mapSupabaseError(dErr);
+  if (oErr) mapSupabaseError(oErr);
 
   const due = (row.due_date as string | null) || "";
   const status = String(row.status);
@@ -101,6 +116,8 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
       id: String(project?.id || row.project_id || ""),
       name: project?.name || "",
       brand: project?.brands?.name || "",
+      status: project?.status,
+      archived: project?.archived,
     },
     assignee: {
       id: String(assignee?.id || row.primary_assignee_id || ""),
@@ -127,6 +144,10 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
       status: String(item.status || ""),
       sort_order: Number(item.sort_order || 0),
     })),
+    dependencies: ((dependencies || []) as { prerequisite: { id: string; title: string; status: string } | null }[])
+      .flatMap(({ prerequisite }) => prerequisite ? [prerequisite] : []),
+    dependencyOptions: options || [],
+    revisionReason,
     can_edit: canEdit,
   };
 }
@@ -197,6 +218,7 @@ export type ProjectDetail = {
   due_date: string;
   progress: number;
   description?: string;
+  approval_feedback?: string;
   limited?: boolean;
   brand: { id: string; name: string; color: string };
   manager: { name: string; id: string };
@@ -216,7 +238,7 @@ export async function supabaseGetProjectDetail(projectId: string): Promise<Proje
   const me = await supabaseMe();
   const { data, error } = await from("projects")
     .select(
-      "id, name, status, priority, archived, start_date, due_date, description, brand_id, primary_manager_id, brands(id, name, color), manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name), project_finances(contract_amount)",
+      "id, name, status, priority, archived, start_date, due_date, description, brand_id, primary_manager_id, brands(id, name, color), manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name), project_finances(contract_amount), project_review_feedback(note)",
     )
     .eq("id", projectId)
     .maybeSingle();
@@ -306,6 +328,7 @@ export async function supabaseGetProjectDetail(projectId: string): Promise<Proje
     due_date: String(row.due_date || ""),
     progress,
     description: String(row.description || ""),
+    approval_feedback: (row.project_review_feedback as { note?: string } | null)?.note || "",
     limited: !isMember && me.role === "employee",
     brand: {
       id: String(brand.id || ""),

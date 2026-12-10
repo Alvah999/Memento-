@@ -18,6 +18,7 @@ import {
   patchTaskDates,
   patchTaskField,
   reassignTask,
+  setTaskDependency,
   startTask,
   submitTaskReview,
   toggleChecklistItem,
@@ -48,6 +49,9 @@ type Task = {
   checklist: { id: string; title: string; is_done: boolean; required: boolean }[];
   comments: { id: string; body: string; author: { name: string }; created_at: string }[];
   subtasks: { id: string; title: string; status: string; sort_order: number }[];
+  dependencies?: { id: string; title: string; status: string }[];
+  dependencyOptions?: { id: string; title: string }[];
+  revisionReason?: string | null;
   can_edit: boolean;
 };
 
@@ -263,6 +267,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
   const [addingSubtask, setAddingSubtask] = useState(false);
+  const [dependencyBusy, setDependencyBusy] = useState(false);
   const [draggedChild, setDraggedChild] = useState<Task["subtasks"][number] | null>(null);
   const [dropChild, setDropChild] = useState<string | null>(null);
   const [movingChild, setMovingChild] = useState(false);
@@ -299,6 +304,25 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   if (!task) return null;
 
   const canRename = task.can_edit && (canAssignTasks(me) || canUpdateSchedule(me));
+  const canEditDependencies = task.dependencyOptions && canRename && !task.project.archived
+    && ["planned", "in_progress", "revision"].includes(task.project.status || "")
+    && ["todo", "revision"].includes(task.status);
+  const dependencies = task.dependencies || [];
+  const dependencyOptions = task.dependencyOptions?.filter((option) => !dependencies.some((row) => row.id === option.id)) || [];
+  const dependencyBlocked = dependencies.some((row) => row.status !== "done");
+
+  async function changeDependency(prerequisiteId: string, remove = false) {
+    if (!task || !prerequisiteId || dependencyBusy) return;
+    setDependencyBusy(true);
+    try {
+      await setTaskDependency(task.id, prerequisiteId, remove);
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setDependencyBusy(false);
+    }
+  }
 
   async function editField(field: "title" | "description" | "priority", value: string, previous: string) {
     if (!task) return;
@@ -369,6 +393,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
         {(task.description || task.can_edit) && <div><InlineField type="textarea" label={mn.field.description}
           value={task.description || ""} enabled={task.can_edit} save={(value, previous) => editField("description", value, previous)}
           onError={(error) => catchError(error, toast)}>{task.description || mn.field.description}</InlineField></div>}
+        {task.revisionReason && <p><strong>{t("field.reason")}</strong> · {task.revisionReason}</p>}
         {canAssignTasks(me) && members.length > 0 ? (
           <Field label={mn.field.assignee}>
             <select
@@ -472,6 +497,31 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
             </form>
           </details>
         )}
+        {(canEditDependencies || dependencies.length > 0) && (
+          <section>
+            <h3>{t("tasks.dependencies")}</h3>
+            {dependencyBlocked && <p className="muted">{t("tasks.dependencyBlocked")}</p>}
+            <ul className="compact-deliverables-list">
+              {dependencies.map((row) => (
+                <li key={row.id}>
+                  <Link to={`/tasks?task=${row.id}`}>{row.title}</Link> <Status value={row.status} />
+                  {canEditDependencies && (
+                    <button type="button" className="btn ghost" disabled={dependencyBusy}
+                      onClick={() => void changeDependency(row.id, true)}>{t("tasks.removeDependency")}</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {canEditDependencies && dependencyOptions.length > 0 && (
+              <Field label={t("tasks.addDependency")}>
+                <select value="" disabled={dependencyBusy} onChange={(event) => void changeDependency(event.target.value)}>
+                  <option value="">—</option>
+                  {dependencyOptions.map((option) => <option key={option.id} value={option.id}>{option.title}</option>)}
+                </select>
+              </Field>
+            )}
+          </section>
+        )}
         <section className="task-materials">
           <h3>{mn.nav.materials}</h3>
           {(task.status === "in_progress" || task.status === "revision") && (
@@ -530,6 +580,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           {(task.status === "todo" || task.status === "revision") && (
             <button
               className="btn"
+              disabled={dependencyBlocked}
               onClick={async () => {
                 try {
                   await startTask(task.id);
@@ -546,7 +597,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           {(task.status === "in_progress" || task.status === "revision") && (
             <button
               className="btn copper"
-              disabled={uploadsBusy}
+              disabled={uploadsBusy || dependencyBlocked}
               onClick={async () => {
                 if (uploadsBusy) return;
                 try {

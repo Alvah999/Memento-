@@ -227,6 +227,19 @@ on conflict (id) do update set
   primary_manager_id = excluded.primary_manager_id,
   updated_at = now();
 
+insert into public.brands (id, organization_id, name, status, created_by_id)
+values (
+  '22222222-2222-4222-8222-222222222223', '11111111-1111-4111-8111-111111111111',
+  'E2E Restricted Brand', 'active', '10000000-0000-4000-8000-000000000001'
+) on conflict (id) do nothing;
+
+insert into public.projects (id, organization_id, brand_id, name, status, created_by_id)
+values (
+  '33333333-3333-4333-8333-333333333334', '11111111-1111-4111-8111-111111111111',
+  '22222222-2222-4222-8222-222222222223', 'E2E Restricted Project', 'in_progress',
+  '10000000-0000-4000-8000-000000000001'
+) on conflict (id) do nothing;
+
 insert into public.project_members (project_id, user_id, project_role, responsibility)
 values
   ('33333333-3333-4333-8333-333333333333', '10000000-0000-4000-8000-000000000003', 'manager', 'Manager'),
