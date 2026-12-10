@@ -79,7 +79,10 @@ callers must be on the Phase-4 frontend build.
 ## 5. Post-apply configuration (owner decisions, not migrations)
 
 - Enable `attendance.review` / `attendance.request.approve` / `kpi.team.read` per role only
-  after the owner records the decision in `docs/DECISIONS.md`. They ship disabled for every role.
+  after the owner records the decision in `docs/DECISIONS.md`. They ship disabled for the three
+  configurable roles (`ceo`, `manager`, `employee`); `client` is always denied and `super_admin`
+  keeps the implicit catalog-wide grant that `has_permission()` gives it for every permission.
+  Treat "disabled" as "no resettable role can use the surface", not "nobody can".
 - Publish the first attendance policy through **Attendance → Policy**. No policy is seeded; the
   KPI, late/absence and geofence logic stays inactive until one is published. Do not invent
   values: work window, weekends, holidays, tracked users and KPI weights are owner inputs.
@@ -90,6 +93,12 @@ callers must be on the Phase-4 frontend build.
 
 - Migrations are additive, so an application-only rollback (redeploy the previous SPA bundle)
   is safe; the new tables and columns simply go unused.
+- One signature exception: `20261210093000_phase4_equipment_asset_metadata.sql` drops the
+  four-argument `rpc_save_equipment_asset(uuid, uuid, text, bigint)` and keeps only the
+  nine-argument version. Rolling the SPA back to a batch-3-only build makes equipment saves
+  fail with "function not found". The SPA currently deployed to the official domains predates
+  batch 3 and never calls that RPC, so a rollback to it is unaffected; do not deploy an
+  intermediate batch-3 frontend after this migration.
 - To retire a Phase-4 function, redeploy the previous migration body; do not drop tables that
   already contain user data.
 - The `finance-evidence` bucket and its private policies are the only storage change; leave the
@@ -97,13 +106,26 @@ callers must be on the Phase-4 frontend build.
 
 ## 7. Verification log (release candidate, 2026-12-10)
 
+Release candidate: `integration/master-system` @ `1d79d53` (Phase 4), parent `93b7c88`
+(hardening), base `680b412` (`origin/main`). The earlier `a1ef691`/`c9c0d92` pair was
+rewritten only to correct the Git author identity; the trees are identical and the old SHAs
+are no longer on the branch. Vercel blocked those commits because their author email was not a
+verified GitHub account. Repo-local identity is now `aaminkhuslen <aaminkhuslen@gmail.com>`.
+
 | Gate | Result |
 |------|--------|
 | `supabase db reset --local` (100 migrations + seed) | pass |
 | SQL smokes under `ON_ERROR_STOP=1` (6 files, incl. `phase4_attendance_smoke.sql`) | pass |
+| Five-role defaults in `phase4_attendance_smoke.sql` (ceo/manager/employee inactive, super_admin implicit, client denied) | pass |
 | Frontend `npm run build` (typecheck + Vite) | pass |
 | Django `apps.domain apps.accounts config` | 63 pass |
 | `makemigrations --check --dry-run` | no changes |
 | `scripts/test_rbac_authz.mjs` / `test_rbac_matrix.py` / `mfa-assurance-smoke.mjs` | pass |
+| GitHub `CI` run [48469781087](https://github.com/Alvah999/Memento-/actions/runs/48469781087) @ `1d79d53` | success |
+| GitHub `Supabase CI` run [48469781276](https://github.com/Alvah999/Memento-/actions/runs/48469781276) @ `1d79d53` | success |
+| Vercel `mementos-admin` status @ `1d79d53` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/mementos-admin/H9D4DFtKYZiomAVT1NfKtXe9xH5i) |
+| Vercel `memento-os-api` status @ `1d79d53` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/memento-os-api/231j1jNLXLUcKFPwwp6v9T9Zw4nB) |
+| Official domains `mementos-app` / `mementosadmin` | unchanged (still serving `assets/index-CWTn-_y7.js`) |
+| Singapore production schema | unchanged; batch-2/3/4 tables still absent (`PGRST205`) |
 | Production migration applied | **not run — awaiting approval** |
 | Production deploy | **not run — awaiting approval** |

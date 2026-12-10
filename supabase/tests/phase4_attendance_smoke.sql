@@ -16,6 +16,8 @@ declare
   mgr uuid := '00000000-0000-4000-8000-000000000102';
   emp2 uuid := '00000000-0000-4000-8000-000000000103';
   su uuid := '00000000-0000-4000-8000-000000000104';
+  ceo uuid := '00000000-0000-4000-8000-000000000105';
+  cli uuid := '00000000-0000-4000-8000-000000000106';
 
   today date := (now() at time zone 'Asia/Ulaanbaatar')::date;
   dow integer;
@@ -69,7 +71,7 @@ begin
   delete from public.attendance_corrections where organization_id = org;
   delete from public.attendance_policies where organization_id = org;
   delete from public.equipment_assets where organization_id = org;
-  delete from public.notifications where recipient_id in (emp, mgr, emp2, su);
+  delete from public.notifications where recipient_id in (emp, mgr, emp2, su, ceo, cli);
 
   insert into public.organizations (id, name, slug)
     values (org, 'Phase 4 Smoke Org', 'phase4-smoke-org')
@@ -82,21 +84,27 @@ begin
     (emp, 'phase4-emp@example.test', now(), '{"first_name":"Phase","last_name":"Employee"}'),
     (mgr, 'phase4-mgr@example.test', now(), '{"first_name":"Phase","last_name":"Manager"}'),
     (emp2, 'phase4-emp2@example.test', now(), '{"first_name":"Phase","last_name":"EmployeeTwo"}'),
-    (su, 'phase4-super@example.test', now(), '{"first_name":"Phase","last_name":"Super"}')
+    (su, 'phase4-super@example.test', now(), '{"first_name":"Phase","last_name":"Super"}'),
+    (ceo, 'phase4-ceo@example.test', now(), '{"first_name":"Phase","last_name":"Ceo"}'),
+    (cli, 'phase4-client@example.test', now(), '{"first_name":"Phase","last_name":"Client"}')
     on conflict (id) do nothing;
   insert into public.profiles (id, email)
-    select id, email from auth.users where id in (emp, mgr, emp2, su)
+    select id, email from auth.users where id in (emp, mgr, emp2, su, ceo, cli)
     on conflict (id) do nothing;
   update public.profiles set first_name = 'Phase', last_name = 'Employee', is_active = true where id = emp;
   update public.profiles set first_name = 'Phase', last_name = 'Manager', is_active = true where id = mgr;
   update public.profiles set first_name = 'Phase', last_name = 'EmployeeTwo', is_active = true where id = emp2;
   update public.profiles set first_name = 'Phase', last_name = 'Super', is_active = true where id = su;
+  update public.profiles set first_name = 'Phase', last_name = 'Ceo', is_active = true where id = ceo;
+  update public.profiles set first_name = 'Phase', last_name = 'Client', is_active = true where id = cli;
 
   insert into public.memberships (user_id, organization_id, role, status) values
     (emp, org, 'employee', 'active'),
     (mgr, org, 'manager', 'active'),
     (emp2, org, 'employee', 'active'),
-    (su, org, 'super_admin', 'active')
+    (su, org, 'super_admin', 'active'),
+    (ceo, org, 'ceo', 'active'),
+    (cli, org, 'client', 'active')
     on conflict (user_id, organization_id) do update set role = excluded.role, status = excluded.status;
   perform public.ensure_role_permissions(org);
   insert into public.brand_members (brand_id, user_id) values (brand, mgr)
@@ -153,6 +161,36 @@ begin
           and permission in ('attendance.review','attendance.request.approve','kpi.team.read')) <> 9 then
     failures := failures || 'phase 4 reviewer permissions are not catalogued as inactive defaults'::text;
   end if;
+
+  -- Five-role acceptance for the new permissions: ceo/manager/employee rows are inactive,
+  -- super_admin keeps the implicit catalog-wide grant, client is always denied.
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  if public.has_permission('attendance.review')
+     or public.has_permission('attendance.request.approve')
+     or public.has_permission('kpi.team.read') then
+    failures := failures || 'ceo received an inactive phase 4 permission'::text;
+  end if;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', su, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  if not (public.has_permission('attendance.review')
+      and public.has_permission('attendance.request.approve')
+      and public.has_permission('kpi.team.read')) then
+    failures := failures || 'super admin lost the implicit phase 4 grant'::text;
+  end if;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', cli, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  if public.has_permission('attendance.review')
+     or public.has_permission('attendance.request.approve')
+     or public.has_permission('kpi.team.read') then
+    failures := failures || 'client received a phase 4 permission'::text;
+  end if;
+  begin
+    perform public.rpc_kpi_team(null::date);
+    failures := failures || 'client read the team KPI'::text;
+  exception when others then
+    if sqlerrm <> 'forbidden' then failures := failures || ('client team KPI: excluded with ' || sqlerrm); end if;
+  end;
 
   -- ------------------------------------------------- 1. overtime / late / leave math
   res := public.kpi_attendance_days(org, emp, w1, w1, today);
