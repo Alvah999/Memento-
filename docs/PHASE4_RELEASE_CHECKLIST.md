@@ -112,8 +112,8 @@ callers must be on the Phase-4 frontend build.
 
 ## 7. Verification log (release candidate, 2026-12-10)
 
-Release candidate code: the final commit on `integration/master-system` (SHA in §7 rows and
-`docs/PRODUCTION_RELEASE_APPROVAL.md` §6). It builds on `dcd4422` (five-role verification),
+Release candidate code: `integration/master-system` @ `dc6f519`. Documentation-only commits may
+follow it. It builds on `dcd4422` (five-role verification),
 `a46d4f5` (evidence), `1d79d53` (Phase 4) and `93b7c88` (hardening), base `680b412`
 (`origin/main`), and adds the browser E2E harness, the cross-brand isolation smoke and the
 `Login.tsx` client-rejection message fix. Documentation-only commits may follow the code SHA.
@@ -141,6 +141,7 @@ their author email was not a verified GitHub account. Repo-local identity is now
 | GitHub `Supabase CI` run [48470663481](https://github.com/Alvah999/Memento-/actions/runs/48470663481) @ `dcd4422` | success |
 | Vercel `mementos-admin` status @ `dcd4422` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/mementos-admin/G5gaxkRawyCykB9FkTN6wd1XTSnt) |
 | Vercel `memento-os-api` status @ `dcd4422` | success — [deployment](https://vercel.com/aaminkhuslen-gmailcoms-projects/memento-os-api/BwsSkRW9ZKDRL7VKneuVX4cWCuHU) |
+| GitHub `CI` / `Supabase CI` / Vercel previews @ `dc6f519` | **pending owner verification** — the repository is private and this device has no authenticated `gh` CLI or API token, so the run results cannot be read from here. Check the run list and preview for `dc6f519` before issuing G1. |
 | Official domains `mementos-app` / `mementosadmin` | unchanged (still serving `assets/index-CWTn-_y7.js`) |
 | Singapore production schema | unchanged; batch-2/3/4 tables still absent (`PGRST205`) |
 | Production migration applied | **not run — awaiting approval** |
