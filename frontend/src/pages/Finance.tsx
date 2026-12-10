@@ -1,24 +1,36 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { mnt } from "../api";
 import { useBrand } from "../brand";
 import { getFinanceSummary, postLedgerEntry, type FinanceSummary } from "../lib/data";
 import { mn, payLabel } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { useLocale } from "../lib/i18n";
 
 type Row = FinanceSummary["projects"][number];
 
 export function FinancePage() {
-  const { toast } = useApp();
-  const { matches, isAll } = useBrand();
+  const { me, toast } = useApp();
+  const { matches, matchesId, isAll } = useBrand();
+  const { locale, t } = useLocale();
+  const permitted = Boolean(me?.permissions.finance);
   const [rows, setRows] = useState<Row[]>([]);
   const [totals, setTotals] = useState<FinanceSummary["totals"] | null>(null);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const sending = useRef(false);
+  const attempts = useRef<Partial<Record<"payments" | "expenses", { signature: string; id: string }>>>({});
   async function load() {
     const data = await getFinanceSummary();
     setRows(data.projects);
     setTotals(data.totals);
   }
-  useEffect(() => { load().catch((error) => catchError(error, toast)); }, []);
-  const visible = useMemo(() => rows.filter((row) => matches(row.project.brand.name)), [rows, matches]);
+  useEffect(() => {
+    if (!permitted) return;
+    load().catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+  }, [permitted]);
+  const visible = useMemo(() => rows.filter((row) => row.project.brand.id
+    ? matchesId(row.project.brand.id) : matches(row.project.brand.name)), [rows, matches, matchesId]);
+  const writable = visible.filter((row) => !row.project.archived);
   const scopedTotals = useMemo(() => {
     if (isAll) return totals;
     return {
@@ -32,27 +44,36 @@ export function FinancePage() {
 
   async function submit(event: FormEvent<HTMLFormElement>, kind: "payments" | "expenses") {
     event.preventDefault();
+    if (sending.current || !permitted) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    const project = String(form.get("project"));
+    const entry = {
+      projectId: String(form.get("project") || ""), kind, amount: form.get("amount"), date: form.get("date"),
+      note: form.get("note"), category: form.get("category"),
+    };
+    const signature = JSON.stringify(entry);
+    const attempt = attempts.current[kind]?.signature === signature
+      ? attempts.current[kind]! : { signature, id: crypto.randomUUID() };
+    attempts.current[kind] = attempt;
+    sending.current = true;
+    setPending(true);
     try {
-      await postLedgerEntry({
-        projectId: project,
-        kind,
-        amount: form.get("amount"),
-        date: form.get("date"),
-        note: form.get("note"),
-        category: form.get("category"),
-      });
+      await postLedgerEntry({ ...entry, idempotencyKey: attempt.id });
+      delete attempts.current[kind];
       formElement.reset();
       toast(mn.toast.saved);
-      load();
+      await load();
     } catch (error) { catchError(error, toast); }
+    finally { sending.current = false; setPending(false); }
   }
 
   return (
     <div className="page">
       <div className="page-head"><h1>{mn.nav.finance}</h1></div>
+      {!permitted && <p>{locale === "mn" ? "Санхүүгийн бүртгэлд хандах эрхгүй." : "You do not have access to financial records."}</p>}
+      {permitted && error && <p role="alert">{error}</p>}
+      {permitted && !totals && !error && <p role="status">{t("toast.loading")}</p>}
+      {permitted && totals && <>
       {scopedTotals && (
         <section className="kpis">
           <article className="card kpi"><span className="muted">{mn.label.contract}</span><b style={{ fontSize: 26 }}>{mnt(scopedTotals.contract_amount)}</b></article>
@@ -83,22 +104,23 @@ export function FinancePage() {
       <div className="grid-2">
         <form className="card" onSubmit={(event) => submit(event, "payments")} style={{ display: "grid", gap: 8 }}>
           <h2>Төлбөр</h2>
-          <select name="project" required>{visible.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
-          <input name="amount" type="number" min="1" required placeholder="Дүн" />
+          <select name="project" required>{writable.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
+          <input name="amount" type="number" min="0.01" step="0.01" required placeholder="Дүн" />
           <input name="date" type="date" required />
           <input name="note" placeholder="Тайлбар" />
-          <button className="btn" type="submit">Бүртгэх</button>
+          <button className="btn" type="submit" disabled={pending || !writable.length}>Бүртгэх</button>
         </form>
         <form className="card" onSubmit={(event) => submit(event, "expenses")} style={{ display: "grid", gap: 8 }}>
           <h2>Зардал</h2>
-          <select name="project" required>{visible.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
-          <input name="amount" type="number" min="1" required placeholder="Дүн" />
+          <select name="project" required>{writable.map((row) => <option key={row.project.id} value={row.project.id}>{row.project.name}</option>)}</select>
+          <input name="amount" type="number" min="0.01" step="0.01" required placeholder="Дүн" />
           <input name="date" type="date" required />
           <input name="category" placeholder="Ангилал" defaultValue="Продакшн" />
           <input name="note" placeholder="Тайлбар" />
-          <button className="btn" type="submit">Бүртгэх</button>
+          <button className="btn" type="submit" disabled={pending || !writable.length}>Бүртгэх</button>
         </form>
       </div>
+      </>}
     </div>
   );
 }

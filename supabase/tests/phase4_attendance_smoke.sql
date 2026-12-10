@@ -27,6 +27,13 @@ declare
   hol date;           -- latest Tuesday strictly before today (holiday)
   leave_day date;     -- latest Friday strictly before today (approved leave fixture)
   tomorrow date := today + 1;
+  closed_day date := date_trunc('month',today)::date - 1;
+  closed_month date := date_trunc('month',closed_day)::date;
+  old_out uuid := gen_random_uuid();
+  office_in uuid := gen_random_uuid();
+  office_out uuid := gen_random_uuid();
+  leave_today uuid := gen_random_uuid();
+  frozen jsonb;
   pol uuid;
   res jsonb;
   hist jsonb;
@@ -439,6 +446,68 @@ begin
   exception when others then
     if sqlerrm <> 'forbidden' then failures := failures || ('employee team KPI: excluded with ' || sqlerrm); end if;
   end;
+
+  -- A team-first closed-month read freezes daily detail and both score components.
+  closed_day := closed_day - ((extract(dow from closed_day)::int + 4) % 7);
+  delete from public.kpi_monthly_snapshots where organization_id = org and user_id = emp2 and month = closed_month;
+  insert into public.attendance_events (id,organization_id,user_id,policy_id,work_day,at,action,location_verified)
+    values
+      (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '09:00') at time zone 'Asia/Ulaanbaatar','clock_in',false),
+      (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '18:00') at time zone 'Asia/Ulaanbaatar','overtime_start',false),
+      (old_out,org,emp2,pol,closed_day,(closed_day + time '19:30') at time zone 'Asia/Ulaanbaatar','clock_out',false);
+  perform set_config('request.jwt.claims', json_build_object('sub',mgr,'aal','aal2','role','authenticated')::text, true);
+  team := public.rpc_kpi_team(closed_month);
+  select m into frozen from jsonb_array_elements(team->'members') m where m->>'user_id' = emp2::text;
+  if frozen is null then raise exception 'team snapshot is missing its tracked employee'; end if;
+  update public.attendance_events set at = at + interval '2 hours' where id = old_out;
+  perform set_config('request.jwt.claims', json_build_object('sub',emp2,'aal','aal2','role','authenticated')::text, true);
+  res := public.rpc_kpi_workspace(closed_month);
+  if res->'task' is distinct from frozen->'task' or res->'attendance' is distinct from frozen->'attendance'
+     or not exists (select 1 from jsonb_array_elements(res->'days') d
+       where (d->>'day')::date = closed_day and (d->>'overtimeMin')::numeric = 90)
+     or public.rpc_kpi_workspace(closed_month) is distinct from res
+     or not public.rpc_kpi_history(12) @> jsonb_build_array(
+       jsonb_build_object('month',closed_month,'attendance',frozen->'attendance')) then
+    raise exception 'closed KPI scores or daily detail changed across readers';
+  end if;
+
+  -- Synthetic geofence and explicit no-retention. Break state cannot leak into another shift.
+  update public.attendance_policies set geofence = '{"latitude":47.92,"longitude":106.91,"radius_m":150,"max_accuracy_m":50}'::jsonb
+    where id = pol;
+  begin
+    perform public.rpc_attendance_clock(gen_random_uuid(),'clock_in',47.92,106.91,51);
+    raise exception 'inaccurate location was accepted';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'attendance_location_required' then raise; end if;
+  end;
+  begin
+    perform public.rpc_attendance_clock(gen_random_uuid(),'clock_in',48.92,106.91,10);
+    raise exception 'outside location was accepted';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'attendance_outside' then raise; end if;
+  end;
+  perform public.rpc_attendance_clock(office_in,'clock_in',47.92,106.91,10);
+  perform public.rpc_attendance_clock(gen_random_uuid(),'break_start');
+  perform public.rpc_attendance_clock(office_out,'clock_out',47.92,106.91,10);
+  if (public.rpc_attendance_workspace()->>'on_break')::boolean then
+    raise exception 'clock-out left the employee on break';
+  end if;
+  perform public.rpc_attendance_clock(gen_random_uuid(),'clock_in',47.92,106.91,10);
+  perform public.rpc_attendance_clock(gen_random_uuid(),'break_start');
+  perform public.rpc_attendance_clock(gen_random_uuid(),'break_end');
+  perform public.rpc_attendance_clock(gen_random_uuid(),'clock_out',47.92,106.91,10);
+  if exists (select 1 from public.attendance_locations where event_id in (office_in,office_out))
+     or (select count(*) from public.attendance_events where id in (office_in,office_out) and location_verified) <> 2 then
+    raise exception 'location status was lost or raw location was stored without retention';
+  end if;
+  perform public.rpc_attendance_request(leave_today,'leave',today,today,'Synthetic leave');
+  perform set_config('request.jwt.claims', json_build_object('sub',mgr,'aal','aal2','role','authenticated')::text, true);
+  perform public.rpc_attendance_request_decide(leave_today,'approved','Synthetic approval');
+  perform set_config('request.jwt.claims', json_build_object('sub',emp2,'aal','aal2','role','authenticated')::text, true);
+  perform public.rpc_attendance_clock(gen_random_uuid(),'leave');
+  if not public.rpc_attendance_workspace()->'today_events' @> '[{"action":"leave"}]'::jsonb then
+    raise exception 'approved leave did not persist as attendance';
+  end if;
 
   -- ------------------------------------------------- 6. equipment asset metadata
   perform set_config('request.jwt.claims',

@@ -3,7 +3,7 @@ import { useLocale } from "../lib/i18n";
 import { useApp } from "../App";
 import { KpiPuppy } from "../components/KpiPuppy";
 import { LivingClock } from "../components/LivingClock";
-import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
+import { toZonedDateTimeInput } from "../lib/timezone";
 import {
   attendanceClock, attendanceCorrection, attendanceCorrectionCancel, attendanceCorrectionDecide, attendanceCorrectionInbox,
   attendanceData, attendanceRequest, attendanceRequestCancel, attendanceRequestDecide, attendanceRequestInbox,
@@ -168,17 +168,29 @@ export function AttendanceAction({ data, reload }: { data: AttendanceWorkspace; 
   </>;
 }
 
-function dayHours(day: string, events: AttendanceWorkspace["events"]) {
-  let opened: AttendanceWorkspace["events"][number] | undefined;
+const startsWork = (action: AttendanceWorkspace["events"][number]["action"]) =>
+  action === "clock_in" || action === "wfh" || action === "business_trip";
+const endsWork = (action: AttendanceWorkspace["events"][number]["action"]) =>
+  action === "clock_out" || action === "shift_auto_end";
+
+function dayHours(events: AttendanceWorkspace["events"]) {
+  let opened: number | undefined;
+  let breakStart: number | undefined;
+  let breaks = 0;
   let elapsed = 0;
   for (const event of events) {
-    if (event.action === "clock_in") opened = event;
-    if (event.action === "clock_out" && opened) {
-      const start = Date.parse(opened.at), end = Date.parse(event.at);
-      const breaks = (opened.breaks ?? []).reduce((total, period) => total + Math.max(0,
-        Math.min(end, Date.parse(localWallToIso(day, period.end))) - Math.max(start, Date.parse(localWallToIso(day, period.start)))), 0);
-      elapsed += Math.max(0, end - start - breaks);
+    const at = Date.parse(event.at);
+    if (startsWork(event.action) && opened === undefined) opened = at;
+    if (opened === undefined) continue;
+    if (event.action === "break_start") breakStart ??= at;
+    if ((event.action === "break_end" || endsWork(event.action)) && breakStart !== undefined) {
+      breaks += Math.max(0, at - breakStart);
+      breakStart = undefined;
+    }
+    if (endsWork(event.action)) {
+      elapsed += Math.max(0, at - opened - breaks);
       opened = undefined;
+      breaks = 0;
     }
   }
   return elapsed / 3600000;
@@ -446,17 +458,18 @@ export function AttendancePage() {
     </div>
     {data.month.startsWith(period) && <div className="mementos-widget-list">{days.map((day) => {
       const events = data.events.filter((event) => event.work_day === day);
-      const arrived = events.find((event) => event.action === "clock_in");
-      const left = events.filter((event) => event.action === "clock_out").at(-1);
+      const arrived = events.find((event) => startsWork(event.action));
+      const left = events.filter((event) => endsWork(event.action)).at(-1);
       const corrections = data.corrections.filter((entry) => entry.work_day === day);
       const pending = corrections.find((entry) => entry.status === "pending");
       return <section className="workspace-history" key={day}>
         <div className="toolbar"><time>{day}</time>
           {arrived && <span>{copy.arrival} {toZonedDateTimeInput(arrived.at).time}</span>}
           {left && <span>{copy.departure} {toZonedDateTimeInput(left.at).time}</span>}
-          {arrived && left && <span>{copy.hours} {dayHours(day, events).toFixed(2)}</span>}
+          {arrived && left && <span>{copy.hours} {dayHours(events).toFixed(2)}</span>}
           {corrections.map((entry) => <span className="badge" key={entry.id}>
             {statusLabels[entry.status as AttendanceRequestStatus]?.[locale] ?? entry.status}
+            {entry.decision_note && <span> · {entry.decision_note}</span>}
             {entry.status === "pending" && <button type="button" className="btn" disabled={busy}
               onClick={() => void mutate(() => attendanceCorrectionCancel(entry.id))}>{copy.cancelCorrection}</button>}
           </span>)}
@@ -499,15 +512,17 @@ export function KpiPage() {
     return () => { live = false; };
   }, [period]);
   useEffect(() => {
+    if (!data) return;
     let live = true;
     setHistoryError("");
     kpiHistory(12).then((rows) => { if (live) setHistory(rows); })
       .catch((reason) => { if (live) setHistoryError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { live = false; };
-  }, []);
+  }, [data]);
   useEffect(() => {
     if (!data?.can_read_team) { setTeam(null); setTeamError(""); return; }
     let live = true;
+    setTeam(null);
     setTeamError("");
     kpiTeamData(period + "-01").then((result) => { if (live) setTeam(result); })
       .catch((reason) => { if (live) { setTeam(null); setTeamError(reason instanceof Error ? reason.message : String(reason)); } });

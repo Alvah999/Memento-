@@ -168,6 +168,7 @@ export async function postLedgerEntry(input: {
   date: FormDataEntryValue | null;
   note?: FormDataEntryValue | null;
   category?: FormDataEntryValue | null;
+  idempotencyKey?: string;
 }): Promise<void> {
   const ledgerKind = input.kind === "payments" ? "payment" : "expense";
   if (dataBackend() === "supabase") {
@@ -178,11 +179,13 @@ export async function postLedgerEntry(input: {
       happenedOn: String(input.date ?? ""),
       note: String(input.note ?? ""),
       category: String(input.category ?? ""),
+      idempotencyKey: input.idempotencyKey,
     });
     return;
   }
   await api(`/finance/projects/${input.projectId}/${input.kind}/`, {
     method: "POST",
+    idempotencyKey: input.idempotencyKey,
     body: {
       amount: input.amount,
       date: input.date,

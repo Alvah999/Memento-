@@ -49,10 +49,11 @@ function purchaseRow(page: Page, item: string) {
     .locator("xpath=..");
 }
 
-test("manager records an expense and the ledger entry persists after reload", async ({ browser, request }, testInfo) => {
+test("manager records income and expense with one ledger entry per operation", async ({ browser, request }, testInfo) => {
   test.setTimeout(120_000);
   const { context, page } = await openStaffPage(browser, USERS.manager);
   const observed = observe(page);
+  let ceo: Awaited<ReturnType<typeof openStaffPage>> | null = null;
   try {
     await page.goto("/finance");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
@@ -72,7 +73,10 @@ test("manager records an expense and the ledger entry persists after reload", as
     await form.locator('input[name="amount"]').fill(String(amount));
     await form.locator('input[name="date"]').fill(isoDay(0));
     await form.locator('input[name="note"]').fill(note);
-    await form.getByRole("button", { name: "Бүртгэх", exact: true }).click();
+    await form.evaluate((element: HTMLFormElement) => {
+      element.requestSubmit();
+      element.requestSubmit();
+    });
 
     await expect.poll(async () => digits(await expenseCell.textContent()), { timeout: 20_000 })
       .toBe(before + amount);
@@ -82,14 +86,26 @@ test("manager records an expense and the ledger entry persists after reload", as
     const ledgerResponse = await restGet(
       request,
       token,
-      `ledger_entries?select=kind,amount,note&note=eq.${encodeURIComponent(note)}`,
+      `ledger_entries?select=kind,amount,note,idempotency_key&note=eq.${encodeURIComponent(note)}`,
     );
     expect(ledgerResponse.status(), await ledgerResponse.text()).toBe(200);
-    const entries = (await ledgerResponse.json()) as { kind: string; amount: number; note: string }[];
+    const entries = (await ledgerResponse.json()) as { kind: string; amount: number; note: string; idempotency_key: string }[];
     expect(entries).toHaveLength(1);
     expect(entries[0].kind).toBe("expense");
     expect(Number(entries[0].amount)).toBe(amount);
     expect(entries[0].note).toBe(note);
+    expect(entries[0].idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
+
+    const income = page.locator("form.card").filter({ has: page.getByRole("heading", { name: "Төлбөр", exact: true }) });
+    const receivedBefore = digits(await row.locator("td").nth(2).textContent());
+    const receivableBefore = digits(await row.locator("td").nth(3).textContent());
+    await income.locator('select[name="project"]').selectOption(SEED.projectId);
+    await income.locator('input[name="amount"]').fill("125");
+    await income.locator('input[name="date"]').fill(isoDay(0));
+    await income.locator('input[name="note"]').fill(`E2E income ${Date.now()}`);
+    await income.getByRole("button", { name: "Бүртгэх" }).click();
+    await expect.poll(async () => digits(await row.locator("td").nth(2).textContent())).toBe(receivedBefore + 125);
+    await expect.poll(async () => digits(await row.locator("td").nth(3).textContent())).toBe(receivableBefore - 125);
 
     // Authorized persistence: the aggregate is rebuilt from the saved ledger row.
     await page.reload();
@@ -97,10 +113,71 @@ test("manager records an expense and the ledger entry persists after reload", as
     await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => digits(await reloadedRow.locator("td").nth(4).textContent()), { timeout: 20_000 })
       .toBe(before + amount);
+    expect(digits(await reloadedRow.locator("td").nth(2).textContent())).toBe(receivedBefore + 125);
 
+    ceo = await openStaffPage(browser, USERS.ceo);
+    await ceo.page.goto("/finance");
+    await expect(ceo.page.locator("tbody tr").filter({ hasText: SEED.project })).toBeVisible();
+    const brandSwitcher = ceo.page.locator("aside.side .brand-switcher");
+    await brandSwitcher.locator("button.brand-toggle").click();
+    await brandSwitcher.getByRole("option", { name: "E2E Restricted Brand", exact: true }).click();
+    await expect(ceo.page.locator("tbody tr").filter({ hasText: SEED.project })).toHaveCount(0);
+    await expect(ceo.page.locator("tbody tr").filter({ hasText: "E2E Restricted Project" })).toBeVisible();
     expectCleanNetwork(observed);
   } finally {
     reportObserved(testInfo, "business-finance", observed);
+    if (ceo) {
+      await cleanupMfa(ceo.page);
+      await ceo.context.close();
+    }
+    await cleanupMfa(page);
+    await context.close();
+  }
+});
+
+test("synthetic geofenced attendance, breaks and personal KPI persist after reload", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const { page, context } = await openStaffPage(browser, "e2e-attendance-staff@example.test");
+  try {
+    await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:5173" });
+    await context.setGeolocation({ latitude: 48.92, longitude: 106.91, accuracy: 10 });
+    await page.goto("/attendance");
+    const clockIn = page.getByRole("button", { name: "Clock in", exact: true });
+    const clockOut = page.getByRole("button", { name: "Clock out", exact: true });
+    const startBreak = page.getByRole("button", { name: "Start break", exact: true });
+    await clockIn.click();
+    await expect(page.getByRole("alert")).toContainText(/гадуур|outside/i);
+    await context.setGeolocation({ latitude: 47.92, longitude: 106.91, accuracy: 10 });
+    await clockIn.click();
+    await startBreak.click();
+    await expect(page.getByRole("status").filter({ hasText: "On break" })).toBeVisible();
+    await clockOut.click();
+    await clockIn.click();
+    await startBreak.click();
+    await page.getByRole("button", { name: "End break", exact: true }).click();
+    await page.getByRole("button", { name: "Start overtime", exact: true }).click();
+    await clockOut.click();
+    await expect(clockIn).toBeVisible();
+    await page.reload();
+    await expect(clockIn).toBeVisible();
+    const attendance = await callRpc(request, await sessionToken(page), "rpc_attendance_workspace");
+    expect(attendance.ok()).toBe(true);
+    const state = await attendance.json();
+    expect(state.on_break).toBe(false);
+    expect(state.open_session).toBe(false);
+    expect(state.today_events.map((event: { action: string }) => event.action)).toEqual([
+      "clock_in", "break_start", "clock_out", "clock_in", "break_start", "break_end", "overtime_start", "clock_out",
+    ]);
+    await page.goto("/kpi");
+    await expect(page.getByText("Daily detail", { exact: true })).toBeVisible();
+    await page.getByText("Daily detail", { exact: true }).click();
+    await expect(page.locator("details time").filter({ hasText: state.today })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Month history", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Team KPI", exact: true })).toHaveCount(0);
+    await page.goto("/finance");
+    await expect(page.getByText("You do not have access to financial records.", { exact: true })).toBeVisible();
+    await expect(page.locator("form.card")).toHaveCount(0);
+  } finally {
     await cleanupMfa(page);
     await context.close();
   }
@@ -633,12 +710,31 @@ test("project chat delivers notifications and a private attachment that Material
   }
 });
 
-test("manager books equipment, cancels the reservation, and the cancellation persists", async ({ browser }, testInfo) => {
+test("manager edits equipment metadata and persists reservation drag, resize and cancellation", async ({ browser }, testInfo) => {
   test.setTimeout(120_000);
   const { context, page } = await openStaffPage(browser, USERS.manager);
   const observed = observe(page);
   try {
     await page.goto("/equipment");
+    const assetName = `E2E Kit ${Date.now()}`;
+    const createAsset = page.locator("form").filter({ has: page.getByRole("button", { name: "Add asset", exact: true }) });
+    await createAsset.locator('input[name="name"]').fill(assetName);
+    await createAsset.locator('select[name="brand"]').selectOption({ label: SEED.brand });
+    await createAsset.locator('input[name="category"]').fill("Video");
+    await createAsset.locator('input[name="purpose"]').fill("On-location capture");
+    await createAsset.locator('input[name="serial_number"]').fill(`SN-${Date.now()}`);
+    await createAsset.locator('input[name="registration_number"]').fill("REG-TEST");
+    await createAsset.locator('input[name="value"]').fill("15000.25");
+    await createAsset.getByRole("button", { name: "Add asset", exact: true }).click();
+    const assetRow = page.locator(".mementos-widget-list form").filter({
+      has: page.locator(`input[name="name"][value="${assetName}"]`),
+    });
+    await expect(assetRow.locator('input[name="value"]')).toHaveValue("15000.25");
+    await assetRow.locator('input[name="purpose"]').fill("Updated field purpose");
+    await assetRow.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(assetRow.locator('input[name="purpose"][value="Updated field purpose"]')).toBeVisible();
+    await page.reload();
+    await expect(assetRow.locator('input[name="purpose"]')).toHaveValue("Updated field purpose");
     const composer = page.locator("form.toolbar.workspace-form").filter({
       has: page.getByRole("button", { name: "Reserve", exact: true }),
     });
@@ -647,7 +743,7 @@ test("manager books equipment, cancels the reservation, and the cancellation per
     await expect(picker.or(composer).first()).toBeVisible({ timeout: 20_000 });
     if (await picker.isVisible()) await picker.selectOption({ label: SEED.project });
     await expect(composer).toBeVisible();
-    await composer.getByRole("checkbox", { name: SEED.equipment }).check();
+    await composer.getByRole("checkbox", { name: assetName, exact: true }).check();
 
     // A randomized far-future window keeps reruns clear of previous bookings.
     const base = new Date(Date.UTC(2099, 0, 1) + (Date.now() % 365) * 86_400_000);
@@ -658,9 +754,32 @@ test("manager books equipment, cancels the reservation, and the cancellation per
     await composer.locator('input[name="end"]').fill(`${end}T${time}`);
     await composer.getByRole("button", { name: "Reserve", exact: true }).click();
 
+    const timeline = page.locator("section").filter({ has: page.getByRole("heading", { name: "Booking timeline", exact: true }) });
+    await timeline.locator('input[type="date"]').fill(day);
+    const lane = timeline.locator(".workspace-reservation-lane").filter({ hasText: assetName });
+    const bar = lane.locator("[data-schedule-start]");
+    await expect(bar).toHaveAttribute("data-schedule-start", day);
+    const [track, handle] = await Promise.all([lane.boundingBox(), bar.boundingBox()]);
+    if (!track || !handle) throw new Error("Equipment reservation is outside the rendered timeline");
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + track.width / 7, y, { steps: 4 });
+    await page.mouse.up();
+    const movedDay = new Date(base.getTime() + 86_400_000).toISOString().slice(0, 10);
+    await expect(bar).toHaveAttribute("data-schedule-start", movedDay);
+    await bar.locator('[data-date-edge="due"]').press("ArrowRight");
+    const resizedEnd = new Date(base.getTime() + 4 * 86_400_000).toISOString().slice(0, 10);
+    await expect(bar).toHaveAttribute("data-schedule-due", resizedEnd);
+    await page.reload();
+    await timeline.locator('input[type="date"]').fill(day);
+    await expect(bar).toHaveAttribute("data-schedule-start", movedDay);
+    await expect(bar).toHaveAttribute("data-schedule-due", resizedEnd);
+
     const activeRow = page
       .locator("div.workspace-history")
-      .filter({ hasText: SEED.equipment })
+      .filter({ hasText: assetName })
       .filter({ has: page.getByRole("button", { name: "Cancel reservation", exact: true }) })
       .first();
     await expect(activeRow).toBeVisible({ timeout: 20_000 });
@@ -668,8 +787,8 @@ test("manager books equipment, cancels the reservation, and the cancellation per
 
     const cancelledRow = page
       .locator("div.workspace-history")
-      .filter({ hasText: SEED.equipment })
-      .filter({ hasText: day })
+      .filter({ hasText: assetName })
+      .filter({ hasText: movedDay })
       .filter({ hasText: "Cancelled" })
       .first();
     await expect(cancelledRow).toBeVisible({ timeout: 20_000 });
@@ -679,8 +798,8 @@ test("manager books equipment, cancels the reservation, and the cancellation per
     await expect(
       page
         .locator("div.workspace-history")
-        .filter({ hasText: SEED.equipment })
-        .filter({ hasText: day })
+        .filter({ hasText: assetName })
+        .filter({ hasText: movedDay })
         .filter({ hasText: "Cancelled" })
         .first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -783,6 +902,15 @@ test("employee requests a purchase and the manager records, uploads, verifies, a
 
     // Authorized persistence: posting creates exactly one expense with the recorded amount.
     const token = await sessionToken(manager.page);
+    const workspace = await callRpc(request, token, "rpc_purchase_workspace");
+    const { requests } = await workspace.json() as { requests: { id: string; item: string; version: number; receipt_path: string }[] };
+    const posted = requests.find((purchase) => purchase.item === item);
+    expect(posted?.receipt_path).toBeTruthy();
+    const repeatedPost = await callRpc(request, token, "rpc_purchase_transition", {
+      p_id: posted!.id, p_version: posted!.version - 1, p_action: "post",
+    });
+    expect(repeatedPost.ok()).toBe(true);
+    expect(await repeatedPost.json()).toMatchObject({ status: "posted", ledger_id: expect.any(String) });
     const ledgerResponse = await restGet(
       request,
       token,
@@ -791,6 +919,19 @@ test("employee requests a purchase and the manager records, uploads, verifies, a
     expect(ledgerResponse.status(), await ledgerResponse.text()).toBe(200);
     const entries = (await ledgerResponse.json()) as { kind: string; amount: number; note: string }[];
     expect(entries).toEqual([{ kind: "expense", amount: actual, note: item }]);
+
+    employee = await openStaffPage(browser, USERS.employee);
+    const employeeToken = await sessionToken(employee.page);
+    const ownRequest = await callRpc(request, employeeToken, "rpc_purchase_workspace");
+    expect((await ownRequest.json()).requests).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: posted!.id, status: "posted", receipt_path: null }),
+    ]));
+    const signDenied = await request.post(`${SUPABASE_URL}/storage/v1/object/sign/finance-evidence/${posted!.receipt_path}`, {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${employeeToken}` }, data: { expiresIn: 60 },
+    });
+    expect(signDenied.ok()).toBe(false);
+    const materials = await restGet(request, token, `attachments?storage_path=eq.${encodeURIComponent(posted!.receipt_path)}&select=id`);
+    expect(await materials.json()).toEqual([]);
 
     await manager.page.reload();
     await expect(purchaseRow(manager.page, item)).toContainText("Posted", { timeout: 20_000 });

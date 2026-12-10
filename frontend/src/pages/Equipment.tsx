@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ApiError } from "../api";
 import { useApp } from "../App";
 import { useBrand } from "../brand";
 import { shiftDay, TimelineRangeBar } from "../components/TimelineRangeBar";
@@ -107,6 +108,7 @@ export function EquipmentPage() {
   const [selectedProject, setProject] = useState("");
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState(false);
+  const mutationInFlight = useRef(false);
   const [error, setError] = useState("");
   const [loadedBrand, setLoadedBrand] = useState("");
   const [weekStart, setWeekStart] = useState(() => toZonedDateTimeInput(new Date().toISOString()).day);
@@ -129,6 +131,8 @@ export function EquipmentPage() {
   }, [brandId, scope, revision]);
 
   const mutate: Mutate = async (operation) => {
+    if (mutationInFlight.current) return false;
+    mutationInFlight.current = true;
     setPending(true); setError("");
     try {
       await operation();
@@ -136,9 +140,9 @@ export function EquipmentPage() {
       return true;
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
-      setError(/exclusion constraint|overlap/i.test(message) ? words.overlap : message);
+      setError(reason instanceof ApiError && reason.code === "equipment_overlap" ? words.overlap : message);
       return false;
-    } finally { setPending(false); }
+    } finally { mutationInFlight.current = false; setPending(false); }
   };
   const nameOf = (id: string) => equipment?.assets.find((asset) => asset.id === id)?.name || words.asset;
   function checkAvailability(ids: string[], start: string, end: string, current?: EquipmentBooking) {

@@ -6,6 +6,7 @@ import { ApiError } from "../../api";
 import { canAssignTasks, canCreateProject, canUpdateSchedule } from "../authz";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
+import { supabaseFinanceProjects } from "./modules";
 import { callRpc } from "./rpc";
 import { supabaseMe } from "./services";
 
@@ -238,7 +239,7 @@ export async function supabaseGetProjectDetail(projectId: string): Promise<Proje
   const me = await supabaseMe();
   const { data, error } = await from("projects")
     .select(
-      "id, name, status, priority, archived, start_date, due_date, description, brand_id, primary_manager_id, brands(id, name, color), manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name), project_finances(contract_amount), project_review_feedback(note)",
+      "id, name, status, priority, archived, start_date, due_date, description, brand_id, primary_manager_id, brands(id, name, color), manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name), project_review_feedback(note)",
     )
     .eq("id", projectId)
     .maybeSingle();
@@ -253,7 +254,7 @@ export async function supabaseGetProjectDetail(projectId: string): Promise<Proje
   };
   const manager = row.manager as { id?: string; first_name?: string; last_name?: string } | null;
 
-  const [{ data: members, error: mErr }, { data: tasks, error: tErr }, { data: ledger, error: lErr }] =
+  const [{ data: members, error: mErr }, { data: tasks, error: tErr }, financeRows] =
     await Promise.all([
       from("project_members")
         .select("project_role, user_id, profiles:user_id(id, first_name, last_name)")
@@ -266,11 +267,10 @@ export async function supabaseGetProjectDetail(projectId: string): Promise<Proje
         .is("parent_id", null)
         .eq("archived", false)
         .order("due_date"),
-      from("ledger_entries").select("kind, amount").eq("project_id", projectId),
+      me.permissions.finance ? supabaseFinanceProjects(projectId) : [],
     ]);
   if (mErr) mapSupabaseError(mErr);
   if (tErr) mapSupabaseError(tErr);
-  if (lErr) mapSupabaseError(lErr);
 
   const memberRows = ((members || []) as Record<string, unknown>[]).map((item) => {
     const profile = item.profiles as { id?: string; first_name?: string; last_name?: string } | null;
@@ -295,28 +295,11 @@ export async function supabaseGetProjectDetail(projectId: string): Promise<Proje
   const done = taskList.filter((t) => t.status === "done").length;
   const progress = taskList.length ? Math.round((done * 100) / taskList.length) : 0;
 
-  let finance: ProjectDetail["finance"] = null;
-  if (me.permissions.finance) {
-    const financeRow = row.project_finances as { contract_amount?: number | string } | null;
-    const contract = Number(financeRow?.contract_amount || 0);
-    let received = 0;
-    let expense = 0;
-    for (const entry of (ledger || []) as { kind?: string; amount?: number | string }[]) {
-      const amount = Number(entry.amount || 0);
-      if (entry.kind === "payment") received += amount;
-      if (entry.kind === "expense") expense += amount;
-    }
-    const receivable = Math.max(contract - received, 0);
-    const profit = received - expense;
-    finance = {
-      contract_amount: String(contract),
-      received: String(received),
-      receivable: String(receivable),
-      expense: String(expense),
-      profit: String(profit),
-      payment_status: receivable <= 0 && contract > 0 ? "paid" : received > 0 ? "partial" : "unpaid",
-    };
-  }
+  const balance = financeRows[0];
+  const finance: ProjectDetail["finance"] = balance ? {
+    contract_amount: balance.contract_amount, received: balance.received, receivable: balance.receivable,
+    expense: balance.expense, profit: balance.profit, payment_status: balance.payment_status,
+  } : null;
 
   return {
     id: String(row.id),

@@ -83,9 +83,10 @@ export async function ensureCsrf(force = false) {
   if (data?.csrfToken) cachedCsrf = data.csrfToken;
 }
 
-export async function api<T>(path: string, options: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
+export async function api<T>(path: string, options: { method?: string; body?: unknown; form?: FormData; idempotencyKey?: string } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const method = options.method || "GET";
+  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
   if (method !== "GET") {
     if (!csrfToken()) await ensureCsrf();
     headers["X-CSRFToken"] = csrfToken();

@@ -78,3 +78,18 @@ Baseline source `65495cb7c710977fbbe1eb524829ce8c72b48bb4`. Scope is the Windows
 | Calendar | Native views and editors use the project and task rows already read for the feed, including subtasks. The recurring-create wrapper uses the existing event and recurrence RPCs in one transaction. |
 | Project chat and Materials | Project and notification links select the authorized conversation. Native message notifications target active staff project members. Read cursors use the last loaded message and advance monotonically. Existing Materials Storage and signed downloads remain the source for attachments and previews. |
 | Execution | `business-ops.spec.ts` extends the project and task cases and adds two cases for Calendar and chat/Materials. Exact outcomes and limits are recorded in `PROGRESS.md`. |
+
+## Batch 3 operational workflows
+
+Ventura's `index.html` attendance actions, geofence and logged session rules and `js/ventura-logic.js` KPI and rental fixtures provide the functional comparison. `tests/logic-audit.js` exercises the reference directly. MEMENTOS retains its own screens, roles, ledger, time zone, and private Storage paths.
+
+| Workflow | Acceptance evidence |
+| --- | --- |
+| Finance | The Finance list and project detail read the same reversal-aware Postgres balances. The browser posts income and expense, submits the expense form twice, checks there is one persisted row, reloads the totals and switches the CEO's brand filter. The SQL smoke checks overpay, conflicting replay, MFA, a reversal, and out-of-scope projects. |
+| Purchasing | The browser uses Employee, Manager and CEO sessions for request, forward, approve, recording, private upload, verification, posting, replay and signed read. An Employee can read their request status with its receipt path withheld. Finance evidence has no Materials row. The SQL smoke checks return, denied recording of a returned request, duplicate forwarding, the synthetic approval ceiling, rejected missing-receipt or unverified posting, and one ledger entry and one durable asset after repeated posting. |
+| Equipment | The browser creates and edits metadata, reloads it, reserves an asset, drags and resizes the reservation and cancels it. The SQL smoke verifies collision rejection, a successful overlapping resize of the same booking, stale-version rejection and reuse after cancellation. |
+| People | The People page checks scoped Employee visibility and Client exclusion. The SQL smoke verifies Super Admin suspension and reactivation of a synthetic Employee, denied Manager self-assignment and authorized multi-brand Manager assignment with scoped directory reads. |
+| Attendance | A dedicated synthetic organization covers geofenced clock-in/out, denied location, break state at session boundaries, overtime and reload. The SQL smoke also covers location accuracy, absent raw-coordinate retention, corrections, approved leave and WFH, business trips and request decisions. |
+| KPI | The existing Ventura formula assertions cover work and attendance scores. A closed-month SQL scenario has Team KPI read first, changes the underlying attendance fixture and then checks personal detail, history and unchanged frozen scores. The browser verifies personal detail and updated history, and stays outside Team KPI without a grant. Older snapshots retain their scores and have daily detail only if it was stored. |
+
+Organization policy, role activation, financial thresholds, rental terms, record retention and final production approval remain owner decisions in `DECISIONS.md`.

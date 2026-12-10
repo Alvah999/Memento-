@@ -37,7 +37,7 @@ export type ChatMessage = {
 };
 
 export type FinanceProjectRow = {
-  project: { id: string; name: string; brand: { name: string } };
+  project: { id: string; name: string; archived?: boolean; brand: { id?: string; name: string } };
   contract_amount: string;
   received: string;
   receivable: string;
@@ -87,12 +87,6 @@ export type PortalSummary = {
 
 function money(value: number): string {
   return String(Math.round(value * 100) / 100);
-}
-
-function payStatus(contract: number, received: number): string {
-  if (contract <= 0 || received <= 0) return "unpaid";
-  if (received >= contract) return "paid";
-  return "partial";
 }
 
 function personName(profile: { first_name?: string; last_name?: string } | null | undefined): string {
@@ -293,60 +287,12 @@ export function supabaseSubscribeMessages(conversationId: string, onChange: () =
   };
 }
 
+export function supabaseFinanceProjects(projectId?: string): Promise<FinanceProjectRow[]> {
+  return callRpc("rpc_finance_project_balances", { p_project_id: projectId ?? null });
+}
+
 export async function supabaseFinanceSummary(): Promise<FinanceSummary> {
-  // Include archived projects to match Django project_detail_qs finance totals.
-  const { data: projects, error } = await from("projects").select(
-    "id, name, brand_id, brands(name), project_finances(contract_amount)",
-  );
-  if (error) mapSupabaseError(error);
-
-  const projectIds = ((projects || []) as { id: string }[]).map((row) => row.id);
-  const { data: ledger, error: ledgerError } = projectIds.length
-    ? await from("ledger_entries").select("id, project_id, kind, amount, reverses_id").in("project_id", projectIds)
-    : { data: [], error: null };
-  if (ledgerError) mapSupabaseError(ledgerError);
-
-  const reversed = new Set(
-    ((ledger || []) as { reverses_id?: string | null }[])
-      .map((row) => row.reverses_id)
-      .filter(Boolean) as string[],
-  );
-
-  const byProject = new Map<string, { received: number; expense: number }>();
-  for (const row of (ledger || []) as {
-    id: string;
-    project_id: string;
-    kind: string;
-    amount: number | string;
-    reverses_id?: string | null;
-  }[]) {
-    if (row.reverses_id || reversed.has(row.id)) continue;
-    const bucket = byProject.get(row.project_id) || { received: 0, expense: 0 };
-    const amount = Number(row.amount || 0);
-    if (row.kind === "payment") bucket.received += amount;
-    if (row.kind === "expense") bucket.expense += amount;
-    byProject.set(row.project_id, bucket);
-  }
-
-  const rows: FinanceProjectRow[] = ((projects || []) as Record<string, unknown>[]).map((row) => {
-    const brand = row.brands as { name?: string } | null;
-    const finance = row.project_finances as { contract_amount?: number | string } | null;
-    const contract = Number(finance?.contract_amount || 0);
-    const bucket = byProject.get(String(row.id)) || { received: 0, expense: 0 };
-    return {
-      project: {
-        id: String(row.id),
-        name: String(row.name),
-        brand: { name: brand?.name || "" },
-      },
-      contract_amount: money(contract),
-      received: money(bucket.received),
-      receivable: money(contract - bucket.received),
-      expense: money(bucket.expense),
-      profit: money(contract - bucket.expense),
-      payment_status: payStatus(contract, bucket.received),
-    };
-  });
+  const rows = await supabaseFinanceProjects();
 
   const totals = rows.reduce(
     (sum, row) => ({

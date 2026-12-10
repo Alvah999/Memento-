@@ -3,9 +3,9 @@
 -- Run as the database owner on the isolated Supabase stack after all migrations:
 --   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/cross_brand_isolation_smoke.sql
 --
--- Fixtures live in their own organization (…00f5) and roll back through the single
--- transaction the DO block runs in, so the demo seed and other smoke fixtures are untouched.
+-- The transaction rolls back all fixture writes in its dedicated organization.
 -- Role claims are simulated with request.jwt.claims exactly like phase4_attendance_smoke.sql.
+begin;
 do $do$
 declare
   org uuid := '00000000-0000-4000-8000-0000000000f5';
@@ -18,8 +18,17 @@ declare
   ceo uuid := '00000000-0000-4000-8000-000000000115';
   cli uuid := '00000000-0000-4000-8000-000000000116';
   project_b uuid := '00000000-0000-4000-8000-000000000601';
+  project_a uuid := gen_random_uuid();
   asset_a uuid := '00000000-0000-4000-8000-000000000701';
   asset_b uuid := '00000000-0000-4000-8000-000000000702';
+  booking uuid := gen_random_uuid();
+  purchase uuid := gen_random_uuid();
+  returned_purchase uuid := gen_random_uuid();
+  payment public.ledger_entries;
+  replay public.ledger_entries;
+  posted jsonb;
+  evidence_path text;
+  slot_start timestamptz := now() + interval '10 days';
   res jsonb;
   unprotected text;
   failures text[] := array[]::text[];
@@ -68,9 +77,13 @@ begin
   perform set_config('app.project_rpc', '1', true);
   insert into public.projects
     (id, organization_id, brand_id, name, status, priority, created_by_id)
-    values (project_b, org, brand_b, 'Cross Brand B Project', 'in_progress', 'medium', mgr_b)
+    values (project_b, org, brand_b, 'Cross Brand B Project', 'in_progress', 'medium', mgr_b),
+           (project_a, org, brand_a, 'Operational Project', 'in_progress', 'medium', mgr_a)
     on conflict (id) do nothing;
   perform set_config('app.project_rpc', '0', true);
+  insert into public.project_members (project_id,user_id,project_role) values (project_a,emp_a,'member');
+  insert into public.project_finances (project_id,contract_amount) values (project_a,1000)
+    on conflict (project_id) do update set contract_amount = excluded.contract_amount;
 
   insert into public.equipment_assets (id, organization_id, brand_id, name, created_by) values
     (asset_a, org, brand_a, 'Brand A Kit', mgr_a),
@@ -192,6 +205,151 @@ begin
     failures := failures || ('RLS disabled on: ' || unprotected);
   end if;
 
+  -- Finance posts require AAL2 and a scoped project. A retry must match its original payload.
+  perform set_config('request.jwt.claims', json_build_object('sub',mgr_a,'aal','aal1','role','authenticated')::text, true);
+  begin
+    perform public.rpc_post_ledger(project_a,'payment',125.50,current_date,'','deposit','contract-deposit');
+    raise exception 'AAL1 posted a ledger entry';
+  exception when sqlstate '42501' then
+    if sqlerrm <> 'mfa_required' then raise; end if;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub',mgr_a,'aal','aal2','role','authenticated')::text, true);
+  payment := public.rpc_post_ledger(project_a,'payment',125.50,current_date,'','deposit','contract-deposit');
+  replay := public.rpc_post_ledger(project_a,'payment',125.50,current_date,'','deposit','contract-deposit');
+  if payment.id <> replay.id then raise exception 'finance retry created another entry'; end if;
+  begin
+    perform public.rpc_post_ledger(project_a,'payment',126,current_date,'','deposit','contract-deposit');
+    raise exception 'ledger retry accepted a changed amount';
+  exception when serialization_failure then null;
+  end;
+  begin
+    perform public.rpc_post_ledger(project_b,'expense',1,current_date);
+    raise exception 'manager posted into an out-of-scope project';
+  exception when no_data_found then null;
+  end;
+  begin
+    perform public.rpc_post_ledger(project_a,'payment',875,current_date);
+    raise exception 'payment exceeded the remaining receivable';
+  exception when raise_exception then
+    if sqlerrm <> 'overpay' then raise; end if;
+  end;
+  perform public.rpc_post_ledger(project_a,'expense',50.25,current_date);
+  res := public.rpc_finance_project_balances(project_a)->0;
+  if (res->>'received')::numeric is distinct from 125.50
+     or (res->>'receivable')::numeric is distinct from 874.50
+     or (res->>'expense')::numeric is distinct from 50.25
+     or (res->>'profit')::numeric is distinct from 949.75 then
+    raise exception 'financial balances disagree with posted entries';
+  end if;
+  insert into public.ledger_entries(project_id,kind,amount,happened_on,reverses_id,created_by_id)
+    values(project_a,'reversal',125.50,current_date,payment.id,mgr_a);
+  res := public.rpc_finance_project_balances(project_a)->0;
+  if (res->>'received')::numeric is distinct from 0 or (res->>'receivable')::numeric is distinct from 1000 then
+    raise exception 'reversed payment still contributes to the balances';
+  end if;
+
+  -- Equipment availability is enforced by the database, including overlapping resize and stale writes.
+  perform public.rpc_book_equipment(booking,project_a,array[asset_a],slot_start,slot_start + interval '2 hours');
+  perform public.rpc_book_equipment(booking,project_a,array[asset_a],slot_start,slot_start + interval '2 hours');
+  perform public.rpc_change_equipment_booking(booking,1,slot_start + interval '1 hour',slot_start + interval '4 hours');
+  begin
+    perform public.rpc_book_equipment(gen_random_uuid(),project_a,array[asset_a],slot_start + interval '3 hours',slot_start + interval '5 hours');
+    raise exception 'overlapping equipment reservation succeeded';
+  exception when exclusion_violation then null;
+  end;
+  begin
+    perform public.rpc_change_equipment_booking(booking,1,p_cancel => true);
+    raise exception 'stale equipment cancellation succeeded';
+  exception when serialization_failure then null;
+  end;
+  perform public.rpc_change_equipment_booking(booking,2,p_cancel => true);
+  perform public.rpc_change_equipment_booking(booking,2,p_cancel => true);
+  perform public.rpc_book_equipment(gen_random_uuid(),project_a,array[asset_a],slot_start + interval '3 hours',slot_start + interval '5 hours');
+
+  -- Purchasing follows the assignee/manager/CEO chain, and incomplete evidence cannot advance.
+  perform set_config('request.jwt.claims', json_build_object('sub',su,'aal','aal2','role','authenticated')::text, true);
+  perform public.rpc_configure_purchasing(100,false,'{"fixture-kit":"durable"}'::jsonb);
+  perform set_config('request.jwt.claims', json_build_object('sub',emp_a,'aal','aal2','role','authenticated')::text, true);
+  perform public.rpc_submit_purchase(purchase,project_a,'Local operational purchase',50,'Fixture');
+  perform public.rpc_submit_purchase(purchase,project_a,'Local operational purchase',50,'Fixture');
+  perform public.rpc_submit_purchase(returned_purchase,project_a,'Local returned purchase',130,'Fixture');
+  begin
+    perform public.rpc_finance_project_balances(project_a);
+    raise exception 'employee accessed finance balances';
+  exception when insufficient_privilege then null;
+  end;
+  res := public.rpc_workspace_directory();
+  if not res @> jsonb_build_array(jsonb_build_object('id',mgr_a))
+     or res @> jsonb_build_array(jsonb_build_object('id',mgr_b))
+     or res @> jsonb_build_array(jsonb_build_object('id',cli)) then
+    raise exception 'employee directory exceeded its brand scope';
+  end if;
+  perform set_config('request.jwt.claims', json_build_object('sub',mgr_a,'aal','aal2','role','authenticated')::text, true);
+  begin
+    perform public.rpc_admin_set_brand_memberships(mgr_a,array[brand_a,brand_b]);
+    raise exception 'manager was allowed to assign their own brands';
+  exception when insufficient_privilege then null;
+  end;
+  perform public.rpc_purchase_transition(purchase,1,'forward');
+  perform public.rpc_purchase_transition(returned_purchase,1,'forward');
+  begin
+    perform public.rpc_purchase_transition(purchase,1,'forward');
+    raise exception 'duplicate forwarding was accepted';
+  exception when serialization_failure then null;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub',ceo,'aal','aal2','role','authenticated')::text, true);
+  perform public.rpc_purchase_transition(purchase,2,'approve');
+  begin
+    perform public.rpc_purchase_transition(returned_purchase,2,'approve');
+    raise exception 'estimate above the synthetic ceiling was approved';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'purchase_limit' then raise; end if;
+  end;
+  perform public.rpc_purchase_transition(returned_purchase,2,'return');
+  perform set_config('request.jwt.claims', json_build_object('sub',mgr_a,'aal','aal2','role','authenticated')::text, true);
+  begin
+    perform public.rpc_purchase_transition(returned_purchase,3,'record',30,current_date);
+    raise exception 'returned request became a purchase';
+  exception when insufficient_privilege then null;
+  end;
+  res := public.rpc_purchase_transition(purchase,3,'record',50,current_date,'fixture-kit');
+  evidence_path := res->>'receipt_path';
+  begin
+    perform public.rpc_purchase_transition(purchase,4,'finalize');
+    raise exception 'purchase finalized without a receipt';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'receipt_missing' then raise; end if;
+  end;
+  begin
+    perform public.rpc_purchase_transition(purchase,4,'post');
+    raise exception 'unverified purchase posted to the ledger';
+  exception when insufficient_privilege then null;
+  end;
+  insert into storage.objects(bucket_id,name) values ('finance-evidence',evidence_path);
+  perform public.rpc_purchase_transition(purchase,4,'finalize');
+  perform public.rpc_purchase_transition(purchase,5,'verify');
+  posted := public.rpc_purchase_transition(purchase,6,'post');
+  if not posted @> public.rpc_purchase_transition(purchase,6,'post') or posted->>'ledger_id' is null
+     or (select count(*) from public.ledger_entries where project_id = project_a and idempotency_key = 'purchase:' || purchase) <> 1
+     or (select count(*) from public.equipment_assets where id = purchase and brand_id = brand_a) <> 1 then
+    raise exception 'purchase retry failed to preserve one expense and one durable asset';
+  end if;
+
+  perform set_config('request.jwt.claims', json_build_object('sub',su,'aal','aal2','role','authenticated')::text, true);
+  perform public.rpc_admin_set_brand_memberships(mgr_a,array[brand_a,brand_b]);
+  perform public.rpc_admin_set_membership(emp_a,'employee','suspended');
+  if public.rpc_workspace_directory() @> jsonb_build_array(jsonb_build_object('id',emp_a)) then
+    raise exception 'suspended employee remains in the directory';
+  end if;
+  perform public.rpc_admin_set_membership(emp_a,'employee','active');
+  perform set_config('request.jwt.claims', json_build_object('sub',mgr_a,'aal','aal2','role','authenticated')::text, true);
+  res := public.rpc_workspace_directory();
+  if not res @> jsonb_build_array(jsonb_build_object('id',mgr_a,'brands',jsonb_build_array('Cross Brand A','Cross Brand B')))
+     or not res @> jsonb_build_array(jsonb_build_object('id',mgr_b))
+     or not res @> jsonb_build_array(jsonb_build_object('id',emp_a)) then
+    raise exception 'authorized staff and multi-brand changes did not persist';
+  end if;
+
   if cardinality(failures) > 0 then
     raise exception 'cross_brand_isolation_smoke: % failed assertion(s): %',
       cardinality(failures), failures;
@@ -199,3 +357,4 @@ begin
   raise notice 'cross_brand_isolation_smoke: PASS';
 end;
 $do$;
+rollback;

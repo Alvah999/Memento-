@@ -29,6 +29,9 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (message === "edit_conflict") {
     throw new ApiError(409, "Өгөгдөл өөрчлөгдсөн. Шинэ хувилбарыг ачаална уу.", message);
   }
+  if (error?.code === "23P01") {
+    throw new ApiError(409, "Энэ хугацаанд сонгосон төхөөрөмж захиалгатай байна.", "equipment_overlap");
+  }
   if (message === "schedule_conflict") {
     throw new ApiError(422, "Төслийн хугацаанаас гарах даалгавар байна.", message);
   }

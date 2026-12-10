@@ -299,4 +299,58 @@ on conflict (id) do update set
   registration_number = excluded.registration_number,
   value = excluded.value;
 
+insert into public.project_finances(project_id,contract_amount)
+values ('33333333-3333-4333-8333-333333333333',1000000)
+on conflict (project_id) do update set contract_amount = excluded.contract_amount;
+
+-- The active-policy browser scenario has its own synthetic organization.
+do $attendance_fixture$
+declare
+  org constant uuid := '11111111-1111-4111-8111-111111111112';
+  staff constant uuid := '10000000-0000-4000-8000-000000000007';
+  reviewer constant uuid := '10000000-0000-4000-8000-000000000008';
+  actor record;
+begin
+  insert into public.organizations (id,name,slug,timezone,currency,language)
+    values (org,'Memento E2E Attendance','memento-e2e-attendance','Asia/Ulaanbaatar','MNT','en')
+    on conflict (id) do nothing;
+  for actor in select * from (values
+    (staff,'e2e-attendance-staff@example.test','Staff','employee'::public.org_role),
+    (reviewer,'e2e-attendance-owner@example.test','Owner','super_admin'::public.org_role)
+  ) as fixtures(id,email,last_name,role) loop
+    insert into auth.users (instance_id,id,aud,role,email,encrypted_password,email_confirmed_at,
+      raw_app_meta_data,raw_user_meta_data,is_sso_user,is_anonymous,created_at,updated_at,
+      confirmation_token,recovery_token,email_change_token_new,email_change,email_change_token_current,
+      phone_change,phone_change_token,reauthentication_token)
+      select u.instance_id,actor.id,u.aud,u.role,actor.email,u.encrypted_password,now(),
+        u.raw_app_meta_data,jsonb_build_object('first_name','Operational','last_name',actor.last_name),
+        false,false,now(),now(),'','','','','','','',''
+      from auth.users u where u.id = '10000000-0000-4000-8000-000000000004'
+      on conflict (id) do nothing;
+    insert into auth.identities (provider_id,user_id,identity_data,provider,last_sign_in_at,created_at,updated_at)
+      values (actor.id::text,actor.id,jsonb_build_object('sub',actor.id,'email',actor.email,'email_verified',true),
+        'email',now(),now(),now()) on conflict (provider_id,provider) do nothing;
+    insert into public.profiles (id,email,first_name,last_name,email_verified,is_active)
+      values (actor.id,actor.email,'Operational',actor.last_name,true,true)
+      on conflict (id) do update set is_active = true;
+    insert into public.memberships (user_id,organization_id,role,status)
+      values (actor.id,org,actor.role,'active') on conflict (user_id,organization_id) do nothing;
+    delete from public.registration_requests where user_id = actor.id;
+    delete from auth.mfa_factors where user_id = actor.id;
+  end loop;
+  delete from public.kpi_monthly_snapshots where organization_id = org;
+  delete from public.attendance_events where organization_id = org;
+  delete from public.attendance_requests where organization_id = org;
+  delete from public.attendance_corrections where organization_id = org;
+  delete from public.attendance_policies where organization_id = org;
+  insert into public.attendance_policies
+    (organization_id,effective_on,approved_by,work_start,work_end,break_windows,weekends,holidays,tracked_users,geofence,retention_days,kpi_rules)
+    values (org,(now() at time zone 'Asia/Ulaanbaatar')::date - 1,reviewer,'09:00','18:00','[]',array[0,6],
+      '{}'::date[],array[staff],'{"latitude":47.92,"longitude":106.91,"radius_m":150,"max_accuracy_m":50}',null,
+      '{"overduePenalty":4,"positiveImpact":7,"negativeImpact":-3,"lateBlockMinutes":10,"latePenalty":-5,
+        "absencePenalty":-50,"weekendWorkBonus":10,"holidayWorkBonus":15,"overtimeBonusPerHour":5,
+        "flexibleShiftEnabled":true,"flexibleShiftNeutralizeLate":false}');
+end;
+$attendance_fixture$;
+
 commit;

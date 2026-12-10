@@ -19,6 +19,13 @@ test("manager signs in with MFA but gets no attendance review powers by default"
     await signInWithMfa(page, USERS.manager);
     await expect(page.locator("aside.side")).toBeVisible();
     await visitStaffRoutes(page);
+    await page.goto("/people");
+    const employee = page.getByRole("button", { name: /E2E Employee/ });
+    await expect(employee).toBeVisible();
+    await employee.click();
+    await expect(employee).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".workspace-person-details")).toContainText("E2E Brand Aurora");
+    await expect(page.getByRole("button", { name: /E2E Client/ })).toHaveCount(0);
 
     await page.goto("/attendance");
     await expect(page.getByText("Attendance policy is inactive.", { exact: true })).toBeVisible();
