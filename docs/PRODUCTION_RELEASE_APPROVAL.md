@@ -108,9 +108,9 @@ consecutive runs were green (46.9 s, then 47.8 s) with no reseed in between and 
 page errors. The only HTTP failures were the expected local legacy-Django-bridge probes
 (`csrf` 404, `logout` 501) and, in the client spec, the transient pre-rejection `projects` 401.
 
-CI and preview verification for `dc6f519` is **not observable from the release device**: the
+CI and preview verification for `7488957` is **not observable from the release device**: the
 repository is private and there is no authenticated `gh` CLI or API token there. The owner must
-confirm the `CI`, `Supabase CI` and Vercel preview results for `dc6f519` before issuing G1; the
+confirm the `CI`, `Supabase CI` and Vercel preview results for `7488957` before issuing G1; the
 local gates in this document are already green.
 
 ## 6. Release identity
@@ -118,7 +118,7 @@ local gates in this document are already green.
 | Item | Value |
 |------|-------|
 | Branch | `integration/master-system` |
-| Release candidate SHA | `dc6f519` (documentation-only commits may follow) |
+| Release candidate SHA | `7488957` (documentation-only commits may follow) |
 | Base `origin/main` | `e86f837` (Phase-4 base `680b412`; main since added only the Jekyll workflow). Merge check: clean, no conflicts. |
 | Supabase project | Singapore `rtlmuclxvwdmoziwnzri` (unchanged) |
 | Official domains | `https://mementos-app.vercel.app` / `https://mementosadmin.vercel.app` |
