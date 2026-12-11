@@ -349,8 +349,10 @@ begin
   delete from public.attendance_policies where organization_id = org;
   insert into public.attendance_policies
     (organization_id,effective_on,approved_by,work_start,work_end,break_windows,weekends,holidays,tracked_users,geofence,retention_days,kpi_rules)
-    values (org,(now() at time zone 'Asia/Ulaanbaatar')::date - 1,reviewer,'09:00','18:00','[]',array[0,6],
-      '{}'::date[],array[staff],'{"latitude":47.92,"longitude":106.91,"radius_m":150,"max_accuracy_m":50}',null,
+    values (org,(now() at time zone 'Asia/Ulaanbaatar')::date - 1,reviewer,'10:00','19:00',
+      '[{"start":"13:00","end":"14:00"}]'::jsonb,array[0,6],
+      array[(now() at time zone 'Asia/Ulaanbaatar')::date + 5],array[staff],
+      '{"latitude":47.92,"longitude":106.91,"radius_m":150,"max_accuracy_m":50}',null,
       '{"overduePenalty":4,"positiveImpact":7,"negativeImpact":-3,"lateBlockMinutes":10,"latePenalty":-5,
         "absencePenalty":-50,"weekendWorkBonus":10,"holidayWorkBonus":15,"overtimeBonusPerHour":5,
         "flexibleShiftEnabled":true,"flexibleShiftNeutralizeLate":false}');

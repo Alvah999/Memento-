@@ -22,6 +22,12 @@ function isoDay(offset: number): string {
   return day.toISOString().slice(0, 10);
 }
 
+/** Ulaanbaatar calendar day, matching the attendance policy's time zone. */
+function ubDay(offset: number): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar" })
+    .format(new Date(Date.now() + offset * 86_400_000));
+}
+
 function digits(text: string | null): number {
   return Number((text || "").replace(/[^\d]/g, "") || "0");
 }
@@ -135,28 +141,38 @@ test("manager records income and expense with one ledger entry per operation", a
   }
 });
 
-test("synthetic geofenced attendance, breaks and personal KPI persist after reload", async ({ browser, request }) => {
+test("attendance survives failed geolocation, records breaks and keeps personal KPI after reload", async ({ browser, request }) => {
   test.setTimeout(120_000);
   const { page, context } = await openStaffPage(browser, "e2e-attendance-staff@example.test");
   try {
     await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:5173" });
+    // Outside the seeded office radius: the event must still be recorded and flagged.
     await context.setGeolocation({ latitude: 48.92, longitude: 106.91, accuracy: 10 });
     await page.goto("/attendance");
     const clockIn = page.getByRole("button", { name: "Clock in", exact: true });
     const clockOut = page.getByRole("button", { name: "Clock out", exact: true });
     const startBreak = page.getByRole("button", { name: "Start break", exact: true });
+    const flagged = page.getByRole("status").filter({ hasText: /flagged for CEO review/ });
     await clockIn.click();
-    await expect(page.getByRole("alert")).toContainText(/гадуур|outside/i);
-    await context.setGeolocation({ latitude: 47.92, longitude: 106.91, accuracy: 10 });
-    await clockIn.click();
+    // An out-of-radius fix is flagged server-side: the shift still opens and the
+    // event is queued for CEO location review.
+    await expect(page.getByRole("status").filter({ hasText: "Shift open" })).toBeVisible();
+    await expect(page.getByText("Location review pending", { exact: true }).first()).toBeVisible();
     await startBreak.click();
     await expect(page.getByRole("status").filter({ hasText: "On break" })).toBeVisible();
     await clockOut.click();
+    await expect(page.getByRole("status").filter({ hasText: "Shift closed" })).toBeVisible();
+    // Inside the seeded office radius: the next event verifies cleanly.
+    await context.setGeolocation({ latitude: 47.92, longitude: 106.91, accuracy: 10 });
     await clockIn.click();
+    await expect(flagged).toHaveCount(0);
     await startBreak.click();
     await page.getByRole("button", { name: "End break", exact: true }).click();
     await page.getByRole("button", { name: "Start overtime", exact: true }).click();
+    // A denied location check must not block clock-out either.
+    await context.clearPermissions();
     await clockOut.click();
+    await expect(flagged).toBeVisible();
     await expect(clockIn).toBeVisible();
     await page.reload();
     await expect(clockIn).toBeVisible();
@@ -165,9 +181,24 @@ test("synthetic geofenced attendance, breaks and personal KPI persist after relo
     const state = await attendance.json();
     expect(state.on_break).toBe(false);
     expect(state.open_session).toBe(false);
+    expect(state.policy.work_start).toBe("10:00:00");
+    expect(state.policy.work_end).toBe("19:00:00");
+    expect(state.policy.break_windows).toEqual([{ start: "13:00", end: "14:00" }]);
+    expect(state.policy.weekends).toEqual([0, 6]);
+    expect(state.policy.holidays).toContain(ubDay(5));
     expect(state.today_events.map((event: { action: string }) => event.action)).toEqual([
       "clock_in", "break_start", "clock_out", "clock_in", "break_start", "break_end", "overtime_start", "clock_out",
     ]);
+    expect(state.today_events.map((event: { location_status: string }) => event.location_status)).toEqual([
+      "failed", "not_required", "failed", "verified", "not_required", "not_required", "not_required", "failed",
+    ]);
+    expect(state.today_events.map((event: { review_status: string }) => event.review_status)).toEqual([
+      "pending", "none", "pending", "none", "none", "none", "none", "pending",
+    ]);
+    // The employee never sees a review surface of their own.
+    expect(state.can_review_request).toBe(false);
+    expect(state.can_review_correction).toBe(false);
+    expect(state.can_review_location).toBe(false);
     await page.goto("/kpi");
     await expect(page.getByText("Daily detail", { exact: true })).toBeVisible();
     await page.getByText("Daily detail", { exact: true }).click();

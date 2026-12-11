@@ -139,3 +139,30 @@ are in [BATCH05_POLICY_RECONCILIATION.md](BATCH05_POLICY_RECONCILIATION.md).
 
 Batches 2–4 behaviour listed above is unaffected and must remain green. Implementation of these
 conflicts belongs to a later batch; this section only records the delta.
+
+## Batch 06 attendance policy implementation
+
+Implemented 2026-12-11 in
+`supabase/migrations/20261211090000_batch6_attendance_policy.sql`. Additive only: existing
+events, requests and policies are preserved, new columns are nullable or defaulted, historical
+events report `review_status = 'none'`, and the policy governs events and requests created after
+publication. Ventura and the SPA layout are untouched.
+
+| # | Approved policy | State | Acceptance evidence |
+| --- | --- | --- | --- |
+| 1 | Employees, Managers and CEOs register attendance | Met | `rpc_publish_attendance_policy` rejects tracked users outside Employee/Manager/CEO; `rpc_attendance_clock` still denies untracked actors and Clients with `attendance_inactive`; SQL smoke asserts both |
+| 2 | Mon–Fri 10:00–19:00, break 13:00–14:00, Asia/Ulaanbaatar | Met | `rpc_attendance_workspace` returns `work_start 10:00:00`, `work_end 19:00:00`, `break_windows [{13:00,14:00}]`, `weekends [0,6]`; SQL smoke asserts a 10:07 clock-in is late against the approved start |
+| 3 | Mongolian public holidays and configurable company holidays | Met (fixed statutory dates) | `mongolian_public_holidays(year)` returns the fixed dates; `workspace_is_holiday(org, day)` also reads `public.holidays`; both drive break/late/holiday math and KPI non-working days. Lunar festival dates remain owner-supplied |
+| 4 | Manager-approved overtime, self-approval prohibited | Met | `overtime` request kind with Manager review; `rpc_attendance_request_decide` refuses the requester with `invalid_state` before role checks; KPI awards overtime minutes only inside an approved interval |
+| 5 | Reuse Ventura's verified office geofence | Met | Same haversine and `max_accuracy_m` logic as `20261210142625`; location requested only for `clock_in`/`clock_out`; break, WFH and business-trip actions never geofenced |
+| 6 | Request location only at office check-in/out; discard raw coordinates | Met | The clock RPC computes the check in memory and writes only `location_status`/`location_failure`; no `attendance_locations` insert exists, so no coordinate is retained |
+| 7 | Failed or denied verification allows attendance and flags for CEO review | Met | Unavailable, accuracy and out-of-radius fixes record the event with `review_status = 'pending'` and return success; E2E clocks in/out with denied permission and an out-of-radius fix and sees the flagged notice/badge |
+| 8 | Attendance correction approval is CEO-only | Met | `rpc_attendance_correction_inbox` and `rpc_attendance_correction_decide` bind to `current_role() = 'ceo'`; Manager gets 403; CEO self-decision refused |
+| 9 | Leave, WFH and business trips: Manager review then CEO final approval | Met | New `manager_approved` stage with recorded Manager decision; stage 1 is Manager-only, stage 2 CEO-only; CEO cannot skip stage 1; Manager and requester self-review refused |
+
+**Unresolved escalation cases stay pending.** A CEO's own leave/WFH/trip or correction, a
+Manager's own request, and any stage with no eligible role holder never transition: the row stays
+`pending`/`manager_approved` as applicable, is absent from queues the caller cannot review, and no
+other role can force it. Cross-brand denial, personal-only KPI for employees and the inactive
+Finance surface remain asserted in the same E2E case. Team KPI role binding (Batch 05 row 11) and
+the non-attendance conflicts remain for a later batch.

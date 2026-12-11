@@ -9,7 +9,7 @@ official domains are not redeployed by this checklist alone.
 Application: `integration/master-system` (all Phase 1–4 commits). Backend target:
 Supabase Singapore `rtlmuclxvwdmoziwnzri`. Django remains a local/admin fallback.
 
-14 pending migrations, in filename order (the last 14 after the 85 native migrations already
+21 pending migrations, in filename order (the last 21 after the 85 native migrations already
 live on Singapore):
 
 | # | Migration | Scope |
@@ -28,6 +28,13 @@ live on Singapore):
 | 12 | `20261210091000_phase4_attendance_correction_review.sql` | correction review |
 | 13 | `20261210092000_phase4_kpi_overtime_team_history.sql` | overtime, team KPI, history |
 | 14 | `20261210093000_phase4_equipment_asset_metadata.sql` | asset metadata (5 columns) |
+| 15 | `20261210130514_core_workflow_guards_and_chat_notifications.sql` | workflow guards, chat notifications |
+| 16 | `20261210131906_atomic_project_completion_and_task_dependency_moves.sql` | atomic project completion, dependency moves |
+| 17 | `20261210134819_expose_scoped_task_revision_feedback.sql` | scoped task revision feedback RPC |
+| 18 | `20261210141237_operational_ledger_and_kpi_snapshots.sql` | ledger helpers, KPI snapshots |
+| 19 | `20261210142625_attendance_session_break_state.sql` | attendance session/break state |
+| 20 | `20261210144726_workspace_navigation_trash_and_search.sql` | workspace navigation, Trash, search |
+| 21 | `20261211090000_batch6_attendance_policy.sql` | attendance policy: overtime approval, location flags, two-stage requests, CEO-only reviews, holidays |
 
 All are additive: new tables, functions and columns. No existing table is dropped and no
 existing row is rewritten. Changes to existing functions are `create or replace` with
@@ -54,7 +61,7 @@ callers must be on the Phase-4 frontend build.
 ## 3. Staging rehearsal
 
 1. Apply the full `supabase/migrations/` directory to an isolated stack from the release commit;
-   `supabase db reset` must complete with no error (99 files today: 85 native + 14 pending).
+   `supabase db reset` must complete with no error (106 files today: 85 native + 21 pending).
 2. Run every file in `supabase/tests/` under `psql -v ON_ERROR_STOP=1`; all seven must pass.
 3. `cd frontend && npm ci && npm run build` — typecheck must pass.
 4. `cd backend && .venv/bin/python manage.py test apps.domain apps.accounts config` — 63 pass;
@@ -67,14 +74,18 @@ callers must be on the Phase-4 frontend build.
 ## 4. Production apply procedure
 
 1. Announce the window; freeze SPA deploys.
-2. Apply the 14 migrations in order with the Supabase CLI (`supabase db push`) or the SQL
+2. Apply the 21 migrations in order with the Supabase CLI (`supabase db push`) or the SQL
    editor, one file at a time, recording each exit status. Stop on the first error.
-3. Verify: `select count(*) from supabase_migrations.schema_migrations` shows all 14; key
+3. Verify: `select count(*) from supabase_migrations.schema_migrations` shows all 106; key
    tables (`attendance_requests`, `attendance_corrections`, `kpi_monthly_snapshots`,
    `equipment_assets` new columns) exist; `select * from public.rbac_permission_catalog()`
    returns 11 keys; `select * from public.role_permissions where permission in
    ('attendance.review','attendance.request.approve','kpi.team.read')` returns rows with
-   `allowed = false`.
+   `allowed = false`. Batch 06 objects: `attendance_events` has `location_status`,
+   `location_failure` and `review_status`; `attendance_requests` has `manager_decided_by`;
+   `mongolian_public_holidays(2026)`, `workspace_is_holiday(uuid, date)`,
+   `rpc_attendance_location_inbox()`, `rpc_attendance_location_resolve(uuid, text, text)` and
+   `rpc_publish_attendance_policy(jsonb)` exist; `attendance_locations` has no new rows.
 4. Confirm the Super Admin can still sign in and that `require_privileged_mfa()` rejects AAL1.
 5. Deploy the Phase-4 frontend build to the official domains.
 6. Browser walkthrough against production with an AAL2 Super Admin, then a Manager and an

@@ -1,5 +1,7 @@
--- Phase 4 smoke: overtime, break/request workflows, correction review, team KPI,
--- KPI history, attendance policy publishing and equipment metadata.
+-- Phase 4 + Batch 06 smoke: approved attendance policy, schedule/break math, holiday
+-- calendar, Manager-approved overtime, two-stage leave/WFH/trip approval, CEO-only
+-- correction review, non-blocking location verification with a CEO review queue,
+-- team KPI, KPI history, policy publishing and equipment metadata.
 --
 -- Run as the database owner on the isolated Supabase stack after all migrations:
 --   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/phase4_attendance_smoke.sql
@@ -22,16 +24,15 @@ declare
   today date := (now() at time zone 'Asia/Ulaanbaatar')::date;
   dow integer;
   w1 date;            -- latest Wednesday strictly before today (late arrival fixture)
-  w2 date;            -- latest Thursday strictly before today (overtime fixture)
+  w2 date;            -- latest Thursday strictly before today (approved overtime fixture)
   sat date;           -- latest Saturday strictly before today
-  hol date;           -- latest Tuesday strictly before today (holiday)
+  hol date;           -- latest Tuesday strictly before today (policy holiday)
   leave_day date;     -- latest Friday strictly before today (approved leave fixture)
   tomorrow date := today + 1;
-  closed_day date := date_trunc('month',today)::date - 1;
-  closed_month date := date_trunc('month',closed_day)::date;
+  company_hol date;    -- latest Monday strictly before today (company holiday calendar)
+  closed_day date;     -- the last working Wednesday of the previous month
+  closed_month date;
   old_out uuid := gen_random_uuid();
-  office_in uuid := gen_random_uuid();
-  office_out uuid := gen_random_uuid();
   leave_today uuid := gen_random_uuid();
   frozen jsonb;
   pol uuid;
@@ -40,9 +41,15 @@ declare
   team jsonb;
 
   r_wfh uuid := '00000000-0000-4000-8000-000000000201';
-  r_trip uuid := '00000000-0000-4000-8000-000000000202';
   r_leave uuid := '00000000-0000-4000-8000-000000000203';
   r_cancel uuid := '00000000-0000-4000-8000-000000000204';
+  r_reject uuid := '00000000-0000-4000-8000-000000000205';
+  r_ceo uuid := '00000000-0000-4000-8000-000000000206';
+  r_mgr uuid := '00000000-0000-4000-8000-000000000207';
+  r_ot uuid := '00000000-0000-4000-8000-000000000208';
+  r_ot2 uuid := '00000000-0000-4000-8000-000000000209';
+  r_ot3 uuid := '00000000-0000-4000-8000-000000000210';
+
   e_clock_in uuid := '00000000-0000-4000-8000-000000000301';
   e_break_start uuid := '00000000-0000-4000-8000-000000000302';
   e_break_end uuid := '00000000-0000-4000-8000-000000000303';
@@ -52,6 +59,19 @@ declare
   e_wfh_out uuid := '00000000-0000-4000-8000-000000000307';
   e_trip uuid := '00000000-0000-4000-8000-000000000308';
   e_trip_out uuid := '00000000-0000-4000-8000-000000000309';
+
+  loc_acc uuid := gen_random_uuid();      -- clock-in rejected for accuracy
+  loc_acc_out uuid := gen_random_uuid();
+  loc_out uuid := gen_random_uuid();      -- clock-in outside the geofence
+  loc_out_out uuid := gen_random_uuid();
+  loc_none uuid := gen_random_uuid();     -- clock-in without any location
+  loc_none_out uuid := gen_random_uuid();
+  loc_ok uuid := gen_random_uuid();
+  loc_break uuid := gen_random_uuid();
+  loc_ok_out uuid := gen_random_uuid();
+  ceo_flag uuid := gen_random_uuid();     -- the CEO's own flagged event
+  ceo_flag_out uuid := gen_random_uuid();
+
   c1 uuid := '00000000-0000-4000-8000-000000000401';
   c2 uuid := '00000000-0000-4000-8000-000000000402';
   asset1 uuid := '00000000-0000-4000-8000-000000000501';
@@ -69,6 +89,10 @@ begin
   sat := today - (case when (dow - 6 + 7) % 7 = 0 then 7 else (dow - 6 + 7) % 7 end);
   hol := today - (case when (dow - 2 + 7) % 7 = 0 then 7 else (dow - 2 + 7) % 7 end);
   leave_day := today - (case when (dow - 5 + 7) % 7 = 0 then 7 else (dow - 5 + 7) % 7 end);
+  company_hol := hol - 1;   -- the Monday before the policy holiday
+  closed_day := date_trunc('month',today)::date - 1;
+  closed_day := closed_day - ((extract(dow from closed_day)::int + 4) % 7);
+  closed_month := date_trunc('month',closed_day)::date;
 
   -- ---------------------------------------------------------------- fixtures
   -- Deterministic reruns: clear only this fixture organization's rows.
@@ -77,6 +101,7 @@ begin
   delete from public.attendance_requests where organization_id = org;
   delete from public.attendance_corrections where organization_id = org;
   delete from public.attendance_policies where organization_id = org;
+  delete from public.holidays where organization_id = org;
   delete from public.equipment_assets where organization_id = org;
   delete from public.notifications where recipient_id in (emp, mgr, emp2, su, ceo, cli);
 
@@ -114,14 +139,27 @@ begin
     (cli, org, 'client', 'active')
     on conflict (user_id, organization_id) do update set role = excluded.role, status = excluded.status;
   perform public.ensure_role_permissions(org);
+  -- Batch 06 binds attendance review to roles; these configurable permissions stay off.
+  update public.role_permissions set allowed = false
+    where organization_id = org
+      and permission in ('attendance.review','attendance.request.approve','kpi.team.read')
+      and role in ('ceo','manager','employee');
+  if (select count(*) from public.role_permissions
+      where organization_id = org
+        and permission in ('attendance.review','attendance.request.approve','kpi.team.read')
+        and role in ('ceo','manager','employee') and not allowed) <> 9 then
+    failures := failures || 'review permission defaults are not inactive'::text;
+  end if;
   insert into public.brand_members (brand_id, user_id) values (brand, mgr)
     on conflict (brand_id, user_id) do nothing;
 
+  -- Approved attendance policy fixture: Mon-Fri 10:00-19:00 with a 13:00-14:00 break,
+  -- the approved Employee/Manager/CEO cohort and an empty geofence (no location request).
   insert into public.attendance_policies
     (organization_id, effective_on, approved_by, work_start, work_end, break_windows,
      weekends, holidays, tracked_users, geofence, retention_days, kpi_rules)
-    values (org, today - 40, mgr, '09:00', '18:00', '[]'::jsonb, array[0,6], array[hol],
-            array[emp,mgr,emp2], null, null, rules)
+    values (org, today - 40, mgr, '10:00', '19:00', '[{"start":"13:00","end":"14:00"}]'::jsonb,
+            array[0,6], array[hol], array[emp,mgr,emp2,ceo], null, null, rules)
     on conflict (organization_id, effective_on) do update set
       approved_by = excluded.approved_by, work_start = excluded.work_start,
       work_end = excluded.work_end, break_windows = excluded.break_windows,
@@ -130,76 +168,50 @@ begin
       retention_days = excluded.retention_days, kpi_rules = excluded.kpi_rules
     returning id into pol;
 
+  -- Configurable company holiday calendar (separate from the statutory list).
+  insert into public.holidays (organization_id, date, name)
+    values (org, company_hol, 'Company holiday fixture');
+
   -- Historical attendance fixtures for the formula assertions.
   insert into public.attendance_events
     (id, organization_id, user_id, policy_id, work_day, at, action, location_verified) values
+    -- late arrival: 10:07 against a 10:00 start
     (gen_random_uuid(), org, emp, pol, w1,
-      (w1 + time '09:07') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
+      (w1 + time '10:07') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
     (gen_random_uuid(), org, emp, pol, w1,
-      (w1 + time '18:00') at time zone 'Asia/Ulaanbaatar', 'clock_out', false),
+      (w1 + time '19:00') at time zone 'Asia/Ulaanbaatar', 'clock_out', false),
+    -- approved overtime: 19:00 -> 20:30 after the 10:00-19:00 shift
     (gen_random_uuid(), org, emp, pol, w2,
-      (w2 + time '09:00') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
+      (w2 + time '10:00') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
     (gen_random_uuid(), org, emp, pol, w2,
-      (w2 + time '18:00') at time zone 'Asia/Ulaanbaatar', 'overtime_start', false),
+      (w2 + time '19:00') at time zone 'Asia/Ulaanbaatar', 'overtime_start', false),
     (gen_random_uuid(), org, emp, pol, w2,
-      (w2 + time '19:30') at time zone 'Asia/Ulaanbaatar', 'clock_out', false),
+      (w2 + time '20:30') at time zone 'Asia/Ulaanbaatar', 'clock_out', false),
+    -- weekend work
     (gen_random_uuid(), org, emp, pol, sat,
       (sat + time '10:00') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
     (gen_random_uuid(), org, emp, pol, sat,
       (sat + time '12:00') at time zone 'Asia/Ulaanbaatar', 'clock_out', false),
+    -- policy holiday work
     (gen_random_uuid(), org, emp, pol, hol,
-      (hol + time '09:00') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
+      (hol + time '10:00') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
     (gen_random_uuid(), org, emp, pol, hol,
-      (hol + time '18:00') at time zone 'Asia/Ulaanbaatar', 'clock_out', false);
+      (hol + time '19:00') at time zone 'Asia/Ulaanbaatar', 'clock_out', false),
+    -- same overtime shape without an approved request (gating fixture)
+    (gen_random_uuid(), org, emp2, pol, w1,
+      (w1 + time '10:00') at time zone 'Asia/Ulaanbaatar', 'clock_in', false),
+    (gen_random_uuid(), org, emp2, pol, w1,
+      (w1 + time '19:00') at time zone 'Asia/Ulaanbaatar', 'overtime_start', false),
+    (gen_random_uuid(), org, emp2, pol, w1,
+      (w1 + time '20:30') at time zone 'Asia/Ulaanbaatar', 'clock_out', false);
+
   insert into public.attendance_requests
     (id, organization_id, user_id, kind, start_day, end_day, note, status) values
-    (r_leave, org, emp2, 'leave', leave_day, leave_day, 'approved leave fixture', 'approved');
+    (r_leave, org, emp2, 'leave', leave_day, leave_day, 'approved leave fixture', 'approved'),
+    (r_ot, org, emp, 'overtime', w2, w2, 'approved overtime fixture', 'approved'),
+    (r_ot3, org, emp2, 'overtime', closed_day, closed_day, 'closed-month overtime fixture', 'approved');
 
-  -- New reviewer permissions stay inactive until an owner configures them.
-  update public.role_permissions set allowed = false
-    where organization_id = org
-      and permission in ('attendance.review','attendance.request.approve','kpi.team.read');
-  if (select count(*) from public.role_permissions
-        where organization_id = org
-          and permission in ('attendance.review','attendance.request.approve','kpi.team.read')
-          and allowed) <> 0
-     or (select count(*) from public.role_permissions
-        where organization_id = org
-          and permission in ('attendance.review','attendance.request.approve','kpi.team.read')) <> 9 then
-    failures := failures || 'phase 4 reviewer permissions are not catalogued as inactive defaults'::text;
-  end if;
-
-  -- Five-role acceptance for the new permissions: ceo/manager/employee rows are inactive,
-  -- super_admin keeps the implicit catalog-wide grant, client is always denied.
-  perform set_config('request.jwt.claims',
-    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
-  if public.has_permission('attendance.review')
-     or public.has_permission('attendance.request.approve')
-     or public.has_permission('kpi.team.read') then
-    failures := failures || 'ceo received an inactive phase 4 permission'::text;
-  end if;
-  perform set_config('request.jwt.claims',
-    json_build_object('sub', su, 'aal', 'aal2', 'role', 'authenticated')::text, true);
-  if not (public.has_permission('attendance.review')
-      and public.has_permission('attendance.request.approve')
-      and public.has_permission('kpi.team.read')) then
-    failures := failures || 'super admin lost the implicit phase 4 grant'::text;
-  end if;
-  perform set_config('request.jwt.claims',
-    json_build_object('sub', cli, 'aal', 'aal2', 'role', 'authenticated')::text, true);
-  if public.has_permission('attendance.review')
-     or public.has_permission('attendance.request.approve')
-     or public.has_permission('kpi.team.read') then
-    failures := failures || 'client received a phase 4 permission'::text;
-  end if;
-  begin
-    perform public.rpc_kpi_team(null::date);
-    failures := failures || 'client read the team KPI'::text;
-  exception when others then
-    if sqlerrm <> 'forbidden' then failures := failures || ('client team KPI: excluded with ' || sqlerrm); end if;
-  end;
-
-  -- ------------------------------------------------- 1. overtime / late / leave math
+  -- ------------------------------------------------- 1. schedule, break and holiday math
   res := public.kpi_attendance_days(org, emp, w1, w1, today);
   if (res->'days'->0->>'lateMinutes')::numeric <> 7
      or (res->'days'->0->>'overtimeMin')::numeric <> 0
@@ -209,7 +221,12 @@ begin
   res := public.kpi_attendance_days(org, emp, w2, w2, today);
   if (res->'days'->0->>'overtimeMin')::numeric <> 90
      or (res->'days'->0->>'lateMinutes')::numeric <> 0 then
-    failures := failures || ('overtime day math mismatch: ' || res::text);
+    failures := failures || ('approved overtime day math mismatch: ' || res::text);
+  end if;
+  -- The same declared overtime without an approved request must not count.
+  res := public.kpi_attendance_days(org, emp2, w1, w1, today);
+  if (res->'days'->0->>'overtimeMin')::numeric <> 0 then
+    failures := failures || ('unapproved overtime counted in the KPI: ' || res::text);
   end if;
   res := public.kpi_attendance_days(org, emp, sat, sat, today);
   if not (res->'days'->0->>'weekendWork')::boolean then
@@ -217,7 +234,7 @@ begin
   end if;
   res := public.kpi_attendance_days(org, emp, hol, hol, today);
   if not (res->'days'->0->>'holidayWork')::boolean then
-    failures := failures || ('holiday work flag missing: ' || res::text);
+    failures := failures || ('policy holiday work flag missing: ' || res::text);
   end if;
   res := public.kpi_attendance_days(org, emp, leave_day, leave_day, today);
   if (res->>'absent')::int <> 1 then
@@ -226,6 +243,44 @@ begin
   res := public.kpi_attendance_days(org, emp2, leave_day, leave_day, today);
   if (res->>'absent')::int <> 0 then
     failures := failures || ('approved leave did not excuse absence: ' || res::text);
+  end if;
+  -- Company holiday calendar and statutory national days both excuse absence.
+  res := public.kpi_attendance_days(org, emp, company_hol, company_hol, today);
+  if (res->>'absent')::int <> 0 then
+    failures := failures || ('company holiday did not excuse absence: ' || res::text);
+  end if;
+  if not public.workspace_is_holiday(org, company_hol)
+     or not public.workspace_is_holiday(org, make_date(extract(year from today)::int, 12, 29))
+     or public.workspace_is_holiday(org, w1) then
+    failures := failures || 'holiday calendar resolution is wrong'::text;
+  end if;
+
+  -- --------------------------------------- 1b. Manager-approved overtime (no self-approval)
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp2, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request(r_ot2, 'overtime', w1, w1, 'overtime for the launch');
+  begin
+    perform public.rpc_attendance_request_decide(r_ot2, 'approved', 'self');
+    failures := failures || 'employee approved their own overtime'::text;
+  exception when others then
+    if sqlerrm <> 'invalid_state' then failures := failures || ('self overtime approval: excluded with ' || sqlerrm); end if;
+  end;
+
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request_decide(r_ot2, 'approved', 'approved by manager');
+  if not exists (select 1 from public.attendance_requests where id = r_ot2
+      and status = 'approved' and decided_by = mgr and manager_decided_by = mgr) then
+    failures := failures || 'manager overtime approval did not persist'::text;
+  end if;
+  if not exists (select 1 from public.notifications
+      where recipient_id = emp2 and kind = 'attendance_request'
+        and dedup_key = 'attendance-request:' || r_ot2::text) then
+    failures := failures || 'overtime approval did not notify the author'::text;
+  end if;
+  res := public.kpi_attendance_days(org, emp2, w1, w1, today);
+  if (res->'days'->0->>'overtimeMin')::numeric <> 90 then
+    failures := failures || ('approved overtime was not counted: ' || res::text);
   end if;
 
   -- ------------------------------------------------- 2. clock action state machine
@@ -266,6 +321,13 @@ begin
   if (select count(*) from public.attendance_events where organization_id = org and user_id = emp and work_day = today) <> 5 then
     failures := failures || 'clock fixture day did not record exactly five events'::text;
   end if;
+  -- Without a policy geofence no location is requested and nothing is flagged.
+  if exists (select 1 from public.attendance_events
+      where organization_id = org and user_id = emp and work_day = today
+        and (location_status <> 'not_required' or review_status <> 'none'
+             or location_failure is not null or location_verified)) then
+    failures := failures || 'unfenced events were not recorded as not_required'::text;
+  end if;
 
   -- ------------------------------------------- 3. leave / WFH / trip request family
   perform public.rpc_attendance_request(r_wfh, 'wfh', today, today, 'work from home');
@@ -280,44 +342,92 @@ begin
     perform public.rpc_attendance_request_decide(r_wfh, 'approved', '');
     failures := failures || 'employee decided their own request'::text;
   exception when others then
-    if sqlerrm <> 'forbidden' then failures := failures || ('employee request decision: excluded with ' || sqlerrm); end if;
+    -- Self-approval is refused before any role check, so the request stays pending.
+    if sqlerrm <> 'invalid_state' then failures := failures || ('employee request decision: excluded with ' || sqlerrm); end if;
   end;
-
-  perform set_config('request.jwt.claims',
-    json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
-  begin
-    perform public.rpc_attendance_request_inbox(null::date);
-    failures := failures || 'request inbox was readable while attendance.request.approve was inactive'::text;
-  exception when others then
-    if sqlerrm <> 'forbidden' then failures := failures || ('inactive request inbox: excluded with ' || sqlerrm); end if;
-  end;
-  begin
-    perform public.rpc_attendance_correction_inbox(null::date);
-    failures := failures || 'correction inbox was readable while attendance.review was inactive'::text;
-  exception when others then
-    if sqlerrm <> 'forbidden' then failures := failures || ('inactive correction inbox: excluded with ' || sqlerrm); end if;
-  end;
-
-  perform set_config('request.jwt.claims',
-    json_build_object('sub', emp, 'aal', 'aal2', 'role', 'authenticated')::text, true);
-  res := public.rpc_attendance_workspace(null::date);
-  if (res->>'can_review_request')::boolean or (res->>'can_review_correction')::boolean
-     or (res->>'can_publish_policy')::boolean then
-    failures := failures || ('inactive reviewer state leaked into the workspace: ' || res::text);
+  if (select status from public.attendance_requests where id = r_wfh) <> 'pending' then
+    failures := failures || 'self-decision moved the request out of pending'::text;
   end if;
 
-  -- Owner enables the review surfaces for the manager role.
-  update public.role_permissions set allowed = true
-    where organization_id = org and role = 'manager'
-      and permission in ('attendance.review','attendance.request.approve','kpi.team.read');
+  res := public.rpc_attendance_workspace(null::date);
+  if (res->>'can_review_request')::boolean or (res->>'can_review_correction')::boolean
+     or (res->>'can_review_location')::boolean or (res->>'can_publish_policy')::boolean
+     or res->>'request_stage' is not null then
+    failures := failures || ('employee received a reviewer surface: ' || res::text);
+  end if;
 
+  -- Manager review stage is bound to the Manager role, not to a configurable permission.
   perform set_config('request.jwt.claims',
     json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  if public.has_permission('attendance.request.approve') or public.has_permission('attendance.review') then
+    failures := failures || 'a role-bound review surface is still permission-gated'::text;
+  end if;
+  res := public.rpc_attendance_workspace(null::date);
+  if not (res->>'can_review_request')::boolean or res->>'request_stage' <> 'manager_review'
+     or (res->>'can_review_correction')::boolean or (res->>'can_review_location')::boolean
+     or (res->>'can_publish_policy')::boolean then
+    failures := failures || ('manager reviewer surface is wrong: ' || res::text);
+  end if;
+  if not (public.rpc_attendance_request_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', r_wfh))) then
+    failures := failures || 'pending request missing from the manager inbox'::text;
+  end if;
+  begin
+    perform public.rpc_attendance_correction_inbox(null::date);
+    failures := failures || 'manager read the CEO correction inbox'::text;
+  exception when others then
+    if sqlerrm <> 'forbidden' then failures := failures || ('manager correction inbox: excluded with ' || sqlerrm); end if;
+  end;
+  begin
+    perform public.rpc_attendance_location_inbox(null::date);
+    failures := failures || 'manager read the CEO location queue'::text;
+  exception when others then
+    if sqlerrm <> 'forbidden' then failures := failures || ('manager location inbox: excluded with ' || sqlerrm); end if;
+  end;
+
+  -- Stage 1: Manager review moves the request to manager_approved, not to approved.
   perform public.rpc_attendance_request_decide(r_wfh, 'approved', 'ok');
+  if not exists (select 1 from public.attendance_requests where id = r_wfh
+      and status = 'manager_approved' and manager_decided_by = mgr
+      and manager_decided_at is not null and decided_by is null) then
+    failures := failures || 'manager review did not stop at the manager stage'::text;
+  end if;
+  if not exists (select 1 from public.notifications
+      where recipient_id = emp and kind = 'attendance_request'
+        and dedup_key = 'attendance-request:' || r_wfh::text || ':review') then
+    failures := failures || 'manager review did not notify the author'::text;
+  end if;
+  -- The Manager cannot perform the CEO's final decision.
+  begin
+    perform public.rpc_attendance_request_decide(r_wfh, 'rejected', 'try final');
+    failures := failures || 'manager performed the CEO final decision'::text;
+  exception when others then
+    if sqlerrm <> 'forbidden' then failures := failures || ('manager final decision: excluded with ' || sqlerrm); end if;
+  end;
+  if public.rpc_attendance_request_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', r_wfh)) then
+    failures := failures || 'manager_approved request still appears in the manager inbox'::text;
+  end if;
+
+  -- Stage 2: CEO final approval.
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  res := public.rpc_attendance_workspace(null::date);
+  if not (res->>'can_review_request')::boolean or res->>'request_stage' <> 'ceo_final'
+     or not (res->>'can_review_correction')::boolean or not (res->>'can_review_location')::boolean
+     or (res->>'can_publish_policy')::boolean then
+    failures := failures || ('ceo reviewer surface is wrong: ' || res::text);
+  end if;
+  if not (public.rpc_attendance_request_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', r_wfh))) then
+    failures := failures || 'manager_approved request missing from the CEO inbox'::text;
+  end if;
+  perform public.rpc_attendance_request_decide(r_wfh, 'approved', 'final');
+  if not exists (select 1 from public.attendance_requests where id = r_wfh
+      and status = 'approved' and decided_by = ceo and decided_at is not null) then
+    failures := failures || 'CEO final approval did not persist'::text;
+  end if;
   if not exists (select 1 from public.notifications
       where recipient_id = emp and kind = 'attendance_request'
         and dedup_key = 'attendance-request:' || r_wfh::text) then
-    failures := failures || 'approved request did not notify the author'::text;
+    failures := failures || 'CEO final approval did not notify the author'::text;
   end if;
   begin
     perform public.rpc_attendance_request_decide(r_wfh, 'rejected', '');
@@ -325,22 +435,22 @@ begin
   exception when others then
     if sqlerrm <> 'invalid_state' then failures := failures || ('request re-decision: excluded with ' || sqlerrm); end if;
   end;
-  if not exists (select 1 from public.attendance_requests where id = r_wfh and status = 'approved'
-      and decided_by = mgr and decided_at is not null) then
-    failures := failures || 'request decision did not persist'::text;
-  end if;
-  if public.rpc_attendance_request_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', r_wfh)) then
-    failures := failures || 'decided request still appears in the pending inbox'::text;
+
+  -- Manager rejection at stage 1 is final and notifies once.
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp2, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request(r_reject, 'business_trip', tomorrow, tomorrow, 'client visit');
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request_decide(r_reject, 'rejected', 'no budget');
+  if not exists (select 1 from public.attendance_requests where id = r_reject
+      and status = 'rejected' and manager_decided_by = mgr and decided_by = mgr) then
+    failures := failures || 'manager rejection was not recorded as final'::text;
   end if;
 
-  -- wfh now succeeds and closes; business_trip logs directly, then closes.
+  -- wfh now succeeds and closes; business_trip logs directly (no request needed), then closes.
   perform set_config('request.jwt.claims',
     json_build_object('sub', emp, 'aal', 'aal2', 'role', 'authenticated')::text, true);
-  res := public.rpc_attendance_workspace(null::date);
-  if not (res->>'can_review_request')::boolean then
-    -- can_review_* is role configuration, not a per-user thing; the employee still lacks it.
-    null;
-  end if;
   perform public.rpc_attendance_clock(e_wfh, 'wfh', null::double precision, null::double precision, null::double precision);
   perform public.rpc_attendance_clock(e_wfh_out, 'clock_out', null::double precision, null::double precision, null::double precision);
   perform public.rpc_attendance_clock(e_trip, 'business_trip', null::double precision, null::double precision, null::double precision);
@@ -360,6 +470,31 @@ begin
     end if;
   end;
 
+  -- A leave request for today also needs both stages before the event is allowed.
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp2, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request(leave_today, 'leave', today, today, 'Synthetic leave');
+  begin
+    perform public.rpc_attendance_clock(gen_random_uuid(), 'leave', null::double precision, null::double precision, null::double precision);
+    failures := failures || 'single-stage leave allowed the leave event'::text;
+  exception when others then
+    if sqlerrm <> 'attendance_request_required' then
+      failures := failures || ('unapproved leave event: excluded with ' || sqlerrm);
+    end if;
+  end;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request_decide(leave_today, 'approved', 'Manager review');
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request_decide(leave_today, 'approved', 'Final approval');
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp2, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_clock(gen_random_uuid(), 'leave');
+  if not public.rpc_attendance_workspace()->'today_events' @> '[{"action":"leave"}]'::jsonb then
+    raise exception 'approved leave did not persist as attendance';
+  end if;
+
   -- Cancellation path.
   perform public.rpc_attendance_request(r_cancel, 'business_trip', tomorrow, tomorrow, 'travel');
   perform public.rpc_attendance_request_cancel(r_cancel);
@@ -368,7 +503,57 @@ begin
     failures := failures || 'cancelled request status was not stored'::text;
   end if;
 
-  -- ------------------------------------------------- 4. correction review
+  -- --------------------- 3b. unresolved escalation cases stay pending and unreadable
+  -- The CEO cannot skip Manager review, and the Manager cannot review their own request.
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request(r_ceo, 'leave', tomorrow, tomorrow, 'CEO leave');
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request(r_mgr, 'wfh', tomorrow, tomorrow, 'Manager wfh');
+  begin
+    perform public.rpc_attendance_request_decide(r_mgr, 'approved', 'self');
+    failures := failures || 'manager approved their own request'::text;
+  exception when others then
+    if sqlerrm <> 'invalid_state' then failures := failures || ('manager self review: excluded with ' || sqlerrm); end if;
+  end;
+  if public.rpc_attendance_request_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', r_mgr)) then
+    failures := failures || 'manager self request surfaced in their own inbox'::text;
+  end if;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  begin
+    perform public.rpc_attendance_request_decide(r_mgr, 'approved', 'skip manager');
+    failures := failures || 'CEO skipped the Manager review stage'::text;
+  exception when others then
+    if sqlerrm <> 'invalid_state' then failures := failures || ('ceo skipping manager review: excluded with ' || sqlerrm); end if;
+  end;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  perform public.rpc_attendance_request_decide(r_ceo, 'approved', 'Manager review');
+  if (select status from public.attendance_requests where id = r_ceo) <> 'manager_approved' then
+    failures := failures || 'CEO request did not reach the final stage'::text;
+  end if;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  begin
+    perform public.rpc_attendance_request_decide(r_ceo, 'approved', 'self');
+    failures := failures || 'CEO approved their own request'::text;
+  exception when others then
+    if sqlerrm <> 'invalid_state' then failures := failures || ('CEO self final approval: excluded with ' || sqlerrm); end if;
+  end;
+  -- Both unresolved rows stay open and appear in no reviewer queue.
+  if (select status from public.attendance_requests where id = r_ceo) <> 'manager_approved'
+     or (select status from public.attendance_requests where id = r_mgr) <> 'pending' then
+    failures := failures || 'an unresolved escalation case changed state'::text;
+  end if;
+  if public.rpc_attendance_request_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', r_ceo)) then
+    failures := failures || 'the CEO could review their own escalated request'::text;
+  end if;
+
+  -- ------------------------------------------------- 4. correction review (CEO only)
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp, 'aal', 'aal2', 'role', 'authenticated')::text, true);
   perform public.rpc_attendance_correction(c1, w1, 'forgot to clock out');
   perform public.rpc_attendance_correction(c1, w1, 'forgot to clock out');
   begin
@@ -386,12 +571,21 @@ begin
 
   perform set_config('request.jwt.claims',
     json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  begin
+    perform public.rpc_attendance_correction_decide(c1, 'approved', 'manager');
+    failures := failures || 'manager decided an attendance correction'::text;
+  exception when others then
+    if sqlerrm <> 'forbidden' then failures := failures || ('manager correction decision: excluded with ' || sqlerrm); end if;
+  end;
+
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
   if not (public.rpc_attendance_correction_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', c1))) then
-    failures := failures || 'pending correction missing from the reviewer inbox'::text;
+    failures := failures || 'pending correction missing from the CEO inbox'::text;
   end if;
   perform public.rpc_attendance_correction_decide(c1, 'approved', 'looks right');
   if not exists (select 1 from public.attendance_corrections
-      where id = c1 and status = 'approved' and decided_by = mgr) then
+      where id = c1 and status = 'approved' and decided_by = ceo) then
     failures := failures || 'correction decision did not persist'::text;
   end if;
   if not exists (select 1 from public.notifications
@@ -426,6 +620,9 @@ begin
     failures := failures || ('KPI history missing the computed month: ' || hist::text);
   end if;
 
+  -- Team KPI stays permission-configured (Batch 05 conflict, not part of Batch 06).
+  update public.role_permissions set allowed = true
+    where organization_id = org and role = 'manager' and permission = 'kpi.team.read';
   perform set_config('request.jwt.claims',
     json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
   team := public.rpc_kpi_team(date_trunc('month', w2)::date);
@@ -437,24 +634,22 @@ begin
         and (m->'attendance'->>'overtimeMin')::numeric = 90) then
     failures := failures || ('team KPI missing the employee overtime score: ' || team::text);
   end if;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp, 'aal', 'aal2', 'role', 'authenticated')::text, true);
   begin
-    perform public.rpc_kpi_team(date_trunc('month', w2)::date) from (select set_config('request.jwt.claims',
-      json_build_object('sub', emp, 'aal', 'aal2', 'role', 'authenticated')::text, true)) s;
-    if exists (select 1 from jsonb_array_elements(coalesce(public.rpc_kpi_team(date_trunc('month', w2)::date)->'members','[]'::jsonb))) then
-      failures := failures || 'employee read the team KPI'::text;
-    end if;
+    perform public.rpc_kpi_team(date_trunc('month', w2)::date);
+    failures := failures || 'employee read the team KPI'::text;
   exception when others then
     if sqlerrm <> 'forbidden' then failures := failures || ('employee team KPI: excluded with ' || sqlerrm); end if;
   end;
 
   -- A team-first closed-month read freezes daily detail and both score components.
-  closed_day := closed_day - ((extract(dow from closed_day)::int + 4) % 7);
   delete from public.kpi_monthly_snapshots where organization_id = org and user_id = emp2 and month = closed_month;
   insert into public.attendance_events (id,organization_id,user_id,policy_id,work_day,at,action,location_verified)
     values
-      (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '09:00') at time zone 'Asia/Ulaanbaatar','clock_in',false),
-      (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '18:00') at time zone 'Asia/Ulaanbaatar','overtime_start',false),
-      (old_out,org,emp2,pol,closed_day,(closed_day + time '19:30') at time zone 'Asia/Ulaanbaatar','clock_out',false);
+      (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '10:00') at time zone 'Asia/Ulaanbaatar','clock_in',false),
+      (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '19:00') at time zone 'Asia/Ulaanbaatar','overtime_start',false),
+      (old_out,org,emp2,pol,closed_day,(closed_day + time '20:30') at time zone 'Asia/Ulaanbaatar','clock_out',false);
   perform set_config('request.jwt.claims', json_build_object('sub',mgr,'aal','aal2','role','authenticated')::text, true);
   team := public.rpc_kpi_team(closed_month);
   select m into frozen from jsonb_array_elements(team->'members') m where m->>'user_id' = emp2::text;
@@ -469,44 +664,6 @@ begin
      or not public.rpc_kpi_history(12) @> jsonb_build_array(
        jsonb_build_object('month',closed_month,'attendance',frozen->'attendance')) then
     raise exception 'closed KPI scores or daily detail changed across readers';
-  end if;
-
-  -- Synthetic geofence and explicit no-retention. Break state cannot leak into another shift.
-  update public.attendance_policies set geofence = '{"latitude":47.92,"longitude":106.91,"radius_m":150,"max_accuracy_m":50}'::jsonb
-    where id = pol;
-  begin
-    perform public.rpc_attendance_clock(gen_random_uuid(),'clock_in',47.92,106.91,51);
-    raise exception 'inaccurate location was accepted';
-  exception when invalid_parameter_value then
-    if sqlerrm <> 'attendance_location_required' then raise; end if;
-  end;
-  begin
-    perform public.rpc_attendance_clock(gen_random_uuid(),'clock_in',48.92,106.91,10);
-    raise exception 'outside location was accepted';
-  exception when invalid_parameter_value then
-    if sqlerrm <> 'attendance_outside' then raise; end if;
-  end;
-  perform public.rpc_attendance_clock(office_in,'clock_in',47.92,106.91,10);
-  perform public.rpc_attendance_clock(gen_random_uuid(),'break_start');
-  perform public.rpc_attendance_clock(office_out,'clock_out',47.92,106.91,10);
-  if (public.rpc_attendance_workspace()->>'on_break')::boolean then
-    raise exception 'clock-out left the employee on break';
-  end if;
-  perform public.rpc_attendance_clock(gen_random_uuid(),'clock_in',47.92,106.91,10);
-  perform public.rpc_attendance_clock(gen_random_uuid(),'break_start');
-  perform public.rpc_attendance_clock(gen_random_uuid(),'break_end');
-  perform public.rpc_attendance_clock(gen_random_uuid(),'clock_out',47.92,106.91,10);
-  if exists (select 1 from public.attendance_locations where event_id in (office_in,office_out))
-     or (select count(*) from public.attendance_events where id in (office_in,office_out) and location_verified) <> 2 then
-    raise exception 'location status was lost or raw location was stored without retention';
-  end if;
-  perform public.rpc_attendance_request(leave_today,'leave',today,today,'Synthetic leave');
-  perform set_config('request.jwt.claims', json_build_object('sub',mgr,'aal','aal2','role','authenticated')::text, true);
-  perform public.rpc_attendance_request_decide(leave_today,'approved','Synthetic approval');
-  perform set_config('request.jwt.claims', json_build_object('sub',emp2,'aal','aal2','role','authenticated')::text, true);
-  perform public.rpc_attendance_clock(gen_random_uuid(),'leave');
-  if not public.rpc_attendance_workspace()->'today_events' @> '[{"action":"leave"}]'::jsonb then
-    raise exception 'approved leave did not persist as attendance';
   end if;
 
   -- ------------------------------------------------- 6. equipment asset metadata
@@ -535,41 +692,179 @@ begin
     if sqlerrm <> 'edit_conflict' then failures := failures || ('stale asset version: excluded with ' || sqlerrm); end if;
   end;
 
-  -- ------------------------------------------------- 7. attendance policy configuration
+  -- ------------------- 7. location verification: never blocks, never stores coordinates
+  update public.attendance_policies set geofence = '{"latitude":47.92,"longitude":106.91,"radius_m":150,"max_accuracy_m":50}'::jsonb
+    where id = pol;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  if not (public.rpc_attendance_workspace()->>'requires_location')::boolean then
+    failures := failures || 'the policy geofence did not request a location'::text;
+  end if;
+
+  -- Accuracy failure, outside failure and unavailable location all record the event.
+  perform public.rpc_attendance_clock(loc_acc, 'clock_in', 47.92, 106.91, 51);
+  perform public.rpc_attendance_clock(loc_acc_out, 'clock_out', 47.92, 106.91, 10);
+  perform public.rpc_attendance_clock(loc_out, 'clock_in', 48.92, 106.91, 10);
+  perform public.rpc_attendance_clock(loc_out_out, 'clock_out', 47.92, 106.91, 10);
+  perform public.rpc_attendance_clock(loc_none, 'clock_in');
+  perform public.rpc_attendance_clock(loc_none_out, 'clock_out');
+  if not exists (select 1 from public.attendance_events where id = loc_acc
+      and location_status = 'failed' and location_failure = 'accuracy'
+      and review_status = 'pending' and not location_verified) then
+    failures := failures || 'an inaccurate location was not recorded and flagged'::text;
+  end if;
+  if not exists (select 1 from public.attendance_events where id = loc_out
+      and location_status = 'failed' and location_failure = 'outside'
+      and review_status = 'pending' and not location_verified) then
+    failures := failures || 'an outside location was not recorded and flagged'::text;
+  end if;
+  if not exists (select 1 from public.attendance_events where id = loc_none
+      and location_status = 'failed' and location_failure = 'unavailable'
+      and review_status = 'pending' and not location_verified) then
+    failures := failures || 'a denied location was not recorded and flagged'::text;
+  end if;
+  if not exists (select 1 from public.attendance_events where id = loc_none_out
+      and location_status = 'failed' and location_failure = 'unavailable'
+      and review_status = 'pending') then
+    failures := failures || 'a denied clock-out was not recorded and flagged'::text;
+  end if;
+
+  -- Verified event; break state cannot leak into another shift.
+  perform public.rpc_attendance_clock(loc_ok, 'clock_in', 47.92, 106.91, 10);
+  perform public.rpc_attendance_clock(loc_break, 'break_start');
+  perform public.rpc_attendance_clock(loc_ok_out, 'clock_out', 47.92, 106.91, 10);
+  if not exists (select 1 from public.attendance_events where id = loc_ok
+      and location_status = 'verified' and location_verified and review_status = 'none'
+      and location_failure is null) then
+    failures := failures || 'a verified location was not recorded as verified'::text;
+  end if;
+  if (public.rpc_attendance_workspace()->>'on_break')::boolean then
+    failures := failures || 'clock-out left the employee on break'::text;
+  end if;
+  if exists (select 1 from public.attendance_locations l
+      join public.attendance_events e on e.id = l.event_id
+      where e.organization_id = org) then
+    failures := failures || 'raw coordinates were stored without a retention policy'::text;
+  end if;
+
+  -- Only the CEO can review the location queue, and only for someone else's event.
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', emp, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  begin
+    perform public.rpc_attendance_location_inbox(null::date);
+    failures := failures || 'employee read the location queue'::text;
+  exception when others then
+    if sqlerrm <> 'forbidden' then failures := failures || ('employee location inbox: excluded with ' || sqlerrm); end if;
+  end;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  if not (public.rpc_attendance_location_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', loc_acc))) then
+    failures := failures || 'the flagged event is missing from the CEO queue'::text;
+  end if;
+  perform public.rpc_attendance_location_resolve(loc_acc, 'GPS drift, verified with the office');
+  if not exists (select 1 from public.attendance_events where id = loc_acc
+      and review_status = 'resolved' and reviewed_by = ceo and reviewed_at is not null) then
+    failures := failures || 'the CEO resolution was not recorded'::text;
+  end if;
+  if public.rpc_attendance_location_inbox(null::date) @> jsonb_build_array(jsonb_build_object('id', loc_acc)) then
+    failures := failures || 'a resolved event is still in the CEO queue'::text;
+  end if;
+  begin
+    perform public.rpc_attendance_location_resolve(loc_acc, 'again');
+    failures := failures || 'a resolved event was resolved twice'::text;
+  exception when others then
+    if sqlerrm <> 'invalid_state' then failures := failures || ('repeat location resolution: excluded with ' || sqlerrm); end if;
+  end;
+
+  -- The CEO's own flagged event stays pending: self-review is refused.
+  perform public.rpc_attendance_clock(ceo_flag, 'clock_in', 48.92, 106.91, 10);
+  perform public.rpc_attendance_clock(ceo_flag_out, 'clock_out', 47.92, 106.91, 10);
+  begin
+    perform public.rpc_attendance_location_resolve(ceo_flag, 'self');
+    failures := failures || 'the CEO resolved their own flagged event'::text;
+  exception when others then
+    if sqlerrm <> 'invalid_state' then failures := failures || ('CEO self location review: excluded with ' || sqlerrm); end if;
+  end;
+  if (select review_status from public.attendance_events where id = ceo_flag) <> 'pending' then
+    failures := failures || 'the CEO self-review case left pending state'::text;
+  end if;
+
+  -- ------------------------------------------------- 8. attendance policy configuration
   perform set_config('request.jwt.claims',
     json_build_object('sub', su, 'aal', 'aal2', 'role', 'authenticated')::text, true);
   res := public.rpc_attendance_workspace(null::date);
-  if not (res->>'can_publish_policy')::boolean then
-    failures := failures || 'super admin could not see the policy publisher'::text;
+  if not (res->>'can_publish_policy')::boolean
+     or (res->>'can_review_request')::boolean or (res->>'can_review_correction')::boolean
+     or (res->>'can_review_location')::boolean then
+    failures := failures || ('super admin policy surface is wrong: ' || res::text);
   end if;
   perform public.rpc_publish_attendance_policy(jsonb_build_object(
-    'effective_on', tomorrow, 'work_start', '09:00', 'work_end', '18:00',
-    'break_windows', '[]'::jsonb, 'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
-    'tracked_users', to_jsonb(array[emp::text, mgr::text, emp2::text]),
+    'effective_on', tomorrow, 'work_start', '10:00', 'work_end', '19:00',
+    'break_windows', '[{"start":"13:00","end":"14:00"}]'::jsonb,
+    'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
+    'tracked_users', to_jsonb(array[emp::text, mgr::text, emp2::text, ceo::text]),
     'geofence', null, 'retention_days', null, 'kpi_rules', rules));
   if not exists (select 1 from public.attendance_policies
-      where organization_id = org and effective_on = tomorrow and approved_by = su) then
+      where organization_id = org and effective_on = tomorrow and approved_by = su
+        and work_start = '10:00' and work_end = '19:00'
+        and break_windows = '[{"start":"13:00","end":"14:00"}]'::jsonb) then
     failures := failures || 'published policy was not stored'::text;
   end if;
   begin
     perform public.rpc_publish_attendance_policy(jsonb_build_object(
-      'effective_on', today - 1, 'work_start', '09:00', 'work_end', '18:00',
+      'effective_on', today - 1, 'work_start', '10:00', 'work_end', '19:00',
       'break_windows', '[]'::jsonb, 'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
       'tracked_users', to_jsonb(array[emp::text]), 'kpi_rules', rules));
     failures := failures || 'backdated policy was published'::text;
   exception when others then
     if sqlerrm <> 'validation' then failures := failures || ('backdated policy: excluded with ' || sqlerrm); end if;
   end;
+  -- The approved cohort excludes Clients and Super Admins.
+  begin
+    perform public.rpc_publish_attendance_policy(jsonb_build_object(
+      'effective_on', today + 2, 'work_start', '10:00', 'work_end', '19:00',
+      'break_windows', '[]'::jsonb, 'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
+      'tracked_users', to_jsonb(array[emp::text, cli::text]), 'kpi_rules', rules));
+    failures := failures || 'a client was added to the tracked cohort'::text;
+  exception when others then
+    if sqlerrm <> 'validation' then failures := failures || ('client track: excluded with ' || sqlerrm); end if;
+  end;
+  begin
+    perform public.rpc_publish_attendance_policy(jsonb_build_object(
+      'effective_on', today + 2, 'work_start', '10:00', 'work_end', '19:00',
+      'break_windows', '[]'::jsonb, 'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
+      'tracked_users', to_jsonb(array[emp::text, su::text]), 'kpi_rules', rules));
+    failures := failures || 'a super admin was added to the tracked cohort'::text;
+  exception when others then
+    if sqlerrm <> 'validation' then failures := failures || ('super admin track: excluded with ' || sqlerrm); end if;
+  end;
+  -- Break windows must sit inside the shift and must not overlap.
+  begin
+    perform public.rpc_publish_attendance_policy(jsonb_build_object(
+      'effective_on', today + 2, 'work_start', '10:00', 'work_end', '19:00',
+      'break_windows', '[{"start":"20:00","end":"21:00"}]'::jsonb,
+      'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
+      'tracked_users', to_jsonb(array[emp::text]), 'kpi_rules', rules));
+    failures := failures || 'a break outside the shift was published'::text;
+  exception when others then
+    if sqlerrm <> 'validation' then failures := failures || ('break outside shift: excluded with ' || sqlerrm); end if;
+  end;
+  begin
+    perform public.rpc_publish_attendance_policy(jsonb_build_object(
+      'effective_on', today + 2, 'work_start', '10:00', 'work_end', '19:00',
+      'break_windows', '[{"start":"13:00","end":"14:00"},{"start":"13:30","end":"14:30"}]'::jsonb,
+      'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
+      'tracked_users', to_jsonb(array[emp::text]), 'kpi_rules', rules));
+    failures := failures || 'overlapping break windows were published'::text;
+  exception when others then
+    if sqlerrm <> 'validation' then failures := failures || ('overlapping breaks: excluded with ' || sqlerrm); end if;
+  end;
 
   perform set_config('request.jwt.claims',
     json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
-  res := public.rpc_attendance_workspace(null::date);
-  if (res->>'can_publish_policy')::boolean then
-    failures := failures || 'manager could see the policy publisher'::text;
-  end if;
   begin
     perform public.rpc_publish_attendance_policy(jsonb_build_object(
-      'effective_on', today + 2, 'work_start', '09:00', 'work_end', '18:00',
+      'effective_on', today + 2, 'work_start', '10:00', 'work_end', '19:00',
       'break_windows', '[]'::jsonb, 'weekends', '[0,6]'::jsonb, 'holidays', '[]'::jsonb,
       'tracked_users', to_jsonb(array[emp::text]), 'kpi_rules', rules));
     failures := failures || 'manager published an attendance policy'::text;
@@ -577,11 +872,14 @@ begin
     if sqlerrm <> 'forbidden' then failures := failures || ('manager policy publish: excluded with ' || sqlerrm); end if;
   end;
 
-  -- ------------------------------------------------- 8. authorization surface
+  -- ------------------------------------------------- 9. authorization surface
   if has_function_privilege('anon', 'public.rpc_attendance_request(uuid,text,date,date,text)', 'execute')
      or has_function_privilege('anon', 'public.rpc_attendance_request_decide(uuid,text,text)', 'execute')
      or has_function_privilege('anon', 'public.rpc_attendance_request_inbox(date)', 'execute')
      or has_function_privilege('anon', 'public.rpc_attendance_correction_decide(uuid,text,text)', 'execute')
+     or has_function_privilege('anon', 'public.rpc_attendance_correction_inbox(date)', 'execute')
+     or has_function_privilege('anon', 'public.rpc_attendance_location_inbox(date)', 'execute')
+     or has_function_privilege('anon', 'public.rpc_attendance_location_resolve(uuid,text)', 'execute')
      or has_function_privilege('anon', 'public.rpc_kpi_team(date)', 'execute')
      or has_function_privilege('anon', 'public.rpc_kpi_history(integer)', 'execute')
      or has_function_privilege('anon', 'public.rpc_publish_attendance_policy(jsonb)', 'execute')
@@ -592,9 +890,12 @@ begin
   if has_table_privilege('authenticated', 'public.attendance_requests', 'SELECT')
      or has_table_privilege('authenticated', 'public.attendance_requests', 'INSERT')
      or has_table_privilege('authenticated', 'public.attendance_corrections', 'UPDATE')
+     or has_table_privilege('authenticated', 'public.attendance_events', 'INSERT')
      or has_function_privilege('authenticated', 'public.kpi_attendance_days(uuid,uuid,date,date,date)', 'execute')
      or has_function_privilege('authenticated', 'public.kpi_task_input(uuid,date,date)', 'execute')
-     or has_function_privilege('authenticated', 'public.workspace_attendance_policy(uuid,date)', 'execute') then
+     or has_function_privilege('authenticated', 'public.workspace_attendance_policy(uuid,date)', 'execute')
+     or has_function_privilege('authenticated', 'public.mongolian_public_holidays(integer)', 'execute')
+     or has_function_privilege('authenticated', 'public.workspace_is_holiday(uuid,date)', 'execute') then
     failures := failures || 'authenticated received a direct Phase 4 table or helper grant'::text;
   end if;
 

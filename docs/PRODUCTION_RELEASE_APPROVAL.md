@@ -10,7 +10,7 @@ Backup procedure: `docs/SINGAPORE_BACKUP_RUNBOOK.md`.
 
 ## 1. What the owner is approving
 
-1. Applying the 14 pending migrations (listed in the checklist §1) to Singapore
+1. Applying the 21 pending migrations (listed in the checklist §1) to Singapore
    `rtlmuclxvwdmoziwnzri`, in filename order.
 2. Merging `integration/master-system` into `main`.
 3. Deploying the release build to the existing Vercel projects and the two official domains.
@@ -39,16 +39,16 @@ edge cases are in `docs/BATCH05_POLICY_RECONCILIATION.md`; the decision register
 
 | Policy | Approved decision | Implementation state at this SHA |
 | --- | --- | --- |
-| Attendance cohort | Employee, Manager, CEO | Mechanism ready; policy unseeded |
-| Schedule | Mon–Fri 10:00–19:00, break 13:00–14:00, Asia/Ulaanbaatar | Configurable; policy unseeded |
-| Holidays | Mongolian public + company holidays | Field exists; no calendar source |
-| Overtime | Manager-approved | **Conflict** — currently self-declared |
-| Geolocation | Office check-in/out, Ventura geofence | Mechanism ready; numeric parameters open |
-| Raw coordinates | Discard after verification | Supported by leaving `retention_days` null |
-| Location failure | Allow and flag for review | **Conflict** — currently blocks the event |
-| Attendance corrections | CEO only | **Conflict** — permission-based, not role-bound |
-| Leave/WFH/trips | Manager review, CEO final | **Conflict** — single decision stage |
-| KPI formulas | Verified Ventura formulas | Implemented |
+| Attendance cohort | Employee, Manager, CEO | Implemented (Batch 06) — publish validation rejects other roles; policy unseeded per environment |
+| Schedule | Mon–Fri 10:00–19:00, break 13:00–14:00, Asia/Ulaanbaatar | Implemented (Batch 06) — configurable; owner must publish the policy |
+| Holidays | Mongolian public + company holidays | Implemented (Batch 06) — fixed statutory dates derive per year; company calendar from the policy or `public.holidays`; lunar dates owner-supplied |
+| Overtime | Manager-approved | Implemented (Batch 06) — `overtime` request with Manager decision; KPI counts approved intervals only |
+| Geolocation | Office check-in/out, Ventura geofence | Implemented (Batch 06) — numeric parameters still owner-supplied |
+| Raw coordinates | Discard after verification | Implemented (Batch 06) — the clock RPC never persists coordinates |
+| Location failure | Allow and flag for review | Implemented (Batch 06) — event recorded and queued for CEO-only review |
+| Attendance corrections | CEO only | Implemented (Batch 06) — role-bound inbox and decision; self-decision refused |
+| Leave/WFH/trips | Manager review, CEO final | Implemented (Batch 06) — two stages recorded; CEO cannot skip Manager review |
+| KPI formulas | Verified Ventura formulas | Implemented; overtime now gated by approval |
 | Team KPI | CEO and Super Admin only | **Conflict** — permission-shaped |
 | Historical KPI | Frozen with audited corrections | Frozen; no audited correction path |
 | Purchase approval | CEO directly; no Manager forwarding | **Conflict** — forward step required |
@@ -61,22 +61,24 @@ edge cases are in `docs/BATCH05_POLICY_RECONCILIATION.md`; the decision register
 | MFA | Signup enrollment, session reuse, protected-action assurance | Implemented |
 | UI | Current MEMENTOS design authoritative | Implemented; visual signoff still open |
 
-**Release implication.** The current release candidate still enforces the conflicting rules listed
-above. Applying the migrations remains technically possible, but the owner-approved policies are
-not reflected until a later implementation batch lands. Do not describe the release as
-policy-complete.
+**Release implication.** Batch 06 implemented the approved attendance policies in migration
+`20261211090000_batch6_attendance_policy.sql`. The attendance subset of the matrix is no longer a
+conflict. The purchasing, finance, team-KPI and historical-KPI conflicts marked above remain, so
+the release can be described as attendance-policy-complete only, never policy-complete.
 
-**Still open before those policies can activate:** numeric office geofence parameters, self-approval
-and Manager/CEO escalation rules, the holiday calendar source, historical-KPI correction
-authority, receipt-cleanup start, general-expense scope, purchase ceiling handling, and visual
-signoff (D1).
+**Still open before the remaining policies can activate:** numeric office geofence parameters and
+the publisher of the attendance policy per environment, self-approval and Manager/CEO escalation
+rules, the lunar holiday calendar source, historical-KPI correction authority, receipt-cleanup
+start, general-expense scope, purchase ceiling handling, and visual signoff (D1). Until those are
+answered, the unresolved operations stay pending and cannot be transitioned by an unauthorized
+role.
 
 ## 4. Apply and deploy order (only after G1–G4)
 
 1. Freeze SPA deploys; announce the window.
 2. Take and verify the Singapore backup; record timestamp, ciphertext SHA-256 and TOC check.
-3. Apply the 14 migrations one file at a time, recording each exit status; stop on first error.
-4. Run the post-apply queries in checklist §4.3 (14 rows, new tables/columns, 11 permission
+3. Apply the 21 migrations one file at a time, recording each exit status; stop on first error.
+4. Run the post-apply queries in checklist §4.3 (21 new rows for 106 total, new tables/columns, 11 permission
    keys, the three new keys `allowed = false`).
 5. Confirm Super Admin sign-in and that `require_privileged_mfa()` rejects AAL1.
 6. Merge the approved SHA into `main`; let CI and Vercel build it.

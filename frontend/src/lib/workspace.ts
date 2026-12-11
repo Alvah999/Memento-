@@ -69,14 +69,17 @@ export async function purchaseReceiptUrl(path: string) {
 
 export type AttendanceAction =
   "clock_in" | "clock_out" | "break_start" | "break_end" | "wfh" | "business_trip" | "leave" | "overtime_start" | "shift_auto_end";
+export type AttendanceLocationStatus = "not_required" | "verified" | "failed";
+export type AttendanceReviewStatus = "none" | "pending" | "resolved";
 export type AttendanceEvent = {
   id: string; work_day: string; at: string; action: AttendanceAction; breaks?: { start: string; end: string }[];
+  location_status?: AttendanceLocationStatus; review_status?: AttendanceReviewStatus;
 };
-export type AttendanceRequestKind = "leave" | "wfh" | "business_trip";
-export type AttendanceRequestStatus = "pending" | "approved" | "rejected" | "cancelled";
+export type AttendanceRequestKind = "leave" | "wfh" | "business_trip" | "overtime";
+export type AttendanceRequestStatus = "pending" | "manager_approved" | "approved" | "rejected" | "cancelled";
 export type AttendanceRequest = {
   id: string; kind: AttendanceRequestKind; start_day: string; end_day: string; note: string;
-  status: AttendanceRequestStatus; created_at: string; decision_note: string;
+  status: AttendanceRequestStatus; created_at: string; decision_note: string; manager_note?: string;
 };
 export type AttendanceRequestInboxRow = AttendanceRequest & { user_id: string; name: string };
 export type AttendanceCorrection = { id: string; work_day: string; reason: string; status: string; decision_note?: string };
@@ -95,8 +98,13 @@ export type AttendanceWorkspace = {
   today_events: { id: string; work_day: string; at: string; action: AttendanceAction }[];
   corrections: AttendanceCorrection[];
   requests: AttendanceRequest[];
-  can_review_request: boolean; can_review_correction: boolean; can_publish_policy: boolean;
+  can_review_request: boolean; can_review_correction: boolean; can_review_location: boolean;
+  request_stage: "manager_review" | "ceo_final" | null; can_publish_policy: boolean;
   policy: AttendancePolicy | null;
+};
+export type AttendanceLocationFlag = {
+  id: string; user_id: string; name: string; work_day: string; at: string; action: AttendanceAction;
+  location_failure: string | null; review_note?: string;
 };
 export type KpiTaskScore = {
   score: number; leadCount?: number; overdueCount: number; overdueDeduction: number;
@@ -141,6 +149,10 @@ export const attendanceCorrectionDecide = (id: string, decision: "approved" | "r
   callRpc<void>("rpc_attendance_correction_decide", { p_id: id, p_decision: decision, p_note: note });
 export const attendanceCorrectionInbox = (month: string | null) =>
   callRpc<AttendanceCorrectionInboxRow[]>("rpc_attendance_correction_inbox", { p_month: month });
+export const attendanceLocationInbox = (month: string | null) =>
+  callRpc<AttendanceLocationFlag[]>("rpc_attendance_location_inbox", { p_month: month });
+export const attendanceLocationResolve = (id: string, note: string) =>
+  callRpc<void>("rpc_attendance_location_resolve", { p_id: id, p_note: note });
 export const publishAttendancePolicy = (policy: Record<string, unknown>) =>
   callRpc<string>("rpc_publish_attendance_policy", { p_policy: policy });
 export const saveEquipmentAsset = (args: {

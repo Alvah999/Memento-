@@ -6,10 +6,11 @@ import { LivingClock } from "../components/LivingClock";
 import { toZonedDateTimeInput } from "../lib/timezone";
 import {
   attendanceClock, attendanceCorrection, attendanceCorrectionCancel, attendanceCorrectionDecide, attendanceCorrectionInbox,
-  attendanceData, attendanceRequest, attendanceRequestCancel, attendanceRequestDecide, attendanceRequestInbox,
+  attendanceData, attendanceLocationInbox, attendanceLocationResolve, attendanceRequest, attendanceRequestCancel,
+  attendanceRequestDecide, attendanceRequestInbox,
   kpiData, kpiHistory, kpiTeamData, publishAttendancePolicy, workspaceDirectory,
-  type AttendanceAction as EventAction, type AttendanceCorrectionInboxRow, type AttendanceRequestInboxRow,
-  type AttendanceRequestKind, type AttendanceRequestStatus, type AttendanceWorkspace,
+  type AttendanceAction as EventAction, type AttendanceCorrectionInboxRow, type AttendanceLocationFlag,
+  type AttendanceRequestInboxRow, type AttendanceRequestKind, type AttendanceRequestStatus, type AttendanceWorkspace,
   type KpiHistoryRow, type KpiTeam, type KpiWorkspace, type WorkspacePerson,
 } from "../lib/workspace";
 
@@ -41,6 +42,11 @@ const labels = {
     weekendDays: "Амралтын өдөр ажилласан", holidayDays: "Баярын өдөр ажилласан", lateBlocks: "Хоцролын блок",
     history: "Сарын түүх", team: "Багийн KPI", noTeam: "Багийн KPI идэвхгүй байна.", score: "Оноо", name: "Нэр",
     cancelCorrection: "Залруулга цуцлах",
+    ceoStage: "CEO-ийн эцсийн баталгаа",
+    managerStage: "Менежерийн хяналт", locationReview: "Байршлын хяналт", resolve: "Хянаж дуусгах",
+    reviewPending: "Байршил хяналт хүлээж байна", unavailable: "Байршил тодорхойгүй", outside: "Хүрээнээс гадуур",
+    accuracyLow: "Байршлын алдаа хэт өндөр", locationFlagged: "Ирцийг бүртгэсэн. Байршил баталгаажаагүй тул CEO-д хянуулахаар тэмдэглэлээ.",
+    managerNote: "Менежерийн тэмдэглэл",
   },
   en: {
     in: "Clock in", out: "Clock out", inactive: "Attendance policy is inactive.",
@@ -67,16 +73,23 @@ const labels = {
     publish: "Publish policy", dayDetail: "Daily detail", overtimeMin: "Overtime (min)",
     weekendDays: "Weekend work", holidayDays: "Holiday work", lateBlocks: "Late blocks",
     history: "Month history", team: "Team KPI", noTeam: "Team KPI is inactive.", score: "Score", name: "Name",
-    cancelCorrection: "Cancel correction",
+    cancelCorrection: "Cancel correction", ceoStage: "CEO final approval", managerStage: "Manager review",
+    locationReview: "Location review",
+    resolve: "Mark reviewed", reviewPending: "Location review pending", unavailable: "Location unavailable",
+    outside: "Outside office radius", accuracyLow: "Location accuracy too low",
+    locationFlagged: "Attendance recorded. The location check failed, so the event is flagged for CEO review.",
+    managerNote: "Manager note",
   },
 };
 const kindLabels: Record<AttendanceRequestKind, { mn: string; en: string }> = {
   leave: { mn: "Чөлөө", en: "Leave" },
   wfh: { mn: "Алсаас ажиллах", en: "Work from home" },
   business_trip: { mn: "Ажлын томилолт", en: "Business trip" },
+  overtime: { mn: "Илүү цаг", en: "Overtime" },
 };
 const statusLabels: Record<AttendanceRequestStatus, { mn: string; en: string }> = {
   pending: { mn: "Хүлээгдэж байна", en: "Pending" },
+  manager_approved: { mn: "Менежер зөвшөөрсөн", en: "Manager approved" },
   approved: { mn: "Зөвшөөрсөн", en: "Approved" },
   rejected: { mn: "Татгалзсан", en: "Rejected" },
   cancelled: { mn: "Цуцалсан", en: "Cancelled" },
@@ -115,6 +128,7 @@ export function AttendanceAction({ data, reload }: { data: AttendanceWorkspace; 
   const copy = labels[locale];
   const [pending, setPending] = useState<EventAction | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [performed, setPerformed] = useState<{ day: string; action: EventAction }>();
   const requests = useRef(new Map<string, string>());
   useEffect(() => { setPerformed(undefined); }, [data]);
@@ -133,14 +147,22 @@ export function AttendanceAction({ data, reload }: { data: AttendanceWorkspace; 
     if (pending) return;
     setPending(action);
     setError("");
+    setNotice("");
     const key = data.today + ":" + action;
     const id = requests.current.get(key) ?? crypto.randomUUID();
     requests.current.set(key, id);
     try {
-      const coords = data.requires_location && (action === "clock_in" || action === "clock_out") ? await location(copy) : null;
+      // A denied or unavailable location never blocks attendance: the event is
+      // recorded without coordinates and flagged for CEO review.
+      let coords: GeolocationCoordinates | null = null;
+      let flagged = false;
+      if (data.requires_location && (action === "clock_in" || action === "clock_out")) {
+        try { coords = await location(copy); } catch { flagged = true; }
+      }
       await attendanceClock(id, action, coords && { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy });
       requests.current.delete(key);
       setPerformed({ day: data.today, action });
+      if (flagged) setNotice(copy.locationFlagged);
       reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -164,6 +186,7 @@ export function AttendanceAction({ data, reload }: { data: AttendanceWorkspace; 
     </div>
     <p className="muted" role="status">{open ? (onBreak ? copy.onBreakState : copy.openState) : copy.closedState}
       {overtime && " · " + copy.overtimeState}</p>
+    {notice && <p className="muted" role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
   </>;
 }
@@ -238,7 +261,10 @@ function RequestsPanel({ data, mutate, busy }: { data: AttendanceWorkspace; muta
         <span>{request.start_day} – {request.end_day}</span>
         <span className="badge">{statusLabels[request.status][locale]}</span>
         {request.note && <span className="muted">{request.note}</span>}
-        {request.status !== "pending" && request.decision_note && <span className="muted">{request.decision_note}</span>}
+        {request.status === "manager_approved" && request.manager_note &&
+          <span className="muted">{copy.managerNote}: {request.manager_note}</span>}
+        {request.status !== "pending" && request.status !== "manager_approved" && request.decision_note &&
+          <span className="muted">{request.decision_note}</span>}
         {request.status === "pending" && <button type="button" className="btn" disabled={busy}
           onClick={() => void mutate(() => attendanceRequestCancel(request.id))}>{copy.cancel}</button>}
       </div>)}
@@ -253,6 +279,7 @@ function ReviewPanel({ data, month, revision, mutate, busy }: {
   const copy = labels[locale];
   const [requests, setRequests] = useState<AttendanceRequestInboxRow[]>([]);
   const [corrections, setCorrections] = useState<AttendanceCorrectionInboxRow[]>([]);
+  const [flags, setFlags] = useState<AttendanceLocationFlag[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   useEffect(() => {
@@ -266,9 +293,17 @@ function ReviewPanel({ data, month, revision, mutate, busy }: {
       attendanceCorrectionInbox(month).then((rows) => { if (live) setCorrections(rows); })
         .catch((reason) => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
     } else setCorrections([]);
+    if (data.can_review_location) {
+      attendanceLocationInbox(month).then((rows) => { if (live) setFlags(rows); })
+        .catch((reason) => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
+    } else setFlags([]);
     return () => { live = false; };
-  }, [data.can_review_request, data.can_review_correction, month, revision]);
-  if (!data.can_review_request && !data.can_review_correction) return null;
+  }, [data.can_review_request, data.can_review_correction, data.can_review_location, month, revision]);
+  if (!data.can_review_request && !data.can_review_correction && !data.can_review_location) return null;
+  const failureLabel = (failure: string | null) => failure === "outside" ? copy.outside
+    : failure === "accuracy" ? copy.accuracyLow : copy.unavailable;
+  const stage = data.request_stage === "manager_review" ? copy.managerStage
+    : data.request_stage === "ceo_final" ? copy.ceoStage : copy.reviewRequests;
   const note = (id: string) => notes[id] ?? "";
   const field = (id: string) => <input aria-label={copy.decisionNote} maxLength={2000} value={note(id)}
     onChange={(event) => setNotes({ ...notes, [id]: event.target.value })} />;
@@ -279,12 +314,13 @@ function ReviewPanel({ data, month, revision, mutate, busy }: {
   return <section className="panel-surface workspace-history">
     {error && <p role="alert">{error}</p>}
     {data.can_review_request && <>
-      <h3>{copy.reviewRequests}</h3>
+      <h3>{stage}</h3>
       {requests.length === 0 ? <p className="muted">{copy.noPending}</p> : requests.map((row) => <div className="toolbar" key={row.id}>
         <strong>{row.name}</strong>
         <span>{kindLabels[row.kind][locale]}</span>
         <span>{row.start_day} – {row.end_day}</span>
         {row.note && <span className="muted">{row.note}</span>}
+        {row.manager_note && <span className="muted">{copy.managerNote}: {row.manager_note}</span>}
         {field(row.id)}
         {buttons((decision) => void mutate(() => attendanceRequestDecide(row.id, decision, note(row.id))))}
       </div>)}
@@ -299,6 +335,18 @@ function ReviewPanel({ data, month, revision, mutate, busy }: {
         {buttons((decision) => void mutate(() => attendanceCorrectionDecide(row.id, decision, note(row.id))))}
       </div>)}
     </>}
+    {data.can_review_location && <>
+      <h3>{copy.locationReview}</h3>
+      {flags.length === 0 ? <p className="muted">{copy.noPending}</p> : flags.map((row) => <div className="toolbar" key={row.id}>
+        <strong>{row.name}</strong>
+        <time>{row.work_day}</time>
+        <span>{row.action === "clock_in" ? copy.in : row.action === "clock_out" ? copy.out : row.action}</span>
+        <span className="badge">{failureLabel(row.location_failure)}</span>
+        {field(row.id)}
+        <button type="button" className="btn primary" disabled={busy}
+          onClick={() => void mutate(() => attendanceLocationResolve(row.id, note(row.id)))}>{copy.resolve}</button>
+      </div>)}
+    </>}
   </section>;
 }
 
@@ -306,9 +354,11 @@ function PolicyEditor({ data, mutate, busy }: { data: AttendanceWorkspace; mutat
   const { locale } = useLocale();
   const copy = labels[locale];
   const policy = data.policy;
-  const [breaks, setBreaks] = useState<{ start: string; end: string }[]>(policy?.break_windows ?? []);
+  // Owner-approved defaults: Mon–Fri 10:00–19:00 with a 13:00–14:00 break.
+  const [breaks, setBreaks] = useState<{ start: string; end: string }[]>(
+    policy ? policy.break_windows : [{ start: "13:00", end: "14:00" }]);
   const [tracked, setTracked] = useState<string[]>(policy?.tracked_users ?? []);
-  const [weekends, setWeekends] = useState<number[]>(policy?.weekends ?? []);
+  const [weekends, setWeekends] = useState<number[]>(policy ? policy.weekends : [0, 6]);
   const [geofence, setGeofence] = useState(policy?.geofence != null);
   const [kpi, setKpi] = useState(policy?.kpi_rules != null);
   const [directory, setDirectory] = useState<WorkspacePerson[]>([]);
@@ -358,8 +408,8 @@ function PolicyEditor({ data, mutate, busy }: { data: AttendanceWorkspace; mutat
     <form onSubmit={publish}>
       <div className="toolbar">
         <label>{copy.policyEffective}<input name="effective_on" type="date" required defaultValue={policy?.effective_on ?? ""} /></label>
-        <label>{copy.workStart}<input name="work_start" type="time" required defaultValue={time(policy?.work_start)} /></label>
-        <label>{copy.workEnd}<input name="work_end" type="time" required defaultValue={time(policy?.work_end)} /></label>
+        <label>{copy.workStart}<input name="work_start" type="time" required defaultValue={time(policy?.work_start) || "10:00"} /></label>
+        <label>{copy.workEnd}<input name="work_end" type="time" required defaultValue={time(policy?.work_end) || "19:00"} /></label>
       </div>
       <h3>{copy.breakWindows}</h3>
       {breaks.map((slot, index) => <div className="toolbar" key={index}>
@@ -467,6 +517,8 @@ export function AttendancePage() {
           {arrived && <span>{copy.arrival} {toZonedDateTimeInput(arrived.at).time}</span>}
           {left && <span>{copy.departure} {toZonedDateTimeInput(left.at).time}</span>}
           {arrived && left && <span>{copy.hours} {dayHours(events).toFixed(2)}</span>}
+          {events.some((event) => event.review_status === "pending") &&
+            <span className="badge">{copy.reviewPending}</span>}
           {corrections.map((entry) => <span className="badge" key={entry.id}>
             {statusLabels[entry.status as AttendanceRequestStatus]?.[locale] ?? entry.status}
             {entry.decision_note && <span> · {entry.decision_note}</span>}
