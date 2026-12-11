@@ -42,6 +42,12 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     await page.getByRole("button", { name: SEED.task, exact: true }).click();
     await expect(page).toHaveURL(/\/tasks\?task=/);
     await expect(page.getByText(SEED.task).first()).toBeVisible();
+    // The task sheet is modal: its backdrop covers the header actions until it
+    // is dismissed, so close it before using the notification indicator.
+    const drawer = page.locator(".drawer-back");
+    await expect(drawer).toBeVisible();
+    await drawer.click({ position: { x: 8, y: 8 } });
+    await expect(drawer).toHaveCount(0);
 
     await page.getByRole("link", { name: /^Notifications \([1-9]/ }).click();
     await page.getByRole("link", { name: "E2E workspace notification" }).click();

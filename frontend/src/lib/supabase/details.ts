@@ -35,6 +35,18 @@ export type TaskDetail = {
   overdue: boolean;
   project: { id: string; name: string; brand: string; status?: string; archived?: boolean };
   assignee: { id: string; name: string };
+  collaborators: { id: string; name: string }[];
+  requires_deliverable: boolean;
+  assignmentHistory: {
+    id: string;
+    kind: string;
+    actor: string;
+    previousAssignee: string | null;
+    assignee: string | null;
+    contributor: string | null;
+    note: string;
+    created_at: string;
+  }[];
   checklist: { id: string; title: string; is_done: boolean; required: boolean }[];
   comments: { id: string; body: string; author: { name: string }; created_at: string }[];
   subtasks: { id: string; title: string; status: string; sort_order: number }[];
@@ -48,7 +60,7 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
   const me = await supabaseMe();
   const { data, error } = await from("tasks")
     .select(
-      "id, parent_id, sort_order, title, description, status, priority, start_date, due_date, estimated_hours, primary_assignee_id, project_id, projects(id, name, status, archived, brands(name)), assignee:profiles!tasks_primary_assignee_id_fkey(id, first_name, last_name)",
+      "id, parent_id, sort_order, title, description, status, priority, start_date, due_date, estimated_hours, requires_deliverable, primary_assignee_id, project_id, projects(id, name, status, archived, brands(name)), assignee:profiles!tasks_primary_assignee_id_fkey(id, first_name, last_name)",
     )
     .eq("id", taskId)
     .maybeSingle();
@@ -60,7 +72,8 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
   const assignee = row.assignee as { id?: string; first_name?: string; last_name?: string } | null;
 
   const [{ data: checklist, error: cErr }, { data: comments, error: mErr }, { data: subtasks, error: sErr },
-    { data: dependencies, error: dErr }, { data: options, error: oErr }, revisionReason] =
+    { data: dependencies, error: dErr }, { data: options, error: oErr }, revisionReason,
+    collaboratorsResult, historyResult] =
     await Promise.all([
       from("checklist_items").select("id, title, is_done, required").eq("task_id", taskId).order("title"),
       from("comments")
@@ -83,6 +96,16 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
       row.status === "revision" || row.status === "in_progress"
         ? callRpc<string | null>("rpc_task_latest_revision_reason", { p_task_id: taskId })
         : null,
+      // Assignment history is additive; a read failure must not blank the drawer.
+      from("task_contributors")
+        .select("user_id, profiles:user_id(first_name, last_name)")
+        .eq("task_id", taskId)
+        .then((result: { data: unknown; error: unknown }) => result, () => ({ data: [], error: null })),
+      from("task_assignment_events")
+        .select("id, kind, note, created_at, previous_assignee:profiles!task_assignment_events_previous_assignee_id_fkey(first_name, last_name), assignee:profiles!task_assignment_events_assignee_id_fkey(first_name, last_name), contributor:profiles!task_assignment_events_contributor_id_fkey(first_name, last_name), actor:profiles!task_assignment_events_actor_id_fkey(first_name, last_name)")
+        .eq("task_id", taskId)
+        .order("created_at")
+        .then((result: { data: unknown; error: unknown }) => result, () => ({ data: [], error: null })),
     ]);
   if (cErr) mapSupabaseError(cErr);
   if (mErr) mapSupabaseError(mErr);
@@ -124,6 +147,29 @@ export async function supabaseGetTaskDetail(taskId: string): Promise<TaskDetail>
       id: String(assignee?.id || row.primary_assignee_id || ""),
       name: personName(assignee),
     },
+    collaborators: (((collaboratorsResult?.data as unknown) || []) as Record<string, unknown>[])
+      .map((item) => {
+        const profile = item.profiles as { first_name?: string; last_name?: string } | null;
+        return { id: String(item.user_id || ""), name: personName(profile) };
+      })
+      .filter((person) => person.id),
+    requires_deliverable: Boolean(row.requires_deliverable),
+    assignmentHistory: (((historyResult?.data as unknown) || []) as Record<string, unknown>[]).map((item) => {
+      const previous = item.previous_assignee as { first_name?: string; last_name?: string } | null;
+      const next = item.assignee as { first_name?: string; last_name?: string } | null;
+      const contributor = item.contributor as { first_name?: string; last_name?: string } | null;
+      const actor = item.actor as { first_name?: string; last_name?: string } | null;
+      return {
+        id: String(item.id || ""),
+        kind: String(item.kind || ""),
+        actor: personName(actor),
+        previousAssignee: previous ? personName(previous) : null,
+        assignee: next ? personName(next) : null,
+        contributor: contributor ? personName(contributor) : null,
+        note: String(item.note || ""),
+        created_at: String(item.created_at || ""),
+      };
+    }),
     checklist: ((checklist || []) as Record<string, unknown>[]).map((item) => ({
       id: String(item.id),
       title: String(item.title || ""),

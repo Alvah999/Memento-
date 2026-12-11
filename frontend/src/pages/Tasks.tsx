@@ -28,9 +28,13 @@ import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { canAssignTasks, canUpdateSchedule } from "../lib/authz";
 import { useT } from "../lib/i18n";
+import { setTaskContributors } from "../lib/projectIntake";
+import { remainingLabel } from "../lib/taskGroups";
+import { toZonedDateTimeInput } from "../lib/timezone";
 import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
 import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
 import { InlineField } from "../components/InlineField";
+import { MyTasksPanel } from "../components/MyTasksPanel";
 import { Field, Modal, Status } from "../ui";
 
 type Task = {
@@ -53,6 +57,27 @@ type Task = {
   dependencyOptions?: { id: string; title: string }[];
   revisionReason?: string | null;
   can_edit: boolean;
+  collaborators?: { id: string; name: string }[];
+  requires_deliverable?: boolean;
+  assignmentHistory?: {
+    id: string;
+    kind: string;
+    actor: string;
+    previousAssignee: string | null;
+    assignee: string | null;
+    contributor: string | null;
+    note: string;
+    created_at: string;
+  }[];
+};
+
+const historyKind: Record<string, string> = {
+  assigned: "Оноосон",
+  reassigned: "Дахин оноосон",
+  unassigned: "Оноолт цуцлагдсан",
+  contributor_added: "Хамтрагч нэмсэн",
+  contributor_removed: "Хамтрагч хасан",
+  activated: "Идэвхжсэн",
 };
 
 export function TasksPage() {
@@ -68,6 +93,8 @@ export function TasksPage() {
   const [draggingTask, setDraggingTask] = useState<Task | null>(null);
   const [roster, setRoster] = useState<{ id: string; name: string; position?: string }[]>([]);
   const selected = params.get("task");
+  const assigneeFilter = params.get("assignee") || "";
+  const today = toZonedDateTimeInput(new Date().toISOString()).day;
 
   async function load() {
     const rows = await listTasks({ me });
@@ -95,7 +122,59 @@ export function TasksPage() {
       })
       .catch(() => undefined);
   }, [brand, isAll]);
-  const visible = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
+  const scoped = useMemo(() => rows.filter((row) => matches(row.project.brand)), [rows, matches]);
+  const visible = useMemo(
+    () => scoped.filter((row) => !assigneeFilter || row.assignee.id === assigneeFilter),
+    [scoped, assigneeFilter],
+  );
+  const assigneeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of scoped) if (row.assignee.id) map.set(row.assignee.id, row.assignee.name);
+    return Array.from(map, ([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name));
+  }, [scoped]);
+  const myTasks = useMemo(
+    () => scoped.filter((row) => Boolean(me && row.assignee.id === me.id)),
+    [scoped, me],
+  );
+  const employeeLoads = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; total: number; open: number; done: number; overdue: number; hours: number }>();
+    for (const row of scoped) {
+      const id = row.assignee.id || "—";
+      const load = map.get(id) || { id, name: row.assignee.name, total: 0, open: 0, done: 0, overdue: 0, hours: 0 };
+      load.total += 1;
+      if (row.status === "done") load.done += 1;
+      else {
+        load.open += 1;
+        load.hours += Number(row.estimated_hours || 0);
+        if (row.overdue || (row.due_date && row.due_date < today)) load.overdue += 1;
+      }
+      map.set(id, load);
+    }
+    return Array.from(map.values()).sort((left, right) => right.open - left.open || left.name.localeCompare(right.name));
+  }, [scoped, today]);
+  const tableGroups = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; rows: Task[] }>();
+    for (const row of visible) {
+      const id = row.assignee.id || "—";
+      const group = map.get(id) || { id, name: row.assignee.name, rows: [] };
+      group.rows.push(row);
+      map.set(id, group);
+    }
+    return Array.from(map.values()).sort((left, right) => left.name.localeCompare(right.name));
+  }, [visible]);
+
+  function openTaskOverlay(id: string) {
+    const next = new URLSearchParams(params);
+    next.set("task", id);
+    setParams(next);
+  }
+
+  function changeAssignee(value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set("assignee", value);
+    else next.delete("assignee");
+    setParams(next);
+  }
 
   function canDragTask(row: Task) {
     return !row.project.archived && ["in_progress", "revision"].includes(row.project.status || "")
@@ -155,24 +234,52 @@ export function TasksPage() {
           ))}
         </div>
       )}
-      <input placeholder={mn.nav.search} aria-label={mn.nav.search} value={search} onChange={(event) => setSearch(event.target.value)} />
+      <div className="toolbar">
+        <input placeholder={mn.nav.search} aria-label={mn.nav.search} value={search} onChange={(event) => setSearch(event.target.value)} />
+        <Field label="Ажилтан">
+          <select value={assigneeFilter} onChange={(event) => changeAssignee(event.target.value)}>
+            <option value="">Бүгд</option>
+            {assigneeOptions.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      {me && <MyTasksPanel title="Миний ажил" rows={myTasks} today={today} onOpen={openTaskOverlay} />}
+      {canAssignTasks(me) && employeeLoads.length > 0 && (
+        <section className="card">
+          <h2>Ажилтны ачаалал</h2>
+          <div className="mementos-widget-list">
+            {employeeLoads.map((load) => (
+              <div key={load.id}>
+                <button type="button" className="linkish" onClick={() => changeAssignee(load.id)}><strong>{load.name}</strong></button>
+                <span>{load.open} нээлтэй · {load.done} дууссан · {load.overdue} хоцорсон</span>
+                <span>{load.hours}ц</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {view === "table" && (
         <div className="card table-wrap">
           <table>
             <thead><tr><th>{mn.nav.tasks}</th><th>{mn.nav.projects}</th><th>Төлөв</th><th>{mn.field.priority}</th><th>{mn.field.assignee}</th><th>{mn.field.due}</th></tr></thead>
-            <tbody>
-              {visible.map((row) => (
-                <tr key={row.id} className="click" onClick={() => setParams({ task: row.id })}>
-                  <td>{row.title}{row.overdue ? ` · ${mn.label.overdue}` : ""}</td>
-                  <td>{row.project.name}</td>
-                  <td><Status value={row.status} /></td>
-                  <td>{priorityLabel[row.priority]}</td>
-                  <td>{row.assignee.name}</td>
-                  <td>{row.due_date}</td>
+            {tableGroups.map((group) => (
+              <tbody key={group.id || "unassigned"}>
+                <tr>
+                  <th colSpan={6} style={{ textAlign: "left" }}>{group.name} · {group.rows.length}</th>
                 </tr>
-              ))}
-              {visible.length === 0 && <tr><td colSpan={6} className="empty">{mn.empty.tasks}</td></tr>}
-            </tbody>
+                {group.rows.map((row) => (
+                  <tr key={row.id} className="click" onClick={() => openTaskOverlay(row.id)}>
+                    <td>{row.title}{row.overdue ? ` · ${mn.label.overdue}` : ""}</td>
+                    <td>{row.project.name}</td>
+                    <td><Status value={row.status} /></td>
+                    <td>{priorityLabel[row.priority]}</td>
+                    <td>{row.assignee.name}</td>
+                    <td>{row.due_date} · {remainingLabel(row.due_date, today)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+            {visible.length === 0 && <tbody><tr><td colSpan={6} className="empty">{mn.empty.tasks}</td></tr></tbody>}
           </table>
         </div>
       )}
@@ -204,7 +311,7 @@ export function TasksPage() {
                   onDragEnd={() => setDraggingTask(null)}>
                   <b>{row.title}</b>
                   <span className="muted">{row.project.brand} · {row.assignee.name}</span>
-                  <span>{row.due_date} · {priorityLabel[row.priority]}</span>
+                  <span>{row.due_date} · {priorityLabel[row.priority]} · {remainingLabel(row.due_date, today)}</span>
                 </button>
               ))}
             </section>
@@ -260,7 +367,7 @@ export function TasksPage() {
   );
 }
 
-function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
+export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
   const { me, toast } = useApp();
   const t = useT();
   const [task, setTask] = useState<Task | null>(null);
@@ -271,6 +378,7 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   const [draggedChild, setDraggedChild] = useState<Task["subtasks"][number] | null>(null);
   const [dropChild, setDropChild] = useState<string | null>(null);
   const [movingChild, setMovingChild] = useState(false);
+  const [contributorBusy, setContributorBusy] = useState(false);
   const [files, setFiles] = useState<DeliverableRef[]>([]);
   const [uploadsBusy, setUploadsBusy] = useState(false);
   const [materials, setMaterials] = useState<AttachmentListRow[]>([]);
@@ -310,6 +418,22 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
   const dependencies = task.dependencies || [];
   const dependencyOptions = task.dependencyOptions?.filter((option) => !dependencies.some((row) => row.id === option.id)) || [];
   const dependencyBlocked = dependencies.some((row) => row.status !== "done");
+  const collaborators = task.collaborators || [];
+  const assignmentHistory = task.assignmentHistory || [];
+
+  async function saveContributors(userIds: string[]) {
+    if (!task || contributorBusy) return;
+    setContributorBusy(true);
+    try {
+      await setTaskContributors(task.id, userIds);
+      toast(mn.toast.saved);
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setContributorBusy(false);
+    }
+  }
 
   async function changeDependency(prerequisiteId: string, remove = false) {
     if (!task || !prerequisiteId || dependencyBusy) return;
@@ -416,6 +540,51 @@ function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void
           </Field>
         ) : (
           <p>{task.assignee.name}</p>
+        )}
+        {task.requires_deliverable && <p className="muted">Илгээх материал заавал.</p>}
+        {collaborators.length > 0 && (
+          <p className="muted">Хамтрагчид: {collaborators.map((person) => person.name).join(", ")}</p>
+        )}
+        {canAssignTasks(me) && members.length > 0 && (
+          <details>
+            <summary>Хамтрагчид</summary>
+            <div className="checks">
+              {members.filter((person) => person.id !== task.assignee.id).map((person) => {
+                const checked = collaborators.some((row) => row.id === person.id);
+                return (
+                  <label key={person.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={contributorBusy}
+                      onChange={(event) => {
+                        const current = collaborators.map((row) => row.id).filter((row) => row !== person.id);
+                        void saveContributors(event.target.checked ? [...current, person.id] : current);
+                      }}
+                    />
+                    {person.name}
+                  </label>
+                );
+              })}
+            </div>
+          </details>
+        )}
+        {assignmentHistory.length > 0 && (
+          <details>
+            <summary>Оноолтын түүх</summary>
+            <ul className="compact-deliverables-list">
+              {assignmentHistory.map((entry) => (
+                <li key={entry.id}>
+                  <span className="muted">{new Date(entry.created_at).toLocaleString()}</span>
+                  {" · "}{historyKind[entry.kind] || entry.kind}
+                  {entry.assignee ? ` → ${entry.assignee}` : ""}
+                  {entry.contributor ? ` · ${entry.contributor}` : ""}
+                  {entry.actor ? ` (${entry.actor})` : ""}
+                  {entry.note ? ` · ${entry.note}` : ""}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {task.checklist.map((item) => (
           <label key={item.id} className="check">

@@ -8,10 +8,9 @@ import { useLocale } from "../lib/i18n";
 import { dataBackend } from "../lib/supabase/client";
 import { SCHEDULE_TZ, toZonedDateTimeInput } from "../lib/timezone";
 import { attendanceData, readDashboardNote, saveDashboardNote, type AttendanceWorkspace } from "../lib/workspace";
-import { Status } from "../ui";
+import { MyTasksPanel } from "../components/MyTasksPanel";
 import { AttendanceAction } from "./Attendance";
-
-type Period = "today" | "upcoming" | "all";
+import { TaskDrawer } from "./Tasks";
 
 function PersonalNote({ owner }: { owner: string }) {
   const { t, locale } = useLocale();
@@ -66,7 +65,7 @@ export function DashboardPage() {
   const [approvals, setApprovals] = useState<ApprovalListRow[]>([]);
   const [attendance, setAttendance] = useState<AttendanceWorkspace>();
   const [attendanceRevision, setAttendanceRevision] = useState(0);
-  const [period, setPeriod] = useState<Period>("today");
+  const [openTask, setOpenTask] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [attendanceError, setAttendanceError] = useState("");
@@ -78,18 +77,23 @@ export function DashboardPage() {
     : (hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
   const date = new Intl.DateTimeFormat(locale === "mn" ? "mn-MN" : "en", { dateStyle: "long", timeZone: SCHEDULE_TZ }).format(new Date());
   const decisions = canDecideApprovals(me);
-  useEffect(() => {
+  async function load() {
     if (!me) return;
-    let live = true;
     setLoading(true); setError("");
-    Promise.all([listTasks({ mine: true, me }), listProjects(), decisions ? listApprovals() : Promise.resolve([])])
-      .then(([taskRows, projectRows, pending]) => {
-        if (!live) return;
-        setTasks(taskRows); setProjects(projectRows); setApprovals(pending);
-      }).catch((reason) => { if (live) setError(reason.message); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [me, decisions]);
+    try {
+      const [taskRows, projectRows, pending] = await Promise.all([
+        listTasks({ mine: true, me }),
+        listProjects(),
+        decisions ? listApprovals() : Promise.resolve([]),
+      ]);
+      setTasks(taskRows); setProjects(projectRows); setApprovals(pending);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => { void load(); }, [me, decisions]);
   useEffect(() => {
     if (!me || dataBackend() !== "supabase") return;
     let live = true;
@@ -101,11 +105,8 @@ export function DashboardPage() {
 
   const scopedTasks = tasks.filter((row) => matches(row.project.brand) && !row.project.archived);
   const personalProjects = new Set(scopedTasks.map((row) => row.project.id));
-  const visibleTasks = scopedTasks.filter((row) => period === "all" || (period === "today"
-    ? row.due_date === today : row.status !== "done" && row.due_date > today)).sort((a, b) => a.due_date.localeCompare(b.due_date));
   const visibleProjects = projects.filter((row) => matches(row.brand.name) && !row.archived &&
     (personalProjects.has(row.id) || row.manager?.id === me?.id));
-  const periods = { today: locale === "mn" ? "Өнөөдөр" : "Today", upcoming: t("dashboard.upcoming"), all: locale === "mn" ? "Бүгд" : "All" };
 
   return <div className="page">
     <header className="page-head"><div><h1>{me ? greeting + ", " + me.name : t("nav.dashboard")}</h1>
@@ -117,15 +118,8 @@ export function DashboardPage() {
     {error && <p role="alert">{error}</p>}
     {loading && <p role="status">{t("toast.loading")}</p>}
     {!loading && !error && <>
-      <section className="panel-surface workspace-history">
-        <div className="toolbar"><h2>{t("dashboard.myTasks")}</h2>
-          {(Object.keys(periods) as Period[]).map((key) => <button className="btn" type="button" key={key} aria-pressed={period === key}
-            onClick={() => setPeriod(key)}>{periods[key]}</button>)}</div>
-        {!visibleTasks.length && <p>{t("empty.tasks")}</p>}
-        <div className="mementos-widget-list">{visibleTasks.map((row) => <div key={row.id}>
-          <Link to={"/tasks?task=" + row.id}>{row.title}</Link><span>{row.due_date}</span><Status value={row.status} />
-        </div>)}</div>
-      </section>
+      <MyTasksPanel title={t("dashboard.myTasks")} rows={scopedTasks} today={today}
+        locale={locale === "mn" ? "mn" : "en"} onOpen={(id) => setOpenTask(id)} />
       <section className="panel-surface workspace-history">
         <h2><Link to="/projects">{t("nav.projects")}</Link></h2>
         {!visibleProjects.length && <p>{t("empty.projects")}</p>}
@@ -142,5 +136,6 @@ export function DashboardPage() {
       </section>}
     </>}
     {me && <PersonalNote key={me.id} owner={me.id} />}
+    {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={load} />}
   </div>;
 }

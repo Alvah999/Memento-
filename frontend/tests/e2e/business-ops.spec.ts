@@ -316,7 +316,13 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
     const card = ceo.page.locator(".mementos-project-kanban a").filter({ hasText: projectName });
     const activeColumn = ceo.page.locator(".mementos-project-column").filter({ has: ceo.page.getByText("Идэвхтэй", { exact: true }) });
-    await card.dragTo(activeColumn);
+    await card.scrollIntoViewIfNeeded();
+    const cardBox = await card.boundingBox();
+    const columnBox = await activeColumn.boundingBox();
+    const dropY = cardBox && columnBox
+      ? Math.min(Math.max(Math.round(cardBox.y + cardBox.height / 2 - columnBox.y), 30), Math.max(columnBox.height - 30, 30))
+      : 40;
+    await card.dragTo(activeColumn, { targetPosition: { x: 40, y: dropY } });
     await expect(ceo.page).toHaveURL(new RegExp(`/projects/${projectId}$`));
     await expect(head).toContainText("Хүлээгдэж буй");
 
@@ -338,6 +344,8 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     const approve = ceo.page.getByRole("button", { name: "Төсөл батлах", exact: true });
     await expect(approve).toBeVisible({ timeout: 20_000 });
     await approve.click();
+    const approvalOverlay = ceo.page.getByRole("dialog", { name: new RegExp(`Төсөл батлах · ${projectName}`) });
+    await approvalOverlay.getByRole("button", { name: "Төсөл батлах", exact: true }).click();
     await expect(head).toContainText("Идэвхтэй", { timeout: 20_000 });
     await expect(approve).toHaveCount(0);
 
@@ -606,7 +614,17 @@ test("calendar event scheduling, recurring creation and deletion persist across 
     await manager.page.goto("/calendar");
     await add(title);
     const item = manager.page.getByRole("link", { name: title, exact: true });
-    await item.dragTo(manager.page.locator(`[data-calendar-day="${isoDay(1)}"]`));
+    const dayCell = manager.page.locator(`[data-calendar-day="${isoDay(1)}"]`);
+    await item.scrollIntoViewIfNeeded();
+    const itemBox = await item.boundingBox();
+    const dayBox = await dayCell.boundingBox();
+    if (itemBox && dayBox) {
+      const dropY = Math.min(Math.max(itemBox.y + itemBox.height / 2, dayBox.y + 10), dayBox.y + dayBox.height - 10);
+      await manager.page.mouse.move(itemBox.x + itemBox.width / 2, itemBox.y + itemBox.height / 2);
+      await manager.page.mouse.down();
+      await manager.page.mouse.move(dayBox.x + Math.min(40, dayBox.width / 2), dropY, { steps: 10 });
+      await manager.page.mouse.up();
+    }
     const edit = manager.page.getByRole("dialog", { name: "Үйл явдал засах" });
     await expect(edit.locator('input[name="day"]')).toHaveValue(isoDay(1));
     await edit.locator('input[name="title"]').fill(`${title} edited`);

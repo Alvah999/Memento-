@@ -31,7 +31,8 @@ import {
   canUpdateSchedule,
 } from "../lib/authz";
 import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
-import { Field, Status } from "../ui";
+import { Field, Modal, Status } from "../ui";
+import { getAssignmentSummary, type AssignmentSummary } from "../lib/projectIntake";
 import { ProjectIntakeForm } from "../components/ProjectIntakeForm";
 import { InlineField } from "../components/InlineField";
 import { shiftRange, TimelineRangeBar, type Schedule } from "../components/TimelineRangeBar";
@@ -554,6 +555,10 @@ export function ProjectDetailPage() {
   const [completionFiles, setCompletionFiles] = useState<DeliverableRef[]>([]);
   const [materialDraft, setMaterialDraft] = useState<DeliverableRef[]>([]);
   const [completionBusy, setCompletionBusy] = useState(false);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [approvalSummary, setApprovalSummary] = useState<AssignmentSummary | null>(null);
+  const [approvalError, setApprovalError] = useState("");
+  const [approvalBusy, setApprovalBusy] = useState(false);
   const [submissionVersions, setSubmissionVersions] = useState<
     { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
   >([]);
@@ -601,6 +606,34 @@ export function ProjectDetailPage() {
       await load();
     } catch (error) {
       catchError(error, toast);
+    }
+  }
+
+  /** CEO approval overlay: same overlay shows project details, assignments, deadlines and proposed budget. */
+  async function openApproval() {
+    if (!project) return;
+    setApprovalOpen(true);
+    setApprovalSummary(null);
+    setApprovalError("");
+    try {
+      setApprovalSummary(await getAssignmentSummary(project.id));
+    } catch (error) {
+      setApprovalError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function confirmApproval() {
+    if (!project || approvalBusy) return;
+    setApprovalBusy(true);
+    try {
+      await runProjectAction(project.id, "approve");
+      toast(mn.toast.saved);
+      setApprovalOpen(false);
+      await load();
+    } catch (error) {
+      catchError(error, toast);
+    } finally {
+      setApprovalBusy(false);
     }
   }
 
@@ -707,7 +740,9 @@ export function ProjectDetailPage() {
                 <div className="toolbar" style={{ marginTop: 12 }}>
                   {canApproveProject(me) && project.status === "planned" && !project.archived && (
                     <>
-                      <button className="btn" onClick={() => act("approve")}>{projectsI18n.lifecycle.approve}</button>
+                      <button className="btn" onClick={() => { void (dataBackend() === "supabase" ? openApproval() : act("approve")); }}>
+                        {projectsI18n.lifecycle.approve}
+                      </button>
                       {dataBackend() === "supabase" && (
                         <button className="btn ghost" onClick={() => {
                           const reason = window.prompt(t("field.reason"))?.trim();
@@ -982,6 +1017,72 @@ export function ProjectDetailPage() {
             </article>
           )}
         </>
+      )}
+      {approvalOpen && (
+        <Modal title={projectsI18n.lifecycle.approve + " · " + project.name} onClose={() => setApprovalOpen(false)}>
+          <div style={{ display: "grid", gap: 12 }}>
+            <p className="muted">{project.brand.name} · {project.start_date || "—"} → {project.due_date || "—"}</p>
+            {project.description && <p>{project.description}</p>}
+            {approvalError && <p role="alert">{approvalError}</p>}
+            {!approvalSummary && !approvalError && <p role="status">{mn.toast.loading}</p>}
+            {approvalSummary && (
+              <>
+                {approvalSummary.project.proposed_budget !== null && approvalSummary.project.proposed_budget !== undefined && (
+                  <p><strong>Санал болгосон төсөв</strong> · {mnt(Number(approvalSummary.project.proposed_budget))}</p>
+                )}
+                <div className="mementos-widget-list">
+                  <div><strong>{approvalSummary.totals.people} ажилтан</strong><span>{approvalSummary.totals.assigned} оноосон · {approvalSummary.totals.unassigned} оноогүй</span></div>
+                  <div><strong>{approvalSummary.totals.tasks} даалгавар</strong><span>{approvalSummary.totals.completed} дууссан · {approvalSummary.totals.outstanding} үлдсэн</span></div>
+                  <div><strong>{approvalSummary.totals.overdue} хоцорсон</strong><span>{approvalSummary.totals.in_progress} хийгдэж байгаа · {approvalSummary.totals.in_review} хяналтад</span></div>
+                </div>
+                {approvalSummary.people.filter((person) => person.task_count > 0).map((person) => (
+                  <details key={person.id} open={person.task_count > 0}>
+                    <summary>
+                      <strong>{person.name}</strong>{" "}
+                      <span className="muted">
+                        · {person.task_count} даалгавар · {person.open_tasks} нээлттэй · {person.overdue_tasks} хоцорсон · {person.workload_percent}%
+                      </span>
+                    </summary>
+                    <ul className="compact-deliverables-list">
+                      {person.tasks.map((task) => (
+                        <li key={task.id} className="compact-deliverables-item">
+                          <span>{task.title}</span>
+                          <span className="muted">
+                            {task.due_date || "—"}
+                            {task.remaining_days !== null && task.remaining_days !== undefined
+                              ? ` · ${task.remaining_days < 0 ? `${-task.remaining_days} хоног хоцорсон` : task.remaining_days === 0 ? "Өнөөдөр" : `${task.remaining_days} хоног үлдлээ`}`
+                              : ""}
+                          </span>
+                          <Status value={task.status} />
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ))}
+                {approvalSummary.unassigned.length > 0 && (
+                  <details open>
+                    <summary><strong>Оноогүй даалгавар</strong> <span className="muted">· {approvalSummary.unassigned.length}</span></summary>
+                    <ul className="compact-deliverables-list">
+                      {approvalSummary.unassigned.map((task) => (
+                        <li key={task.id} className="compact-deliverables-item">
+                          <span>{task.title}</span>
+                          <span className="muted">{task.due_date || "—"}</span>
+                          <Status value={task.status} />
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
+            )}
+            <div className="toolbar">
+              <button className="btn" disabled={approvalBusy} onClick={() => void confirmApproval()}>
+                {projectsI18n.lifecycle.approve}
+              </button>
+              <button className="btn ghost" type="button" onClick={() => setApprovalOpen(false)}>{mn.action.cancel}</button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

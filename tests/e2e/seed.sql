@@ -359,6 +359,16 @@ begin
 end;
 $attendance_fixture$;
 
+-- Notification history is not seeded. Clear it so notifications left by earlier
+-- runs cannot push the seeded notification out of rpc_notification_summary's
+-- newest-50 window.
+delete from public.notifications
+where recipient_id in (
+  '10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002',
+  '10000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000004',
+  '10000000-0000-4000-8000-000000000005'
+);
+
 insert into public.notifications (id, recipient_id, kind, message, url, read_at)
 values (
   '48100000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003',

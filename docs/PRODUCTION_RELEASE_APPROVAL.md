@@ -10,7 +10,7 @@ Backup procedure: `docs/SINGAPORE_BACKUP_RUNBOOK.md`.
 
 ## 1. What the owner is approving
 
-1. Applying the 21 pending migrations (listed in the checklist §1) to Singapore
+1. Applying the 22 pending migrations (listed in the checklist §1) to Singapore
    `rtlmuclxvwdmoziwnzri`, in filename order.
 2. Merging `integration/master-system` into `main`.
 3. Deploying the release build to the existing Vercel projects and the two official domains.
@@ -77,8 +77,8 @@ role.
 
 1. Freeze SPA deploys; announce the window.
 2. Take and verify the Singapore backup; record timestamp, ciphertext SHA-256 and TOC check.
-3. Apply the 21 migrations one file at a time, recording each exit status; stop on first error.
-4. Run the post-apply queries in checklist §4.3 (21 new rows for 106 total, new tables/columns, 11 permission
+3. Apply the 22 migrations one file at a time, recording each exit status; stop on first error.
+4. Run the post-apply queries in checklist §4.3 (22 new rows for 107 total, new tables/columns, 11 permission
    keys, the three new keys `allowed = false`).
 5. Confirm Super Admin sign-in and that `require_privileged_mfa()` rejects AAL1.
 6. Merge the approved SHA into `main`; let CI and Vercel build it.

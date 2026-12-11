@@ -58,6 +58,7 @@ export function CalendarPage() {
   const [proposedDay, setProposedDay] = useState<string | null>(null);
   const [draggedItem, setDraggedItem] = useState<{ item: Item; day: string } | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
+  const [assigneeFilter, setAssigneeFilter] = useState("");
 
   async function refresh() {
     const data = await getCalendarFeed();
@@ -73,17 +74,28 @@ export function CalendarPage() {
   }, [toast]);
 
   const visibleProjects = useMemo(() => projects.filter((row) => matches(row.brand.name)), [projects, matches]);
+  const scopedTasks = useMemo(
+    () => tasks.filter((row) => matches(row.project.brand)
+      && (!assigneeFilter || row.assignee.id === assigneeFilter)), // assignee.id optional in list rows
+    [tasks, matches, assigneeFilter],
+  );
+  const assigneeOptions = useMemo(() => {
+    const people = new Map<string, string>();
+    for (const row of tasks) {
+      if (row.assignee.id && matches(row.project.brand)) people.set(row.assignee.id, row.assignee.name);
+    }
+    return [...people].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name));
+  }, [tasks, matches]);
   const scopedItems = useMemo(() => {
-    if (isAll) return items;
+    const taskIds = new Set(scopedTasks.map((row) => row.id));
     const projectIds = new Set(visibleProjects.map((row) => row.id));
-    const taskIds = new Set(tasks.filter((row) => matches(row.project.brand)).map((row) => row.id));
     return items.filter((item) => {
-      if (item.kind === "project") return projectIds.has(item.id);
+      if (item.kind === "project") return isAll || projectIds.has(item.id);
       if (item.kind === "task") return taskIds.has(item.id);
-      if (item.kind === "event") return !item.project_id || projectIds.has(item.project_id);
+      if (item.kind === "event") return isAll || !item.project_id || projectIds.has(item.project_id);
       return false;
     });
-  }, [items, visibleProjects, tasks, matches, isAll]);
+  }, [items, visibleProjects, scopedTasks, isAll]);
 
   const cells = useMemo(() => {
     const year = cursor.getFullYear();
@@ -259,7 +271,7 @@ export function CalendarPage() {
   const endDay = editing && editDay ? shiftDay(editDay, Math.max(0, Math.round(
     (dayMs(calendarDay(editing, "end")) - dayMs(calendarDay(editing, "start"))) / 86400000,
   ))) : null;
-  const unscheduled = tasks.filter((task) => matches(task.project.brand) && !task.due_date && task.status !== "done");
+  const unscheduled = scopedTasks.filter((task) => !task.due_date && task.status !== "done");
 
   return (
     <div className="page">
@@ -279,6 +291,16 @@ export function CalendarPage() {
           </div>
           {view !== "workload" && (
             <>
+              <select
+                aria-label="Ажилтан"
+                value={assigneeFilter}
+                onChange={(event) => setAssigneeFilter(event.target.value)}
+              >
+                <option value="">Бүх ажилтан</option>
+                {assigneeOptions.map((person) => (
+                  <option key={person.id} value={person.id}>{person.name}</option>
+                ))}
+              </select>
               <button className="btn ghost" aria-label="Өмнөх" onClick={() => {
                 if (view === "day") navigateBy(-1);
                 else if (view === "week") navigateBy(-7);

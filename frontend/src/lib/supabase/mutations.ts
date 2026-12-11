@@ -88,10 +88,15 @@ export async function supabaseCreateTask(input: {
   priority?: string;
   startDate?: string | null;
   estimatedHours?: string | number;
+  collaboratorIds?: string[];
+  checklist?: { title: string; required: boolean }[];
+  requiresDeliverable?: boolean;
 }): Promise<{ id: string }> {
-  return rpc(input.parentId ? "rpc_create_task_in_hierarchy" : "rpc_create_task", {
+  // The hierarchy RPC is the Batch 06.5 superset; the flat rpc_create_task has
+  // no collaborator/checklist/deliverable arguments.
+  return rpc("rpc_create_task_in_hierarchy", {
     p_project_id: input.projectId,
-    ...(input.parentId ? { p_parent_id: input.parentId } : {}),
+    p_parent_id: input.parentId || null,
     p_title: input.title,
     p_due_date: input.dueDate,
     p_assignee_id: input.assigneeId,
@@ -99,6 +104,9 @@ export async function supabaseCreateTask(input: {
     p_priority: input.priority || "medium",
     p_start_date: input.startDate || null,
     p_estimated_hours: Number(input.estimatedHours || 0),
+    p_collaborator_ids: input.collaboratorIds?.length ? input.collaboratorIds : null,
+    p_checklist: input.checklist?.length ? input.checklist : null,
+    p_requires_deliverable: Boolean(input.requiresDeliverable),
   });
 }
 

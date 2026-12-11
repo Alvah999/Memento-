@@ -166,3 +166,44 @@ Manager's own request, and any stage with no eligible role holder never transiti
 other role can force it. Cross-brand denial, personal-only KPI for employees and the inactive
 Finance surface remain asserted in the same E2E case. Team KPI role binding (Batch 05 row 11) and
 the non-attendance conflicts remain for a later batch.
+
+## Batch 06.5 employee-specific task assignment
+
+Implemented 2026-12-11 in
+`supabase/migrations/20261211100000_batch65_task_assignment.sql`. Additive only: `tasks` gains a
+defaulted `requires_deliverable` column, `task_assignment_events` is new, and every replaced RPC
+keeps its previous behaviour while accepting the assignment superset. Existing project, task,
+comment and notification rows are preserved. The MEMENTOS design, sidebar and Ventura are
+unchanged.
+
+| Requirement | State | Acceptance evidence |
+| --- | --- | --- |
+| Manager selects employees when creating a project | Met | Intake form employee search (`Ажилтан хайх`) lists project candidates with name, job title and current workload; selected members are submitted as `member_ids`; SQL smoke and E2E verify `project_members` |
+| Individual tasks assigned to specific project members | Met | Each intake task row carries `assignee_id`; `rpc_submit_project_intake` and `rpc_create_task_in_hierarchy` reject an assignee who is not a project member; E2E verifies two tasks for the employee |
+| Multiple tasks per employee, collaborators, one primary assignee | Met | `primary_assignee_id` is authored per task; `rpc_task_set_contributors` stores project-member collaborators; E2E seeds a manager collaborator on the employee's task |
+| Searchable selection with names, avatars and workload | Met | Search matches first/last name and title; the candidate list shows avatar and open/overdue workload from the same task rows |
+| Per-task deadline, priority, description, checklist, deliverables | Met | Intake rows and `rpc_create_task_in_hierarchy` support `due_date`, `priority`, `description`, `start_date`, `estimated_hours`, checklist items and `requires_deliverable`; E2E verifies the checklist item and the persisted flag |
+| Employee reassignment and audited assignment history | Met | `rpc_task_reassign` (manager-authorized) writes `task_assignment_events`; a trigger records manager table updates too; the drawer renders "Оноолтын түүх"; E2E sees `assigned` and `activated` rows |
+| Unassigned tasks displayed separately | Met | Intake shows "Оноогдоогүй ажил" and the summary counts `unassigned`; the Tasks list groups a "—" assignee group |
+| Assignment/workload summary before CEO submission | Met | `rpc_project_assignment_summary` returns per-person task counts, workload percentage, totals and proposed budget; E2E asserts budget 5000, 2 people, 2 assigned, 0 unassigned |
+| Employees notified when the approved project activates or assignments change | Met | Draft assignments emit no notification; `rpc_project_approve` emits `project-active` and `activated` history idempotently; reassignment notifies the new assignee; E2E asserts silence before approval and one notice after |
+| My Tasks on Dashboard and Projects & Tasks | Met | `MyTasksPanel` renders on both; E2E opens a task from the Dashboard in place |
+| Grouped Today / Upcoming / Overdue / In Progress / Under Review / Completed | Met | `groupMyTasks` assigns exactly one bucket per task with documented precedence; remaining-time labels are shared |
+| Task overlay without leaving the page | Met | Rows open the existing `TaskDrawer`; the E2E employee starts, checks, comments and submits from the Dashboard overlay |
+| Update authorized statuses, checklists, deliverables, comments, submit for review | Met | Drawer actions call the existing guarded RPCs; E2E verifies `in_progress` → checklist → comment → `in_review` and the persisted comment |
+| Show deadlines, project context and remaining time | Met | List, panel and drawer render due date, project/brand and `remainingLabel` |
+| Prevent unauthorized assignment, budget, deadline or task edits | Met | Assignment controls render only for `can_assign_tasks`; `rpc_task_reassign` returns 403 for employees (E2E); budget/deadline stay manager/CEO-gated |
+| Manager groups tasks by employee | Met | Tasks list renders one group per assignee with a count |
+| List/Kanban/Gantt/Calendar filter by employee | Met | Shared `assignee` parameter filters all four views; Calendar scopes events and tasks by the selected person |
+| Completed, outstanding, overdue totals and workload | Met | Per-person workload card and summary RPC expose open/done/overdue/hours and workload percentage |
+| Submission and revision history preserved | Met | Existing comments, revision reason and `task_assignment_events` remain readable in the drawer |
+| Manager requests revisions and reviews submissions | Met | Existing approval surface and `rpc_task_submit_review` unchanged; E2E manager approves the submitted task |
+| CEO overlay shows details, assignments, tasks, deadlines, proposed budget | Met | The approval overlay renders `rpc_project_assignment_summary`; E2E asserts budget, employee, both task titles and assignment counts |
+| CEO-only project approval preserved | Met | `rpc_project_approve`/`rpc_decide_approval` keep the CEO binding; no new approver role added |
+| Membership enforced at DB/RPC; draft not activated; synchronized; cross-brand denied | Met | RLS `can_view_project` on history, member checks in collaborators/reassign/intake, no draft notifications, shared queries feed every view, E2E cross-brand read denied |
+
+**Remaining edge cases.** Assignment changes made after activation notify the new assignee but do
+not retroactively notify a removed collaborator beyond the history row. Workload percentage uses
+each person's open task count and estimated hours from the loaded project scope, not a
+cross-project capacity model. Client users remain outside the workspace and cannot receive task
+assignments.

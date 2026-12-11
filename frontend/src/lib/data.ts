@@ -612,8 +612,14 @@ export async function createBrand(input: {
   return { id: String(created.id), name: String(created.name || input.name) };
 }
 
-export async function createTask(input: Record<string, FormDataEntryValue | null>): Promise<void> {
+export async function createTask(input: Record<string, unknown>): Promise<void> {
   if (dataBackend() === "supabase") {
+    const collaboratorIds = Array.isArray(input.collaborator_ids)
+      ? input.collaborator_ids.map(String)
+      : [];
+    const checklist = Array.isArray(input.checklist)
+      ? (input.checklist as { title: string; required: boolean }[])
+      : [];
     await supabaseCreateTask({
       projectId: String(input.project_id || ""),
       parentId: input.parent_id ? String(input.parent_id) : undefined,
@@ -624,6 +630,9 @@ export async function createTask(input: Record<string, FormDataEntryValue | null
       priority: String(input.priority || "medium"),
       startDate: input.start_date ? String(input.start_date) : null,
       estimatedHours: String(input.estimated_hours || "0"),
+      collaboratorIds,
+      checklist,
+      requiresDeliverable: Boolean(input.requires_deliverable),
     });
     return;
   }
