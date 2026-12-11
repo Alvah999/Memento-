@@ -31,27 +31,45 @@ is part of this approval.
 | G7 | Super Admin `aaminkhuslen@gmail.com` and all memberships unchanged | verified read-only |
 | G8 | Rollback plan accepted (checklist §6) | documented |
 
-## 3. Consolidated owner decisions (one request)
+## 3. Consolidated owner decisions
 
-These are policy inputs, not code gaps. The release ships every surface below **inactive** until
-the owner answers.
+The owner approved the Batch 05 policy set on 2026-12-11. The full matrix, conflicts and open
+edge cases are in `docs/BATCH05_POLICY_RECONCILIATION.md`; the decision register is
+`docs/DECISIONS.md`.
 
-1. **Attendance policy** — staff cohort, work window, breaks, weekends, holiday calendar,
-   geofence radius/accuracy, denied-location handling, raw-coordinate retention. No policy is
-   seeded; late/absence/KPI logic stays dormant until one is published.
-2. **Attendance review and KPI scope** — who may review corrections and approve leave/WFH/trip,
-   who sees team KPI and history, and which event/report inputs count toward personal KPI.
-3. **Permission activation** — whether to enable `attendance.review`,
-   `attendance.request.approve` and `kpi.team.read` for `ceo`, `manager` or `employee`.
-   They default to `allowed = false`; `client` is always denied; `super_admin` retains the
-   implicit grant.
-4. **Purchasing rules** — purchase ceiling and above-ceiling handling, rental eligibility/terms,
-   durable vs consumable classification, abandoned staged-receipt retention.
-5. **MFA policy** — effective policy text and whether the current all-roles AAL2 session gate is
-   the final policy.
-6. **Finance placement and private evidence access** — where non-project expenses are accessed
-   and who may read `finance-evidence`.
-7. **Visual signoff** — final Figma exports and logo provenance (D1) for pixel signoff.
+| Policy | Approved decision | Implementation state at this SHA |
+| --- | --- | --- |
+| Attendance cohort | Employee, Manager, CEO | Mechanism ready; policy unseeded |
+| Schedule | Mon–Fri 10:00–19:00, break 13:00–14:00, Asia/Ulaanbaatar | Configurable; policy unseeded |
+| Holidays | Mongolian public + company holidays | Field exists; no calendar source |
+| Overtime | Manager-approved | **Conflict** — currently self-declared |
+| Geolocation | Office check-in/out, Ventura geofence | Mechanism ready; numeric parameters open |
+| Raw coordinates | Discard after verification | Supported by leaving `retention_days` null |
+| Location failure | Allow and flag for review | **Conflict** — currently blocks the event |
+| Attendance corrections | CEO only | **Conflict** — permission-based, not role-bound |
+| Leave/WFH/trips | Manager review, CEO final | **Conflict** — single decision stage |
+| KPI formulas | Verified Ventura formulas | Implemented |
+| Team KPI | CEO and Super Admin only | **Conflict** — permission-shaped |
+| Historical KPI | Frozen with audited corrections | Frozen; no audited correction path |
+| Purchase approval | CEO directly; no Manager forwarding | **Conflict** — forward step required |
+| Receipt verification | Managers may verify own uploads | Already permitted |
+| External rentals | Disabled | Default false; RPC still present behind flag |
+| Durable vs consumable | Durable → Equipment; consumable → expense | Configurable via classifications |
+| Abandoned receipts | Seven-day retention | **Gap** — no cleanup job |
+| Finance | General expenses inside Finance | **Conflict** — project-scoped only |
+| Evidence archive | CEO/Super Admin read; narrow Manager upload/verify | **Conflict** — Manager read is broad |
+| MFA | Signup enrollment, session reuse, protected-action assurance | Implemented |
+| UI | Current MEMENTOS design authoritative | Implemented; visual signoff still open |
+
+**Release implication.** The current release candidate still enforces the conflicting rules listed
+above. Applying the migrations remains technically possible, but the owner-approved policies are
+not reflected until a later implementation batch lands. Do not describe the release as
+policy-complete.
+
+**Still open before those policies can activate:** numeric office geofence parameters, self-approval
+and Manager/CEO escalation rules, the holiday calendar source, historical-KPI correction
+authority, receipt-cleanup start, general-expense scope, purchase ceiling handling, and visual
+signoff (D1).
 
 ## 4. Apply and deploy order (only after G1–G4)
 

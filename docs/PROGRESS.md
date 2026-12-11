@@ -1,5 +1,14 @@
 # Progress Log
 
+## 2026-12-11 (UTC) — Batch 05 owner policy reconciliation
+
+- **Scope.** Documentation only. The owner approved 21 attendance, KPI, purchasing, finance, MFA and UI policies. No schema, RLS, RPC, frontend or test file was changed, and no policy was activated.
+- **Deliverable.** Added [BATCH05_POLICY_RECONCILIATION.md](BATCH05_POLICY_RECONCILIATION.md) with the policy-to-implementation matrix, exact file/line conflicts, dependencies, preserved behaviour and unresolved edge cases.
+- **Conflicts recorded for a later batch.** Overtime is self-declared rather than Manager-approved; a location failure blocks the event instead of allowing it with a review flag; correction review is permission-based rather than CEO-only; leave/WFH/trips have one decision stage instead of Manager review plus CEO final; purchases still require Manager forwarding before CEO approval; finance-evidence reads are Manager-broad rather than CEO/Super Admin only; general expenses are project-scoped; abandoned receipts never expire; team KPI is permission-shaped rather than CEO/Super Admin only; frozen KPI months have no audited correction path; test fixtures use synthetic 09:00–18:00 shifts.
+- **Already met.** Ventura KPI formulas, Manager self-verification of their own uploads, disabled external rentals by default, durable-to-Equipment and consumable-to-expense classification, mandatory signup MFA with AAL2 protected-action assurance, and the current MEMENTOS UI as authoritative.
+- **Dependencies and open items.** No attendance or purchasing policy is seeded. Numeric office geofence parameters, the holiday calendar source, self-approval and Manager/CEO escalation, historical-KPI correction authority, receipt-cleanup start, general-expense scope and asset signoff remain open in [DECISIONS.md](DECISIONS.md).
+- **Docs updated.** `DECISIONS.md`, `PRODUCTION_RELEASE_APPROVAL.md` §3, `REQUIREMENTS_TRACEABILITY.md` and `PROGRESS.md`. Production remains gated and unchanged; the release candidate still enforces the conflicting rules and must not be described as policy-complete.
+
 ## 2026-12-10 (UTC) — Batch 4 system-wide closure
 
 - **Recovered baseline.** Started from `20d8a9f46ef5673c161aea9a95e095f847ba8a8e` on a clean `integration/master-system` worktree. GitHub's integration ref was independently confirmed at `65495cb7c710977fbbe1eb524829ce8c72b48bb4`.

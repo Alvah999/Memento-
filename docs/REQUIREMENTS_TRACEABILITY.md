@@ -106,3 +106,36 @@ The current approved sidebar has Home, Work, Ops, Team and Settings. Calendar an
 | Trash | Materials files and links are the approved restore scope. The existing archive flag still gates metadata and Storage. New Trash rows can be restored; historical archive rows keep their original state. Linked evidence, messages, shared files and files with missing Storage objects are protected. Attachments have no permanent delete action in the workspace or Super Admin console. |
 | Audit, registration and accounts | Existing board manages registrations and roles. Member role changes and Manager brand assignments save together. The workspace audit history uses the existing organization and Super Admin boundaries, including MFA. The existing Super Admin record is protected from the new account actions. |
 | Password and session management | Settings verifies the current password in an isolated Auth client so the workspace keeps its AAL2 session. Password reset email requires an authorized Super Admin or the existing self-service flow. Session revocation uses the authorized target's Auth sessions and records an audit entry. |
+
+## Batch 05 owner policy reconciliation
+
+Documentation-only batch; no schema, RPC, RLS, frontend or test change. The owner approved 21
+policies on 2026-12-11. The full matrix, conflict register, dependencies and unresolved edge cases
+are in [BATCH05_POLICY_RECONCILIATION.md](BATCH05_POLICY_RECONCILIATION.md).
+
+| Policy area | Approved rule | Current state | Conflict / acceptance path |
+| --- | --- | --- | --- |
+| Attendance cohort | Employee, Manager, CEO | Configurable `tracked_users`; unseeded | Publish approved cohort; assert Client/untracked denial |
+| Schedule | Mon–Fri 10:00–19:00, break 13:00–14:00, Asia/Ulaanbaatar | Configurable; fixtures use 09:00–18:00 synthetic values | Publish approved shift; add 10:00/13:00 late/break math |
+| Holidays | Mongolian public + company | `holidays date[]`, used by `kpi_attendance_days`; no calendar | Maintain calendar and test multi-year absence math |
+| Overtime | Manager-approved | Self-declared `overtime_start` | **Conflict**: add approval record and gate KPI |
+| Geolocation | Office check-in/out, Ventura geofence | Haversine geofence on clock in/out | Config ready; numeric parameters open |
+| Raw coordinates | Discard after verification | Stored only when `retention_days` is set; purge + pg_cron | Leave retention null; G3 applies if set |
+| Location failure | Allow and flag for review | **Conflict**: raises `attendance_location_required` / `attendance_outside` | Record event with review flag; reviewer resolution |
+| Attendance corrections | CEO only | **Conflict**: `attendance.review` permission, default false | Bind to CEO role; Manager denial |
+| Leave/WFH/trips | Manager review, CEO final | **Conflict**: one `decided_by`, one status stage | Add two-stage decision with audit; self-approval guard |
+| KPI formulas | Ventura | Implemented and formula-tested | Re-run under approved policy |
+| Team KPI | CEO + Super Admin only | **Conflict**: permission-shaped `kpi.team.read` | Restrict to CEO/SA; Manager denied even if granted elsewhere |
+| Historical KPI | Frozen with audited corrections | Frozen insert-once with `day_detail`; no adjustment path | Add audited correction record |
+| Purchase approval | CEO directly; no Manager forwarding | **Conflict**: `submitted → forwarded → approved` | CEO approves `submitted`; retire forward requirement |
+| Receipt verification | Managers verify own uploads | Implemented; no self-block | Add explicit assertion and verifier audit |
+| External rentals | Disabled | Default `false`; RPC behind flag | Assert surfaces/RPC unavailable while disabled |
+| Durable vs consumable | Durable → Equipment, consumable → expense | Configurable classifications; post action implements both | Seed classifications; re-post idempotency |
+| Abandoned receipts | Seven-day retention | **Gap**: no expiry | Audited, idempotent cleanup job |
+| Finance | General expenses inside Finance | **Conflict**: ledger and `Finance.tsx` project-only | Add general-expense surface with same auth/audit |
+| Evidence archive | CEO/SA read; narrow Manager upload/verify | **Conflict**: Manager read via finance scope | Narrow reads; retain scoped upload/finalize |
+| MFA | Signup enrollment, reuse, protected-action assurance | Implemented and tested | Preserve |
+| UI | Current MEMENTOS design | Implemented | Visual signoff remains gate D1 |
+
+Batches 2–4 behaviour listed above is unaffected and must remain green. Implementation of these
+conflicts belongs to a later batch; this section only records the delta.
