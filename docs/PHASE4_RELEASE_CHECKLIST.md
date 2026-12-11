@@ -1,6 +1,6 @@
 # Phase 4 release candidate and production migration checklist
 
-Status: **local-only and verified on 2026-12-10. Nothing below has been executed against
+Status: **local-only and verified on 2026-12-11. Nothing below has been executed against
 production.** Every step requires explicit owner approval; `main` is not promoted and the
 official domains are not redeployed by this checklist alone.
 
@@ -9,7 +9,7 @@ official domains are not redeployed by this checklist alone.
 Application: `integration/master-system` (all Phase 1–4 commits). Backend target:
 Supabase Singapore `rtlmuclxvwdmoziwnzri`. Django remains a local/admin fallback.
 
-22 pending migrations, in filename order (the last 22 after the 85 native migrations already
+23 pending migrations, in filename order (the last 23 after the 85 native migrations already
 live on Singapore):
 
 | # | Migration | Scope |
@@ -36,6 +36,7 @@ live on Singapore):
 | 20 | `20261210144726_workspace_navigation_trash_and_search.sql` | workspace navigation, Trash, search |
 | 21 | `20261211090000_batch6_attendance_policy.sql` | attendance policy: overtime approval, location flags, two-stage requests, CEO-only reviews, holidays |
 | 22 | `20261211100000_batch65_task_assignment.sql` | employee-specific task assignment: assignment history, collaborators, draft activation gating, activation notices, assignment summary |
+| 23 | `20261211110000_batch7_remaining_business_policies.sql` | general expenses, CEO-direct purchase approval, receipt access and seven-day expiry, external rentals disabled, equipment duplicate guard, team KPI role binding and audited KPI corrections |
 
 All are additive: new tables, functions and columns. No existing table is dropped and no
 existing row is rewritten. Changes to existing functions are `create or replace` with
@@ -62,8 +63,8 @@ callers must be on the Phase-4 frontend build.
 ## 3. Staging rehearsal
 
 1. Apply the full `supabase/migrations/` directory to an isolated stack from the release commit;
-   `supabase db reset` must complete with no error (107 files today: 85 native + 22 pending).
-2. Run every file in `supabase/tests/` under `psql -v ON_ERROR_STOP=1`; all seven must pass.
+   `supabase db reset` must complete with no error (108 files today: 85 native + 23 pending).
+2. Run every file in `supabase/tests/` under `psql -v ON_ERROR_STOP=1`; all nine must pass.
 3. `cd frontend && npm ci && npm run build` — typecheck must pass.
 4. `cd backend && .venv/bin/python manage.py test apps.domain apps.accounts config` — 63 pass;
    `makemigrations --check --dry-run` reports no changes.
@@ -71,13 +72,19 @@ callers must be on the Phase-4 frontend build.
    `node frontend/scripts/mfa-assurance-smoke.mjs` pass.
 6. Browser walkthrough in Supabase mode: login + MFA → `/people`, `/attendance`, `/equipment`,
    `/kpi`; clock in/out, request, review, KPI detail/history, asset metadata round-trip.
+7. Edge runtime for password recovery: copy `supabase/functions/.env.example` to
+   `supabase/functions/.env` (gitignored) and set `APP_URL` to the local SPA origin
+   (`http://127.0.0.1:5173`). Restart with the Edge Runtime enabled and confirm the variable is
+   inside the running `supabase_edge_runtime` container. Without it the `admin-user-ops` recovery
+   link targets the production fallback and the local recovery E2E fails. Commit only
+   `.env.example`; never commit `.env`.
 
 ## 4. Production apply procedure
 
 1. Announce the window; freeze SPA deploys.
-2. Apply the 22 migrations in order with the Supabase CLI (`supabase db push`) or the SQL
+2. Apply the 23 migrations in order with the Supabase CLI (`supabase db push`) or the SQL
    editor, one file at a time, recording each exit status. Stop on the first error.
-3. Verify: `select count(*) from supabase_migrations.schema_migrations` shows all 107; key
+3. Verify: `select count(*) from supabase_migrations.schema_migrations` shows all 108; key
    tables (`attendance_requests`, `attendance_corrections`, `kpi_monthly_snapshots`,
    `equipment_assets` new columns) exist; `select * from public.rbac_permission_catalog()`
    returns 11 keys; `select * from public.role_permissions where permission in
@@ -87,6 +94,12 @@ callers must be on the Phase-4 frontend build.
    `mongolian_public_holidays(2026)`, `workspace_is_holiday(uuid, date)`,
    `rpc_attendance_location_inbox()`, `rpc_attendance_location_resolve(uuid, text, text)` and
    `rpc_publish_attendance_policy(jsonb)` exist; `attendance_locations` has no new rows.
+   Batch 07 objects: `rpc_post_general_expense`, `rpc_general_expenses`,
+   `workspace_receipt_access`, `rpc_expire_abandoned_receipts`, `rpc_kpi_workspace`,
+   `rpc_kpi_team`, `rpc_kpi_history`, `rpc_kpi_correct` and `rpc_kpi_corrections` exist;
+   `purchase_requests` has `receipt_expires_at` and `receipt_expired_at`;
+   `kpi_snapshot_corrections` exists; `external_rentals_disabled` is raised by
+   `rpc_record_external_rental` and `rpc_configure_purchasing(true)`.
 4. Confirm the Super Admin can still sign in and that `require_privileged_mfa()` rejects AAL1.
 5. Deploy the Phase-4 frontend build to the official domains.
 6. Browser walkthrough against production with an AAL2 Super Admin, then a Manager and an
@@ -103,7 +116,8 @@ callers must be on the Phase-4 frontend build.
   KPI, late/absence and geofence logic stays inactive until one is published. Do not invent
   values: work window, weekends, holidays, tracked users and KPI weights are owner inputs.
 - Location retention stays off unless `pg_cron` is enabled and the expiry job is active.
-- Enable external rentals and set purchase classifications only if the owner approves them.
+- Set purchase classifications only if the owner approves them. External rentals are disabled by
+  Batch 07 and `rpc_configure_purchasing` refuses to re-enable them.
 
 ## 6. Rollback
 
@@ -122,7 +136,30 @@ callers must be on the Phase-4 frontend build.
 - The `finance-evidence` bucket and its private policies are the only storage change; leave the
   bucket in place on rollback.
 
-## 7. Verification log (release candidate, 2026-12-10)
+## 7. Verification log (release candidate, 2026-12-11)
+
+**Batch 07 local re-run (2026-12-11).** On the local stack with 108 applied migrations, the
+`supabase/functions/.env` `APP_URL=http://127.0.0.1:5173`, Edge Runtime enabled and the synthetic
+`tests/e2e/seed.sql` applied:
+
+| Gate | Result |
+|------|--------|
+| Nine SQL smokes (`psql -X -v ON_ERROR_STOP=1`, incl. `batch7_business_policies_smoke.sql`) | 9/9 pass |
+| Full Playwright suite (`npx playwright test --reporter=line`, 1 worker) | **17/17 pass in 3.4 min**; zero console/page errors and no unexpected HTTP failures |
+| `admin-user-ops` password-recovery E2E individually | pass in 15.4 s |
+| Frontend `npm run build` | pass (existing chunk-size warning only) |
+| Django `apps.domain apps.accounts config` | 63 pass in 15.0 s |
+| `scripts/test_rbac_authz.mjs` (14 cases) / `test_rbac_matrix.py` / `mfa-assurance-smoke.mjs` | pass / pass / pass |
+| Batch 06.5 surfaces (overlays, date formatting, Kanban, Gantt, Calendar drag-and-drop, individual assignment) | covered again by the full suite; pass |
+
+The first full-suite attempt had three test-fixture failures, none an application regression: the
+finance spec's category-input locator became ambiguous with the new general-expense form (now
+scoped by heading), the equipment spec reused `REG-TEST`, which the new duplicate-registration
+guard correctly rejects (now unique per run), and the attendance spec requires a freshly seeded
+day (same-day reruns already carry an overtime declaration). After the documented seed reset and
+the two spec fixes, the full suite was green.
+
+### Prior release-candidate run (2026-12-10)
 
 Release candidate code: `integration/master-system` @ `dc6f519`. Documentation-only commits may
 follow it. It builds on `dcd4422` (five-role verification),

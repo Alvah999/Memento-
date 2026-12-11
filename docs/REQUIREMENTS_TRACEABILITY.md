@@ -207,3 +207,37 @@ not retroactively notify a removed collaborator beyond the history row. Workload
 each person's open task count and estimated hours from the loaded project scope, not a
 cross-project capacity model. Client users remain outside the workspace and cannot receive task
 assignments.
+
+## Batch 07 remaining business policies
+
+Implemented 2026-12-11 in
+`supabase/migrations/20261211110000_batch7_remaining_business_policies.sql`, plus the existing
+SPA surfaces. Additive only: `ledger_entries.project_id` becomes nullable behind a scope check,
+`purchase_requests` gains `receipt_expires_at`/`receipt_expired_at`, `kpi_snapshot_corrections` is
+new, and the replaced RPCs keep their signatures. Existing rows, history and the Ventura reference
+are untouched.
+
+| # | Approved requirement | State | Acceptance evidence |
+| --- | --- | --- | --- |
+| 1 | General expenses | Met | `rpc_post_general_expense`/`rpc_general_expenses` store and list org-wide expenses with AAL2, Manager+ roles, idempotent replay and an audit row; `Finance.tsx` adds the "Ерөнхий зардал" form and recent-list panel |
+| 2 | CEO-only purchase approval | Met | `rpc_purchase_transition` lets the CEO decide `submitted`; `can_forward` is false and forwarding raises `insufficient_privilege`; the business-ops E2E submits as Employee, sees no Manager forward control and approves as CEO |
+| 3 | Financial privacy | Met | `workspace_receipt_access` grants reads to CEO/SA at AAL2 and the recording Manager only; `rpc_purchase_workspace` withholds `receipt_path` from other readers and `Equipment.tsx` gates the open button on `can_view_receipt` |
+| 4 | Manager receipt verification | Met | The recording Manager keeps upload (`can_upload`) and verify (`can_verify`) inside `workspace_finance_scope`; verify requires the stored evidence and bumps the version |
+| 5 | Seven-day unsubmitted receipt expiration | Met | Recording sets `receipt_expires_at`; `rpc_expire_abandoned_receipts` deletes the evidence, returns the request to `approved`, stamps `receipt_expired_at` and audits `purchase.receipt_expired`; pg_cron schedules it hourly when available; the smoke runs it twice to prove idempotency |
+| 6 | Durable asset registration | Met | Posting a durable classification still inserts one `equipment_assets` row and one ledger expense; the Equipment record form keeps the metadata fields and classification select |
+| 7 | Duplicate prevention | Met | `guard_equipment_asset_duplicates` rejects a duplicate non-archived serial or registration number prospectively; the smoke asserts the second insert fails |
+| 8 | Consumables as expenses | Met | A consumable classification posts the ledger expense and no asset row; the smoke asserts both shapes |
+| 9 | External rentals disabled | Met | `rpc_record_external_rental` always raises `external_rentals_disabled`, `rpc_configure_purchasing` rejects `p_external = true`, and `rpc_purchase_workspace` returns `external_enabled = false` and no rentals |
+| 10 | Verified Ventura KPI formulas | Met | The formula functions are unchanged; team/personal/history reads only change who may read them |
+| 11 | Employee-only personal visibility | Met | `rpc_kpi_workspace` returns the caller's own snapshot only; employees cannot read `rpc_kpi_team` |
+| 12 | Authorized CEO/Super Admin access | Met | `rpc_kpi_team` and `can_read_team` are role-bound to CEO/Super Admin regardless of `kpi.team.read`; the attendance smoke proves Manager `forbidden` |
+| 13 | Frozen historical results | Met | `kpi_monthly_snapshots` rows are never updated; corrections live in the append-only `kpi_snapshot_corrections` table |
+| 14 | Audited corrections | Met | `rpc_kpi_correct` (CEO/SA + AAL2) records actor, reason, previous and new values and an audit row; `rpc_kpi_history` applies the latest correction; `rpc_kpi_corrections` lists them |
+| 15 | Role boundaries | Met | Batch 06 attendance role binding plus Batch 07 KPI, finance and purchasing role binding; the SQL smokes assert Manager/Employee denials |
+| 16 | Mandatory signup MFA and verified session reuse | Met (unchanged) | Existing signup enrollment gate, `signInWithMfa` and `mfa-assurance-smoke.mjs`; the repaired local edge runtime lets the admin recovery E2E complete with the same authenticator |
+| 17 | Protected-action security | Met (unchanged) | `require_privileged_mfa` still runs before every new RPC; the E2E proves AAL2 recovery and session revocation |
+| 18 | Reproducible Super Admin password-reset test environment | Met | `supabase/functions/.env.example` documents the local `APP_URL`; with `APP_URL=http://127.0.0.1:5173` the admin recovery E2E passes on the local stack |
+
+**Preserved Batch 06.5 behaviour.** Overlays, date formatting, Kanban, Gantt, Calendar
+drag-and-drop and individual task assignment are unchanged by Batch 07; the full local Playwright
+suite covers them again after integration.

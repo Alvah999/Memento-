@@ -1,5 +1,50 @@
 # Progress Log
 
+## 2026-12-11 (UTC) — Batch 07 remaining business policies
+
+- **Scope.** Implemented the remaining owner-approved Finance, Purchasing, Equipment, KPI,
+  permission/MFA and password-reset-environment items in one additive migration,
+  `supabase/migrations/20261211110000_batch7_remaining_business_policies.sql`, plus the existing
+  SPA surfaces. No table or row was dropped or rewritten; existing history, the Ventura reference,
+  `main` and Singapore were untouched.
+- **Finance.** General expenses are organization-wide, Manager+/AAL2, idempotent and audited
+  (`rpc_post_general_expense`, `rpc_general_expenses`) and appear in the Finance page. Financial
+  evidence is readable by CEO/Super Admin at AAL2 and by the Manager who recorded the upload;
+  `rpc_purchase_workspace` withholds `receipt_path` from other readers.
+- **Purchasing and equipment.** The CEO decides `submitted` requests directly and forwarding is
+  refused. Recording starts a seven-day `receipt_expires_at`; the audited, idempotent
+  `rpc_expire_abandoned_receipts` deletes the unsubmitted evidence, returns the request to
+  `approved` and stamps `receipt_expired_at` (pg_cron hourly when available). External rentals are
+  permanently disabled. A trigger rejects prospective duplicate serial or registration numbers on
+  non-archived assets; consumables remain expenses.
+- **KPI.** Ventura formulas are unchanged. Team reads are CEO/Super Admin only regardless of the
+  `kpi.team.read` permission; employees read only their own snapshot. `kpi_snapshot_corrections` is
+  append-only with actor, reason and before/after values, and `rpc_kpi_history` applies the latest
+  correction without rewriting the snapshot.
+- **Password-recovery environment.** Documented `supabase/functions/.env.example` with
+  `APP_URL=http://127.0.0.1:5173`; the `.env` copy stays gitignored. The local stack was restarted
+  with the Edge Runtime, `APP_URL` was confirmed inside the running container, and the previously
+  failing `admin-user-ops` password-recovery E2E passed individually in 15.4 s.
+- **Execution.** All nine SQL smokes passed under `psql -X -v ON_ERROR_STOP=1`, including
+  `batch7_business_policies_smoke.sql`. After applying the documented synthetic
+  `tests/e2e/seed.sql` reset, the full Playwright suite passed **17 of 17 in 3.4 min** with zero
+  console, page or unexpected HTTP errors. `npm run build` typechecked and built cleanly (existing
+  chunk-size warning only). Django passed 63 tests in 15.0 s; the RBAC authorization script passed
+  14 cases, the Python matrix passed, and the MFA assurance smoke passed.
+- **Test-fixture adjustments.** The first full run had three test-side failures, all fixed without
+  changing application behaviour: the new "Ерөнхий зардал" form made the finance spec's
+  `input[name="category"]` locator ambiguous (now scoped to the "Зардал" heading); the equipment
+  spec reused the constant registration `REG-TEST`, which the new duplicate guard correctly
+  rejects (now unique per run); and the attendance spec expects a fresh seeded day (same-day
+  reruns leave an overtime declaration), so the documented seed reset precedes a full run.
+- **Migration count.** The ledger holds 108 applied versions, the last being `20261211110000`.
+  Singapore has 85, so the pending release set is 23. Release documents were reconciled from
+  107/22 to 108/23.
+- **Batch 07 GO for the tested local workflows.** Production remains gated: no `main` merge, no
+  Singapore change and no promotion. Still open: numeric geofence parameters, the attendance
+  policy per environment, general-expense scope confirmation, purchase-ceiling handling, the lunar
+  holiday source, self-approval/escalation rules and visual signoff (D1).
+
 ## 2026-12-11 (UTC) — Batch 06.5 employee-specific task assignment
 
 - **Scope.** Implemented the approved manager, employee, monitoring and CEO-review workflows in one additive migration, `supabase/migrations/20261211100000_batch65_task_assignment.sql`. Existing tasks, assignments, projects and notifications keep their rows and history; new columns are defaulted, a new append-only `task_assignment_events` table records history, and the changed RPCs are supersets of their previous signatures. The MEMENTOS layout, navigation and Ventura were not modified.

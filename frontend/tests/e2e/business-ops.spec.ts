@@ -64,7 +64,9 @@ test("manager records income and expense with one ledger entry per operation", a
     await page.goto("/finance");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
 
-    const form = page.locator("form.card").filter({ has: page.locator('input[name="category"]') });
+    const form = page.locator("form.card").filter({
+      has: page.getByRole("heading", { name: "Зардал", exact: true }),
+    });
     await expect(form).toBeVisible({ timeout: 20_000 });
     await expect(form.locator('select[name="project"] option').filter({ hasText: SEED.project })).toHaveCount(1);
     await form.locator('select[name="project"]').selectOption({ label: SEED.project });
@@ -772,7 +774,7 @@ test("manager edits equipment metadata and persists reservation drag, resize and
     await createAsset.locator('input[name="category"]').fill("Video");
     await createAsset.locator('input[name="purpose"]').fill("On-location capture");
     await createAsset.locator('input[name="serial_number"]').fill(`SN-${Date.now()}`);
-    await createAsset.locator('input[name="registration_number"]').fill("REG-TEST");
+    await createAsset.locator('input[name="registration_number"]').fill(`REG-${Date.now()}`);
     await createAsset.locator('input[name="value"]').fill("15000.25");
     await createAsset.getByRole("button", { name: "Add asset", exact: true }).click();
     const assetRow = page.locator(".mementos-widget-list form").filter({
@@ -897,14 +899,15 @@ test("employee requests a purchase and the manager records, uploads, verifies, a
     await manager.page.goto(`/equipment?expenses=${SEED.projectId}`);
     const managerRow = purchaseRow(manager.page, item);
     await expect(managerRow).toContainText("Submitted", { timeout: 20_000 });
-    await managerRow.getByRole("button", { name: "Forward to CEO", exact: true }).click();
-    await expect(managerRow).toContainText("Forwarded", { timeout: 20_000 });
+    // Approved policy: the CEO decides directly, so managers are never offered forwarding.
+    await expect(managerRow.getByRole("button", { name: "Forward to CEO", exact: true })).toHaveCount(0);
+    await expect(managerRow.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
 
     ceo = await openStaffPage(browser, USERS.ceo);
     Object.assign(ceoObserved, observe(ceo.page));
     await ceo.page.goto(`/equipment?expenses=${SEED.projectId}`);
     const ceoRow = purchaseRow(ceo.page, item);
-    await expect(ceoRow).toContainText("Forwarded", { timeout: 20_000 });
+    await expect(ceoRow).toContainText("Submitted", { timeout: 20_000 });
     await ceoRow.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(ceoRow).toContainText("Approved", { timeout: 20_000 });
     expectCleanNetwork(ceoObserved);

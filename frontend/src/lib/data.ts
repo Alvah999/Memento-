@@ -8,6 +8,7 @@ import {
   supabaseDecideApproval,
   supabaseDirectoryClients,
   supabaseFinanceSummary,
+  supabaseGeneralExpenses,
   supabaseListChats,
   supabaseListMessages,
   supabaseListNotifications,
@@ -18,6 +19,7 @@ import {
   supabaseOrganizationSettings,
   supabasePortalFeedback,
   supabasePortalSummary,
+  supabasePostGeneralExpense,
   supabasePostLedger,
   supabaseReportTable,
   supabaseSendMessage,
@@ -30,6 +32,7 @@ import {
   type CrmBrandRow,
   type DirectoryClient,
   type FinanceSummary,
+  type GeneralExpenseRow,
   type NotificationRow,
   type PortalSummary,
 } from "./supabase/modules";
@@ -114,6 +117,7 @@ export type {
   DashboardSummary,
   DirectoryClient,
   FinanceSummary,
+  GeneralExpenseRow,
   NotificationRow,
   PersonRow,
   PortalSummary,
@@ -192,6 +196,34 @@ export async function postLedgerEntry(input: {
       note: input.note,
       category: input.category,
     },
+  });
+}
+
+// Organization-level expenses are a Supabase-only policy in this batch; the Django backend has no
+// equivalent endpoint, so the Finance page only offers the section when this returns true.
+export function supportsGeneralExpenses(): boolean {
+  return dataBackend() === "supabase";
+}
+
+export async function listGeneralExpenses(months = 12): Promise<GeneralExpenseRow[]> {
+  if (dataBackend() === "supabase") return supabaseGeneralExpenses(months);
+  return [];
+}
+
+export async function postGeneralExpense(input: {
+  amount: FormDataEntryValue | null;
+  date: FormDataEntryValue | null;
+  category?: FormDataEntryValue | null;
+  note?: FormDataEntryValue | null;
+  idempotencyKey?: string;
+}): Promise<void> {
+  if (dataBackend() !== "supabase") throw new Error("Ерөнхий зардал нь Supabase горимд л бүртгэгдэнэ.");
+  await supabasePostGeneralExpense({
+    amount: String(input.amount ?? ""),
+    happenedOn: String(input.date ?? ""),
+    category: String(input.category ?? ""),
+    note: String(input.note ?? ""),
+    idempotencyKey: input.idempotencyKey,
   });
 }
 

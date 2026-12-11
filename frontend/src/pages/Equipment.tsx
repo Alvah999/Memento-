@@ -64,7 +64,7 @@ function PurchaseRow({ row, words, pending, mutate, policy }: {
       {action(row.can_forward, "forward", words.forward)}
       {action(row.can_decide, "approve", words.approve)}
       {action(row.can_decide, "return", words.return)}
-      {row.receipt_path && !row.can_upload && <button type="button" className="btn" disabled={pending} onClick={() =>
+      {row.can_view_receipt && row.receipt_path && <button type="button" className="btn" disabled={pending} onClick={() =>
         void mutate(async () => setUrl(await purchaseReceiptUrl(row.receipt_path!)))}>{words.open}</button>}
       {url && <a href={url} target="_blank" rel="noreferrer">{words.receipt}</a>}
       {action(row.can_verify, "verify", words.verify)}

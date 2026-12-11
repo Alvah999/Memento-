@@ -830,6 +830,36 @@ export async function supabasePostLedger(input: {
   });
 }
 
+export type GeneralExpenseRow = {
+  id: string;
+  amount: number;
+  happened_on: string;
+  category: string;
+  note: string;
+  created_at: string;
+  created_by: string;
+};
+
+export function supabaseGeneralExpenses(months = 12): Promise<GeneralExpenseRow[]> {
+  return callRpc<GeneralExpenseRow[]>("rpc_general_expenses", { p_months: months });
+}
+
+export async function supabasePostGeneralExpense(input: {
+  amount: number | string;
+  happenedOn: string;
+  category?: string;
+  note?: string;
+  idempotencyKey?: string;
+}): Promise<string> {
+  return callRpc<string>("rpc_post_general_expense", {
+    p_amount: Number(input.amount),
+    p_happened_on: input.happenedOn,
+    p_category: input.category || "",
+    p_note: input.note || "",
+    p_idempotency_key: input.idempotencyKey || undefined,
+  });
+}
+
 export type NotificationRow = {
   id: string;
   kind: string;

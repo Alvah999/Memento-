@@ -1,33 +1,49 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { mnt } from "../api";
 import { useBrand } from "../brand";
-import { getFinanceSummary, postLedgerEntry, type FinanceSummary } from "../lib/data";
+import {
+  getFinanceSummary,
+  listGeneralExpenses,
+  postGeneralExpense,
+  postLedgerEntry,
+  supportsGeneralExpenses,
+  type FinanceSummary,
+  type GeneralExpenseRow,
+} from "../lib/data";
 import { mn, payLabel } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { useLocale } from "../lib/i18n";
 
 type Row = FinanceSummary["projects"][number];
+type EntryForm = "payments" | "expenses" | "general";
 
 export function FinancePage() {
   const { me, toast } = useApp();
   const { matches, matchesId, isAll } = useBrand();
   const { locale, t } = useLocale();
   const permitted = Boolean(me?.permissions.finance);
+  const generalEnabled = permitted && supportsGeneralExpenses()
+    && ["manager", "ceo", "super_admin"].includes(me?.role ?? "");
   const [rows, setRows] = useState<Row[]>([]);
   const [totals, setTotals] = useState<FinanceSummary["totals"] | null>(null);
+  const [general, setGeneral] = useState<GeneralExpenseRow[]>([]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const sending = useRef(false);
-  const attempts = useRef<Partial<Record<"payments" | "expenses", { signature: string; id: string }>>>({});
+  const attempts = useRef<Partial<Record<EntryForm, { signature: string; id: string }>>>({});
   async function load() {
-    const data = await getFinanceSummary();
+    const [data, expenses] = await Promise.all([
+      getFinanceSummary(),
+      generalEnabled ? listGeneralExpenses() : Promise.resolve([]),
+    ]);
     setRows(data.projects);
     setTotals(data.totals);
+    setGeneral(expenses);
   }
   useEffect(() => {
     if (!permitted) return;
     load().catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
-  }, [permitted]);
+  }, [permitted, generalEnabled]);
   const visible = useMemo(() => rows.filter((row) => row.project.brand.id
     ? matchesId(row.project.brand.id) : matches(row.project.brand.name)), [rows, matches, matchesId]);
   const writable = visible.filter((row) => !row.project.archived);
@@ -63,6 +79,30 @@ export function FinancePage() {
       formElement.reset();
       toast(mn.toast.saved);
       await load();
+    } catch (error) { catchError(error, toast); }
+    finally { sending.current = false; setPending(false); }
+  }
+
+  async function submitGeneral(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current || !generalEnabled) return;
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const entry = {
+      amount: form.get("amount"), date: form.get("date"), note: form.get("note"), category: form.get("category"),
+    };
+    const signature = JSON.stringify(entry);
+    const attempt = attempts.current.general?.signature === signature
+      ? attempts.current.general! : { signature, id: crypto.randomUUID() };
+    attempts.current.general = attempt;
+    sending.current = true;
+    setPending(true);
+    try {
+      await postGeneralExpense({ ...entry, idempotencyKey: attempt.id });
+      delete attempts.current.general;
+      formElement.reset();
+      toast(mn.toast.saved);
+      setGeneral(await listGeneralExpenses());
     } catch (error) { catchError(error, toast); }
     finally { sending.current = false; setPending(false); }
   }
@@ -120,6 +160,37 @@ export function FinancePage() {
           <button className="btn" type="submit" disabled={pending || !writable.length}>Бүртгэх</button>
         </form>
       </div>
+      {generalEnabled && (
+        <div className="grid-2" style={{ marginTop: 16 }}>
+          <form className="card" onSubmit={submitGeneral} style={{ display: "grid", gap: 8 }}>
+            <h2>Ерөнхий зардал</h2>
+            <p className="muted" style={{ margin: 0 }}>Төсөлд хамаарахгүй зардлыг энд бүртгэнэ.</p>
+            <input name="amount" type="number" min="0.01" step="0.01" required placeholder="Дүн" />
+            <input name="date" type="date" required />
+            <input name="category" placeholder="Ангилал" defaultValue="Оффис" />
+            <input name="note" placeholder="Тайлбар" />
+            <button className="btn" type="submit" disabled={pending}>Бүртгэх</button>
+          </form>
+          <div className="card table-wrap">
+            <h2>Сүүлийн ерөнхий зардал</h2>
+            <table>
+              <thead><tr><th>Огноо</th><th>Ангилал</th><th>Тайлбар</th><th>Дүн</th><th>Бүртгэсэн</th></tr></thead>
+              <tbody>
+                {general.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.happened_on}</td>
+                    <td>{row.category || "—"}</td>
+                    <td>{row.note || "—"}</td>
+                    <td>{mnt(String(row.amount))}</td>
+                    <td>{row.created_by}</td>
+                  </tr>
+                ))}
+                {general.length === 0 && <tr><td colSpan={5} className="empty">Бүртгэл байхгүй</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       </>}
     </div>
   );

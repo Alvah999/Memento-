@@ -620,11 +620,19 @@ begin
     failures := failures || ('KPI history missing the computed month: ' || hist::text);
   end if;
 
-  -- Team KPI stays permission-configured (Batch 05 conflict, not part of Batch 06).
+  -- Team KPI is role-bound from Batch 07: CEO and Super Admin only, whatever the permission grid says.
   update public.role_permissions set allowed = true
     where organization_id = org and role = 'manager' and permission = 'kpi.team.read';
   perform set_config('request.jwt.claims',
     json_build_object('sub', mgr, 'aal', 'aal2', 'role', 'authenticated')::text, true);
+  begin
+    perform public.rpc_kpi_team(date_trunc('month', w2)::date);
+    failures := failures || 'a permitted manager still read the team KPI'::text;
+  exception when others then
+    if sqlerrm <> 'forbidden' then failures := failures || ('manager team KPI: excluded with ' || sqlerrm); end if;
+  end;
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', ceo, 'aal', 'aal2', 'role', 'authenticated')::text, true);
   team := public.rpc_kpi_team(date_trunc('month', w2)::date);
   if not (team->>'active')::boolean then
     failures := failures || ('team KPI was inactive: ' || team::text);
@@ -650,7 +658,7 @@ begin
       (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '10:00') at time zone 'Asia/Ulaanbaatar','clock_in',false),
       (gen_random_uuid(),org,emp2,pol,closed_day,(closed_day + time '19:00') at time zone 'Asia/Ulaanbaatar','overtime_start',false),
       (old_out,org,emp2,pol,closed_day,(closed_day + time '20:30') at time zone 'Asia/Ulaanbaatar','clock_out',false);
-  perform set_config('request.jwt.claims', json_build_object('sub',mgr,'aal','aal2','role','authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub',ceo,'aal','aal2','role','authenticated')::text, true);
   team := public.rpc_kpi_team(closed_month);
   select m into frozen from jsonb_array_elements(team->'members') m where m->>'user_id' = emp2::text;
   if frozen is null then raise exception 'team snapshot is missing its tracked employee'; end if;

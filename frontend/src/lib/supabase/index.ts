@@ -26,6 +26,8 @@ export {
   supabaseCreateCalendarEvent,
   supabaseReportTable,
   supabasePostLedger,
+  supabaseGeneralExpenses,
+  supabasePostGeneralExpense,
   supabaseListNotifications,
   supabaseMarkNotificationsRead,
   supabaseCrmBrands,

@@ -36,6 +36,7 @@ export type EquipmentWorkspace = {
 export type PurchaseRequest = {
   id: string; project_id: string; brand_id: string; item: string; estimate: number; reason: string; status: string;
   version: number; receipt_path?: string | null; actual?: number | null;
+  can_view_receipt: boolean;
   can_upload: boolean; can_forward: boolean; can_decide: boolean; can_record: boolean; can_verify: boolean; can_post: boolean;
 };
 export type PurchaseWorkspace = {

@@ -326,7 +326,7 @@ begin
   perform public.rpc_change_equipment_booking(booking,2,p_cancel => true);
   perform public.rpc_book_equipment(gen_random_uuid(),project_a,array[asset_a],slot_start + interval '3 hours',slot_start + interval '5 hours');
 
-  -- Purchasing follows the assignee/manager/CEO chain, and incomplete evidence cannot advance.
+  -- Purchasing is a direct CEO decision: managers record and upload, and incomplete evidence cannot advance.
   perform set_config('request.jwt.claims', json_build_object('sub',su,'aal','aal2','role','authenticated')::text, true);
   perform public.rpc_configure_purchasing(100,false,'{"fixture-kit":"durable"}'::jsonb);
   perform set_config('request.jwt.claims', json_build_object('sub',emp_a,'aal','aal2','role','authenticated')::text, true);
@@ -350,45 +350,43 @@ begin
     raise exception 'manager was allowed to assign their own brands';
   exception when insufficient_privilege then null;
   end;
-  perform public.rpc_purchase_transition(purchase,1,'forward');
-  perform public.rpc_purchase_transition(returned_purchase,1,'forward');
   begin
     perform public.rpc_purchase_transition(purchase,1,'forward');
-    raise exception 'duplicate forwarding was accepted';
-  exception when serialization_failure then null;
+    raise exception 'a manager forwarded a purchase instead of a direct CEO decision';
+  exception when insufficient_privilege then null;
   end;
   perform set_config('request.jwt.claims', json_build_object('sub',ceo,'aal','aal2','role','authenticated')::text, true);
-  perform public.rpc_purchase_transition(purchase,2,'approve');
+  perform public.rpc_purchase_transition(purchase,1,'approve');
   begin
-    perform public.rpc_purchase_transition(returned_purchase,2,'approve');
+    perform public.rpc_purchase_transition(returned_purchase,1,'approve');
     raise exception 'estimate above the synthetic ceiling was approved';
   exception when invalid_parameter_value then
     if sqlerrm <> 'purchase_limit' then raise; end if;
   end;
-  perform public.rpc_purchase_transition(returned_purchase,2,'return');
+  perform public.rpc_purchase_transition(returned_purchase,1,'return');
   perform set_config('request.jwt.claims', json_build_object('sub',mgr_a,'aal','aal2','role','authenticated')::text, true);
   begin
-    perform public.rpc_purchase_transition(returned_purchase,3,'record',30,current_date);
+    perform public.rpc_purchase_transition(returned_purchase,2,'record',30,current_date);
     raise exception 'returned request became a purchase';
   exception when insufficient_privilege then null;
   end;
-  res := public.rpc_purchase_transition(purchase,3,'record',50,current_date,'fixture-kit');
+  res := public.rpc_purchase_transition(purchase,2,'record',50,current_date,'fixture-kit');
   evidence_path := res->>'receipt_path';
   begin
-    perform public.rpc_purchase_transition(purchase,4,'finalize');
+    perform public.rpc_purchase_transition(purchase,3,'finalize');
     raise exception 'purchase finalized without a receipt';
   exception when invalid_parameter_value then
     if sqlerrm <> 'receipt_missing' then raise; end if;
   end;
   begin
-    perform public.rpc_purchase_transition(purchase,4,'post');
+    perform public.rpc_purchase_transition(purchase,3,'post');
     raise exception 'unverified purchase posted to the ledger';
   exception when insufficient_privilege then null;
   end;
   insert into storage.objects(bucket_id,name) values ('finance-evidence',evidence_path);
-  perform public.rpc_purchase_transition(purchase,4,'finalize');
-  perform public.rpc_purchase_transition(purchase,5,'verify');
-  posted := public.rpc_purchase_transition(purchase,6,'post');
+  perform public.rpc_purchase_transition(purchase,3,'finalize');
+  perform public.rpc_purchase_transition(purchase,4,'verify');
+  posted := public.rpc_purchase_transition(purchase,5,'post');
   if not posted @> public.rpc_purchase_transition(purchase,6,'post') or posted->>'ledger_id' is null
      or (select count(*) from public.ledger_entries where project_id = project_a and idempotency_key = 'purchase:' || purchase) <> 1
      or (select count(*) from public.equipment_assets where id = purchase and brand_id = brand_a) <> 1 then
