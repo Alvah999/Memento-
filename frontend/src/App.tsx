@@ -561,7 +561,7 @@ function Shell() {
                     onClick={() => {
                       onSearch("");
                       if (hit.kind === "brand") navigate(`/brands/${hit.id}`);
-                      if (hit.kind === "project") navigate(`/projects/${hit.id}`);
+                      if (hit.kind === "project") navigate(`/projects?project=${hit.id}`);
                       if (hit.kind === "task") navigate(`/tasks?task=${hit.id}`);
                     }}
                   >

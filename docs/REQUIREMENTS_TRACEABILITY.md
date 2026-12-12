@@ -241,3 +241,15 @@ are untouched.
 **Preserved Batch 06.5 behaviour.** Overlays, date formatting, Kanban, Gantt, Calendar
 drag-and-drop and individual task assignment are unchanged by Batch 07; the full local Playwright
 suite covers them again after integration.
+
+## Batch 06.6 projects and tasks
+
+| Requirement | State | Evidence |
+| --- | --- | --- |
+| In-place project and task overlays | Implemented, browser NOT TESTED | `WorkspaceOverlay`, `?project=` on Projects, dashboard and calendar. `/projects/:id` remains. |
+| Expense budget separate from contract revenue | Implemented, SQL NOT TESTED | `20261212120000_batch66_expense_budget.sql` adds `expense_budget` and points `proposed_budget` at it. |
+| YY.MM.DD display | Implemented, browser NOT TESTED | `formatYyMmDd` / `formatYyMmDdTime`. Date inputs stay ISO. Unit test covers `26.12.12` and the Ulaanbaatar shift. |
+| Project Kanban legal moves | Implemented, browser NOT TESTED | Drop opens the overlay and does not call the lifecycle RPC. |
+| Month-day Gantt | Implemented, browser NOT TESTED | Year and month selects, day numbers, body and edge drag via `TimelineRangeBar`. |
+| Calendar start/finish and task spans | Logic PASS, browser NOT TESTED | `frontend/tests/batch66-schedule.test.ts` 5/5. Playwright calendar spec added and not run. |
+| Full regression and visual signoff | NOT TESTED | No local database in this environment. Production remains NO-GO. |

@@ -46,6 +46,7 @@ export const label = {
   profit: "Ашиг",
   expense: "Зардал",
   contract: "Гэрээ",
+  expenseBudget: "Санал болгосон зардал (MNT)",
   received: "Төлсөн",
   members: "Гишүүн",
   all: "Бүгд",

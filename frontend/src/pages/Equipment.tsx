@@ -8,6 +8,7 @@ import { listProjects, type ProjectListRow } from "../lib/data";
 import { useLocale } from "../lib/i18n";
 import { callRpc } from "../lib/supabase/rpc";
 import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
+import { formatYyMmDdTime } from "../lib/displayDate";
 import { equipmentData, purchaseData, purchaseReceiptUrl, saveEquipmentAsset, uploadPurchaseReceipt, type EquipmentBooking, type EquipmentWorkspace, type PurchaseRequest, type PurchaseWorkspace } from "../lib/workspace";
 
 const copy = {
@@ -259,7 +260,7 @@ export function EquipmentPage() {
         }}><PeriodFields words={words} start={row.starts_at} end={row.ends_at} />
           <button className="btn" disabled={pending}>{words.save}</button>
           <button className="btn" type="button" disabled={pending} onClick={() => void bookingUpdate(row)}>{words.cancel}</button>
-        </form> : <p>{inputDate(row.starts_at)} – {inputDate(row.ends_at)} {row.cancelled_at && words.cancelled}</p>}
+        </form> : <p>{formatYyMmDdTime(row.starts_at)} – {formatYyMmDdTime(row.ends_at)} {row.cancelled_at && words.cancelled}</p>}
       </div>)}
     </section></>}
     <section className="panel-surface workspace-history">
@@ -280,7 +281,7 @@ export function EquipmentPage() {
         <label>{words.vendor}<input name="vendor" required /></label><PeriodFields words={words} />
         <label>{words.total}<input type="number" name="total" min="0.01" step="0.01" required /></label>
       </Composer>}
-      {rentals.map((rental) => <div key={rental.id}>{rental.vendor} · {inputDate(rental.starts_at)} – {inputDate(rental.ends_at)} · {rental.total.toLocaleString()}</div>)}
+      {rentals.map((rental) => <div key={rental.id}>{rental.vendor} · {formatYyMmDdTime(rental.starts_at)} – {formatYyMmDdTime(rental.ends_at)} · {rental.total.toLocaleString()}</div>)}
     </section>}
     </>}
   </div>;

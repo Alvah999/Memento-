@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { formatYyMmDdTime } from "../../lib/displayDate";
 import { createPortal } from "react-dom";
 import {
   NavLink,
@@ -275,7 +276,7 @@ function OverviewPanel({ board, t }: { board: Board; t: (k: string) => string })
                     title={row.success ? "ok" : "fail"}
                   />
                 </td>
-                <td>{new Date(row.created_at).toLocaleString()}</td>
+                <td>{formatYyMmDdTime(row.created_at)}</td>
               </tr>
             ))}
             {board.recent_login_attempts.length === 0 && (
@@ -1077,7 +1078,7 @@ function FilesPanel({ toast, t }: { toast: (text: string, bad?: boolean) => void
               <td>{String(row.name ?? "—")}</td>
               <td>{String(row.mime ?? "—")}</td>
               <td>{String(row.size ?? "—")}</td>
-              <td>{row.created_at ? new Date(String(row.created_at)).toLocaleString() : "—"}</td>
+              <td>{row.created_at ? formatYyMmDdTime(String(row.created_at)) : "—"}</td>
             </tr>
           ))}
           {rows.length === 0 && (
@@ -1111,7 +1112,7 @@ function ActivityPanel({ board, t }: { board: Board; t: (k: string) => string })
             <tr key={row.id}>
               <td>{row.action}</td>
               <td>{row.message || row.entity_type}</td>
-              <td>{new Date(row.created_at).toLocaleString()}</td>
+              <td>{formatYyMmDdTime(row.created_at)}</td>
             </tr>
           ))}
           {board.recent_login_attempts.map((row) => (
@@ -1120,7 +1121,7 @@ function ActivityPanel({ board, t }: { board: Board; t: (k: string) => string })
               <td>
                 {row.email} · {row.success ? "ok" : "fail"}
               </td>
-              <td>{new Date(row.created_at).toLocaleString()}</td>
+              <td>{formatYyMmDdTime(row.created_at)}</td>
             </tr>
           ))}
           {audit.length === 0 && board.recent_login_attempts.length === 0 && (

@@ -5,6 +5,7 @@ import { useLocale } from "../lib/i18n";
 import { dataBackend, getSupabase } from "../lib/supabase/client";
 import { mapSupabaseError } from "../lib/supabase/errors";
 import { callRpc } from "../lib/supabase/rpc";
+import { formatYyMmDdTime } from "../lib/displayDate";
 
 type TrashRow = { id: string; name: string; trashed_at: string };
 type AuditRow = { id: string; action: string; message: string; actor?: string; created_at: string };
@@ -25,10 +26,8 @@ const labels = {
   },
 };
 
-function displayDate(value: string, lang: "en" | "mn") {
-  return new Intl.DateTimeFormat(lang, {
-    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ulaanbaatar",
-  }).format(new Date(value));
+function displayDate(value: string, _lang: "en" | "mn") {
+  return formatYyMmDdTime(value);
 }
 
 export function MaterialTrashPage() {

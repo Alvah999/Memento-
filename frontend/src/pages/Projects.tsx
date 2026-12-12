@@ -1,5 +1,5 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, Columns3, GanttChart, List, Search } from "lucide-react";
 import { mnt } from "../api";
 import { useBrand } from "../brand";
@@ -14,7 +14,9 @@ import {
   listDeliverableSubmissions,
   listDirectoryPeople,
   listProjects,
+  listTasks,
   removeProjectMember,
+  patchTaskDates,
   runProjectAction,
   submitProjectCompletion,
   updateProjectSchedule,
@@ -36,7 +38,12 @@ import { getAssignmentSummary, type AssignmentSummary } from "../lib/projectInta
 import { ProjectIntakeForm } from "../components/ProjectIntakeForm";
 import { InlineField } from "../components/InlineField";
 import { shiftRange, TimelineRangeBar, type Schedule } from "../components/TimelineRangeBar";
+import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
+import { TaskDrawer } from "./Tasks";
 import { projects as projectsI18n } from "../lib/i18n/mn/projects";
+import { formatYyMmDd } from "../lib/displayDate";
+import { clipToMonth, monthLength, projectMilestones, readableInk, taskCoversDay } from "../lib/calendarOccupancy";
+import type { Me } from "../api";
 
 type Project = {
   id: string;
@@ -98,19 +105,17 @@ function timelineRange(rows: Project[]) {
   return { min: min - 86400000, max: max + 86400000 };
 }
 
-function formatDay(ms: number) {
-  const d = new Date(ms);
-  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
-}
+const PROJECT_MOVES: Record<string, string[]> = {
+  planned: ["in_progress", "revision"],
+  in_progress: ["review"],
+  review: ["revision", "done"],
+  revision: ["review"],
+};
 
-function ganttTicks(min: number, max: number) {
-  const span = Math.max(max - min, 86400000);
-  const step = span > 86400000 * 90 ? 86400000 * 14 : span > 86400000 * 45 ? 86400000 * 7 : 86400000 * 3;
-  const ticks: { left: string; label: string }[] = [];
-  for (let t = min; t <= max; t += step) {
-    ticks.push({ left: `${((t - min) / span) * 100}%`, label: formatDay(t) });
-  }
-  return ticks;
+function legalProjectMove(from: string, to: string, me: Me | null): boolean {
+  if (!PROJECT_MOVES[from]?.includes(to)) return false;
+  if (to === "review") return canUpdateSchedule(me);
+  return canApproveProject(me);
 }
 
 function sortProjects(list: Project[], sortKey: "due_date" | "name" | "status") {
@@ -130,25 +135,38 @@ function barStyle(row: Project, min: number, max: number) {
   return { left: `${left}%`, width: `${Math.min(100 - left, width)}%` };
 }
 
-function ProjectCalendarView({ rows, onMove }: { rows: Project[]; onMove?: (row: Project, dates: Schedule) => void }) {
+function ProjectCalendarView({
+  rows,
+  tasks,
+  canSchedule,
+  onOpen,
+  onOpenTask,
+  onMoveProject,
+  onMoveTask,
+}: {
+  rows: Project[];
+  tasks: { id: string; title: string; start_date?: string | null; due_date?: string | null; status: string; projectId: string }[];
+  canSchedule: boolean;
+  onOpen: (id: string) => void;
+  onOpenTask: (id: string) => void;
+  onMoveProject?: (row: Project, dates: Schedule) => void;
+  onMoveTask?: (taskId: string, dates: Schedule, previous: Schedule) => void;
+}) {
   const [cursor, setCursor] = useState(() => new Date());
-  const [dragging, setDragging] = useState<{ id: string; day: string } | null>(null);
+  const [dragging, setDragging] = useState<{ kind: "project" | "task"; id: string; day: string; milestone?: "start" | "finish" } | null>(null);
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const first = new Date(year, month, 1);
   const start = new Date(first);
   start.setDate(1 - first.getDay());
+  const colorOf = (projectId: string) => rows.find((row) => row.id === projectId)?.brand.color || "#5b3cc4";
   const cells = Array.from({ length: 42 }, (_, index) => {
     const date = new Date(start);
     date.setDate(start.getDate() + index);
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    const items = rows.filter((row) => {
-      const a = row.start_date || row.due_date;
-      const b = row.due_date || row.start_date;
-      if (!a || !b) return false;
-      return a <= key && b >= key;
-    });
-    return { date, key, inMonth: date.getMonth() === month, items };
+    const marks = rows.flatMap((row) => projectMilestones(row.start_date, row.due_date, key).map((milestone) => ({ row, milestone })));
+    const spans = tasks.filter((task) => taskCoversDay(task.start_date, task.due_date, key));
+    return { date, key, inMonth: date.getMonth() === month, marks, spans };
   });
 
   return (
@@ -168,26 +186,80 @@ function ProjectCalendarView({ rows, onMove }: { rows: Project[]; onMove?: (row:
             onDrop={(event) => {
               if (!dragging) return;
               event.preventDefault();
-              const project = rows.find((row) => row.id === dragging.id);
-              if (project?.start_date && project.due_date) {
-                const days = Math.round((dayMs(cell.key) - dayMs(dragging.day)) / 86400000);
-                onMove?.(project, shiftRange({ start: project.start_date, due: project.due_date }, "move", days));
+              if (dragging.kind === "project" && dragging.milestone) {
+                const project = rows.find((row) => row.id === dragging.id);
+                if (project?.start_date && project.due_date) {
+                  const next = dragging.milestone === "start"
+                    ? { start: cell.key, due: project.due_date }
+                    : { start: project.start_date, due: cell.key };
+                  onMoveProject?.(project, next);
+                }
+              } else if (dragging.kind === "task") {
+                const task = tasks.find((row) => row.id === dragging.id);
+                const taskStart = task?.start_date || task?.due_date;
+                const taskDue = task?.due_date || task?.start_date;
+                if (task && taskStart && taskDue) {
+                  const days = Math.round((dayMs(cell.key) - dayMs(dragging.day)) / 86400000);
+                  onMoveTask?.(task.id, shiftRange({ start: taskStart, due: taskDue }, "move", days), { start: taskStart, due: taskDue });
+                }
               }
               setDragging(null);
             }}>
             <b>{cell.date.getDate()}</b>
             <ul>
-              {cell.items.map((row) => (
-                <li key={row.id} title={row.name}>
-                  <Link to={`/projects/${row.id}`} draggable={Boolean(onMove && !row.archived && row.status !== "done")}
-                    onDragStart={(event) => {
-                      if (!onMove || row.archived || row.status === "done") return;
-                      event.dataTransfer.setData("text/plain", row.id);
-                      setDragging({ id: row.id, day: cell.key });
-                    }}
-                    onDragEnd={() => setDragging(null)}>{row.name}</Link>
-                </li>
-              ))}
+              {cell.marks.map(({ row, milestone }) => {
+                const color = row.brand.color || "#5b3cc4";
+                const movable = Boolean(onMoveProject && !row.archived && row.status !== "done");
+                return (
+                  <li key={`${row.id}-${milestone}`}>
+                    <button
+                      type="button"
+                      className="cal-chip"
+                      data-calendar-kind="project"
+                      data-milestone={milestone}
+                      data-calendar-title={row.name}
+                      aria-label={`${row.name} · ${milestone === "start" ? "эхлэл" : "төгсгөл"}`}
+                      draggable={movable}
+                      style={{ background: color, color: readableInk(color) }}
+                      onClick={() => onOpen(row.id)}
+                      onDragStart={(event) => {
+                        if (!movable) return;
+                        event.dataTransfer.setData("text/plain", row.id);
+                        setDragging({ kind: "project", id: row.id, day: cell.key, milestone });
+                      }}
+                      onDragEnd={() => setDragging(null)}
+                    >
+                      {milestone === "start" ? "Эхлэл" : "Төгсгөл"} · {row.name}
+                    </button>
+                  </li>
+                );
+              })}
+              {cell.spans.map((task) => {
+                const color = colorOf(task.projectId);
+                const movable = canSchedule && task.status !== "done";
+                return (
+                  <li key={task.id}>
+                    <button
+                      type="button"
+                      className="cal-chip is-task"
+                      data-calendar-kind="task"
+                      data-calendar-title={task.title}
+                      aria-label={task.title}
+                      draggable={movable}
+                      style={{ background: color, color: readableInk(color) }}
+                      onClick={() => onOpenTask(task.id)}
+                      onDragStart={(event) => {
+                        if (!movable) return;
+                        event.dataTransfer.setData("text/plain", task.id);
+                        setDragging({ kind: "task", id: task.id, day: cell.key });
+                      }}
+                      onDragEnd={() => setDragging(null)}
+                    >
+                      {task.title}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}
@@ -199,9 +271,10 @@ function ProjectCalendarView({ rows, onMove }: { rows: Project[]; onMove?: (row:
 export function ProjectsPage() {
   const { me, toast } = useApp();
   const t = useT();
-  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { matches, brand, isAll } = useBrand();
   const [rows, setRows] = useState<Project[]>([]);
+  const [tasks, setTasks] = useState<{ id: string; title: string; start_date?: string | null; due_date?: string | null; status: string; projectId: string }[]>([]);
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
@@ -214,6 +287,25 @@ export function ProjectsPage() {
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [sortKey, setSortKey] = useState<"due_date" | "name" | "status">("due_date");
+  const [dropColumn, setDropColumn] = useState<string | null>(null);
+  const [openTask, setOpenTask] = useState<string | null>(null);
+  const [ganttYear, setGanttYear] = useState(() => new Date().getFullYear());
+  const [ganttMonth, setGanttMonth] = useState(() => new Date().getMonth());
+  const closeGuard = useRef<() => boolean>(() => true);
+  const overlayId = params.get("project");
+
+  function openProject(id: string) {
+    const next = new URLSearchParams(params);
+    next.set("project", id);
+    setParams(next, { preventScrollReset: true });
+  }
+
+  function closeProject() {
+    if (!closeGuard.current()) return;
+    const next = new URLSearchParams(params);
+    next.delete("project");
+    setParams(next, { preventScrollReset: true, replace: true });
+  }
 
   async function load() {
     setLoading(true);
@@ -228,6 +320,19 @@ export function ProjectsPage() {
   }
 
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (view !== "calendar") return;
+    listTasks().then((listed) => {
+      setTasks(listed.map((row) => ({
+        id: row.id,
+        title: row.title,
+        start_date: row.start_date,
+        due_date: row.due_date,
+        status: row.status,
+        projectId: row.project.id || "",
+      })));
+    }).catch(() => setTasks([]));
+  }, [view, rows]);
   useEffect(() => {
     const now = new Date();
     const anchor = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -281,8 +386,9 @@ export function ProjectsPage() {
     if (showCompleted && view !== "list") return [...activeRows, ...completedRows];
     return activeRows;
   }, [statusFilter, completedRows, scoped, showCompleted, view, activeRows, sortKey]);
-  const range = useMemo(() => timelineRange(visible), [visible]);
-  const ticks = useMemo(() => ganttTicks(range.min, range.max), [range]);
+  const ganttDays = monthLength(ganttYear, ganttMonth);
+  const today = new Date();
+  const todayInGantt = today.getFullYear() === ganttYear && today.getMonth() === ganttMonth;
 
   async function schedule(row: Project, next: Schedule, previous: Schedule) {
     try {
@@ -401,14 +507,14 @@ export function ProjectsPage() {
                 {visible.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <Link to={`/projects/${row.id}`} title={row.name} className="truncate-1" style={{ display: "inline-block", maxWidth: "28ch" }}>
+                      <button type="button" className="linkish truncate-1" aria-label={row.name} title={row.name} style={{ display: "inline-block", maxWidth: "28ch" }} onClick={() => openProject(row.id)}>
                         {row.name}
-                      </Link>
+                      </button>
                       {row.archived ? ` · ${mn.label.archived}` : ""}
                     </td>
                     <td className="truncate-1" title={row.brand.name}>{row.brand.name}</td>
                     <td className="priority-one-line"><Status value={row.status} map={projectStatus} /></td>
-                    <td className="col-date date-one-line">{row.start_date} – {row.due_date}</td>
+                    <td className="col-date date-one-line">{formatYyMmDd(row.start_date)} – {formatYyMmDd(row.due_date)}</td>
                     <td className="col-pct pct-one-line">{row.progress}%</td>
                     <td className="truncate-1" title={row.manager.name}>{row.manager.name}</td>
                   </tr>
@@ -418,13 +524,13 @@ export function ProjectsPage() {
           </div>
           <div className="mementos-project-gallery project-grid project-list-cards">
             {visible.map((row) => (
-              <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card project-card" title={row.name}>
+              <button key={row.id} type="button" className="mementos-project-card project-card" title={row.name} aria-label={row.name} onClick={() => openProject(row.id)}>
                 <div className="mementos-project-card-head project-card-header">
                   <span className="muted secondary-text" title={row.brand.name}>{row.brand.name}</span>
                   <Status value={row.status} map={projectStatus} />
                 </div>
                 <strong className="project-title" title={row.name}>{row.name}</strong>
-                <p className="muted date-one-line">{row.start_date} – {row.due_date}</p>
+                <p className="muted date-one-line">{formatYyMmDd(row.start_date)} – {formatYyMmDd(row.due_date)}</p>
                 <div className="mementos-progress-track" aria-hidden="true">
                   <span style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
                 </div>
@@ -432,7 +538,7 @@ export function ProjectsPage() {
                   <span className="secondary-text" title={row.manager.name}>{row.manager.name}</span>
                   <span className="pct-one-line">{row.progress}%</span>
                 </div>
-              </Link>
+              </button>
             ))}
           </div>
         </>
@@ -443,15 +549,24 @@ export function ProjectsPage() {
           {(visible.some((row) => row.status === "done") ? [...KANBAN_COLUMNS, "done"] : KANBAN_COLUMNS).map((status) => {
             const column = visible.filter((row) => row.status === status);
             return (
-              <section key={status} className="mementos-project-column"
+              <section key={status} className={`mementos-project-column${dropColumn === status ? " is-drop" : ""}`}
                 onDragOver={(event) => {
-                  if (boardDrag?.status === "planned" && status === "in_progress" && canApproveProject(me)) event.preventDefault();
-                }}
-                onDrop={(event) => {
-                  if (boardDrag?.status !== "planned" || status !== "in_progress" || !canApproveProject(me)) return;
+                  if (!boardDrag || !legalProjectMove(boardDrag.status, status, me)) return;
                   event.preventDefault();
-                  navigate(`/projects/${boardDrag.id}`);
+                  setDropColumn(status);
+                }}
+                onDragLeave={() => setDropColumn((current) => current === status ? null : current)}
+                onDrop={(event) => {
+                  if (!boardDrag) return;
+                  event.preventDefault();
+                  const dragged = boardDrag;
                   setBoardDrag(null);
+                  setDropColumn(null);
+                  if (!legalProjectMove(dragged.status, status, me)) {
+                    toast("Энэ шилжилт зөвшөөрөгдөөгүй.");
+                    return;
+                  }
+                  openProject(dragged.id);
                 }}>
                 <header>
                   <strong>{projectStatus[status]}</strong>
@@ -459,18 +574,33 @@ export function ProjectsPage() {
                 </header>
                 <div className="mementos-project-column-body">
                   {column.map((row) => (
-                    <Link key={row.id} to={`/projects/${row.id}`} className="mementos-project-card compact" title={row.name}
-                      draggable={row.status === "planned" && canApproveProject(me)}
+                    <article key={row.id} className="mementos-project-card compact" title={row.name}
+                      draggable={PROJECT_MOVES[row.status]?.some((target) => legalProjectMove(row.status, target, me)) ?? false}
                       onDragStart={(event) => {
-                        if (row.status !== "planned" || !canApproveProject(me)) return;
                         event.dataTransfer.setData("text/plain", row.id);
                         setBoardDrag(row);
                       }}
-                      onDragEnd={() => setBoardDrag(null)}>
-                      <strong title={row.name}>{row.name}</strong>
+                      onDragEnd={() => { setBoardDrag(null); setDropColumn(null); }}>
+                      <button type="button" className="linkish" aria-label={row.name} onClick={() => openProject(row.id)}>
+                        <strong title={row.name}>{row.name}</strong>
+                      </button>
                       <p className="muted" title={row.brand.name}>{row.brand.name}</p>
-                      <p className="muted date-one-line">{row.due_date} · {row.progress}%</p>
-                    </Link>
+                      <p className="muted date-one-line">{formatYyMmDd(row.due_date)} · {row.progress}%</p>
+                      <select aria-label={`${row.name} төлөв`} value="" onChange={(event) => {
+                        const target = event.target.value;
+                        if (!target) return;
+                        if (!legalProjectMove(row.status, target, me)) {
+                          toast("Энэ шилжилт зөвшөөрөгдөөгүй.");
+                          return;
+                        }
+                        openProject(row.id);
+                      }}>
+                        <option value="">Шилжүүлэх</option>
+                        {(PROJECT_MOVES[row.status] || []).filter((target) => legalProjectMove(row.status, target, me)).map((target) => (
+                          <option key={target} value={target}>{projectStatus[target]}</option>
+                        ))}
+                      </select>
+                    </article>
                   ))}
                   {column.length === 0 && <p className="muted empty">Хоосон</p>}
                 </div>
@@ -481,36 +611,61 @@ export function ProjectsPage() {
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "timeline" && (
-        <div className="card mementos-project-timeline">
-          <div className="mementos-gantt-scale" aria-hidden="true">
-            <div className="mementos-gantt-scale-spacer" />
-            <div className="mementos-gantt-scale-track">
-              {ticks.map((tick) => (
-                <span key={tick.label + tick.left} className="mementos-gantt-tick" style={{ left: tick.left }}>
-                  {tick.label}
-                </span>
-              ))}
-            </div>
+        <div className="card mementos-gantt-scroll">
+          <div className="toolbar">
+            <label>Жил
+              <select aria-label="Гантт жил" value={ganttYear} onChange={(event) => setGanttYear(Number(event.target.value))}>
+                {Array.from({ length: 9 }, (_, index) => 2024 + index).map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
+            </label>
+            <label>Сар
+              <select aria-label="Гантт сар" value={ganttMonth} onChange={(event) => setGanttMonth(Number(event.target.value))}>
+                {Array.from({ length: 12 }, (_, month) => (
+                  <option key={month} value={month}>{month + 1}</option>
+                ))}
+              </select>
+            </label>
           </div>
-          {visible.map((row) => (
-            <div key={row.id} className="mementos-timeline-row">
-              <div className="mementos-timeline-label">
-                <Link to={`/projects/${row.id}`} title={row.name}>{row.name}</Link>
-                <span className="muted date-one-line">{row.start_date} → {row.due_date}</span>
-                <Status value={row.status} map={projectStatus} />
-              </div>
-              <div className="mementos-timeline-track" title={`${row.name}: ${row.start_date} – ${row.due_date}`}>
-                <TimelineRangeBar dates={{ start: row.start_date, due: row.due_date }}
-                  days={(range.max - range.min) / 86400000}
-                  enabled={canUpdateSchedule(me) && !row.archived && row.status !== "done" && Boolean(row.start_date && row.due_date)}
-                  position={(dates) => barStyle({ ...row, start_date: dates.start, due_date: dates.due }, range.min, range.max)}
-                  onSave={(dates, previous) => schedule(row, dates, previous)}>
-                  <span className="mementos-timeline-bar-label">{row.name}</span>
-                  <span className="mementos-timeline-bar-meta">{row.progress}%</span>
-                </TimelineRangeBar>
+          <div className="mementos-gantt-month">
+            <div className="mementos-gantt-scale">
+              <div className="mementos-gantt-scale-spacer" />
+              <div className="mementos-gantt-scale-track" style={{ gridTemplateColumns: `repeat(${ganttDays}, minmax(28px, 1fr))` }}>
+                {Array.from({ length: ganttDays }, (_, index) => (
+                  <span key={index + 1} className={todayInGantt && today.getDate() === index + 1 ? "is-today" : undefined}>{index + 1}</span>
+                ))}
               </div>
             </div>
-          ))}
+            {visible.map((row) => {
+              const clip = row.start_date && row.due_date ? clipToMonth({ start: row.start_date, due: row.due_date }, ganttYear, ganttMonth) : null;
+              return (
+                <div key={row.id} className="mementos-timeline-row">
+                  <div className="mementos-timeline-label">
+                    <button type="button" className="linkish" aria-label={row.name} title={row.name} onClick={() => openProject(row.id)}>{row.name}</button>
+                    <span className="muted date-one-line">{formatYyMmDd(row.start_date)} → {formatYyMmDd(row.due_date)}</span>
+                    <Status value={row.status} map={projectStatus} />
+                  </div>
+                  <div className="mementos-timeline-track" title={`${row.name}: ${formatYyMmDd(row.start_date)} – ${formatYyMmDd(row.due_date)}`}>
+                    {todayInGantt && <span className="gantt-today" style={{ left: `${((today.getDate() - 0.5) / ganttDays) * 100}%` }} />}
+                    {clip && (
+                      <TimelineRangeBar dates={{ start: row.start_date, due: row.due_date }}
+                        days={ganttDays}
+                        enabled={canUpdateSchedule(me) && !row.archived && row.status !== "done"}
+                        position={(dates) => {
+                          const next = clipToMonth(dates, ganttYear, ganttMonth);
+                          return next ? { left: `${next.left}%`, width: `${next.width}%` } : { display: "none" };
+                        }}
+                        onSave={(dates, previous) => schedule(row, dates, previous)}>
+                        <span className="mementos-timeline-bar-label">{row.name}</span>
+                        <span className="mementos-timeline-bar-meta">{row.progress}%</span>
+                      </TimelineRangeBar>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -520,8 +675,8 @@ export function ProjectsPage() {
           <ul className="mementos-widget-list">
             {completedRows.map((row) => (
               <li key={row.id}>
-                <Link to={`/projects/${row.id}`}><strong>{row.name}</strong></Link>
-                <span>{row.start_date} – {row.due_date}</span>
+                <button type="button" className="linkish" aria-label={row.name} onClick={() => openProject(row.id)}><strong>{row.name}</strong></button>
+                <span>{formatYyMmDd(row.start_date)} – {formatYyMmDd(row.due_date)}</span>
               </li>
             ))}
           </ul>
@@ -529,8 +684,34 @@ export function ProjectsPage() {
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "calendar" && (
-        <ProjectCalendarView rows={visible} onMove={canUpdateSchedule(me) ? (row, next) =>
-          void schedule(row, next, { start: row.start_date, due: row.due_date }) : undefined} />
+        <ProjectCalendarView
+          rows={visible}
+          tasks={tasks.filter((task) => visible.some((row) => row.id === task.projectId))}
+          canSchedule={canUpdateSchedule(me)}
+          onOpen={openProject}
+          onOpenTask={setOpenTask}
+          onMoveProject={canUpdateSchedule(me) ? (row, next) => {
+            if (next.start > next.due) {
+              toast("Эхлэх өдөр дуусахаас өмнө байна.");
+              return;
+            }
+            void schedule(row, next, { start: row.start_date, due: row.due_date });
+          } : undefined}
+          onMoveTask={canUpdateSchedule(me) ? (taskId, next, previous) => {
+            void patchTaskDates(taskId, next.start, next.due, previous).then(() => {
+              toast(mn.toast.saved);
+              return load();
+            }).catch((error) => catchError(error, toast));
+          } : undefined}
+        />
+      )}
+
+      {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={() => { void load(); }} />}
+
+      {overlayId && (
+        <WorkspaceOverlay title="Төсөл" onClose={closeProject}>
+          <ProjectDetailPage projectId={overlayId} embedded closeGuard={closeGuard} />
+        </WorkspaceOverlay>
       )}
 
       {open && me && (
@@ -543,8 +724,17 @@ export function ProjectsPage() {
   );
 }
 
-export function ProjectDetailPage() {
-  const { id } = useParams();
+export function ProjectDetailPage({
+  projectId,
+  embedded = false,
+  closeGuard,
+}: {
+  projectId?: string;
+  embedded?: boolean;
+  closeGuard?: { current: () => boolean };
+} = {}) {
+  const route = useParams();
+  const id = projectId || route.id;
   const { me, toast } = useApp();
   const t = useT();
   const [project, setProject] = useState<Project | null>(null);
@@ -562,6 +752,12 @@ export function ProjectDetailPage() {
   const [submissionVersions, setSubmissionVersions] = useState<
     { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
   >([]);
+  const [openTask, setOpenTask] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!closeGuard) return;
+    closeGuard.current = () => completionFiles.length === 0 || window.confirm("Илгээгээгүй хавсралт байна. Хаах уу?");
+  }, [closeGuard, completionFiles]);
 
   async function load() {
     setLoadError("");
@@ -681,9 +877,9 @@ export function ProjectDetailPage() {
   }
 
   return (
-    <div className="page">
+    <div className={embedded ? "page embedded" : "page"}>
       <div className="mementos-project-links">
-        <Link to="/projects">{mn.action.back} · {mn.nav.projects}</Link>
+        {embedded ? null : <Link to="/projects">{mn.action.back} · {mn.nav.projects}</Link>}
         <Link to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
         {dataBackend() === "supabase" && project.finance && !project.limited &&
           <Link to={`/equipment?expenses=${encodeURIComponent(project.id)}`}>{t("label.expense")}</Link>}
@@ -829,10 +1025,10 @@ export function ProjectDetailPage() {
                 <tbody>
                   {(project.tasks || []).map((task) => (
                     <tr key={task.id}>
-                      <td><Link to={`/tasks?task=${task.id}`}>{task.title}</Link></td>
+                      <td><button type="button" className="linkish" onClick={() => setOpenTask(task.id)}>{task.title}</button></td>
                       <td><Status value={task.status} /></td>
                       <td>{task.assignee.name}</td>
-                      <td>{task.due_date}</td>
+                      <td>{formatYyMmDd(task.due_date)}</td>
                     </tr>
                   ))}
                   {(project.tasks || []).length === 0 && (
@@ -848,7 +1044,7 @@ export function ProjectDetailPage() {
               <div className="mementos-timeline-row">
                 <div className="mementos-timeline-label">
                   <strong>{project.name}</strong>
-                  <span className="muted">{project.start_date} → {project.due_date}</span>
+                  <span className="muted">{formatYyMmDd(project.start_date)} → {formatYyMmDd(project.due_date)}</span>
                 </div>
                 <div className="mementos-timeline-track" aria-hidden="true">
                   <span className="mementos-timeline-bar" style={barStyle(project, range.min, range.max)}>
@@ -859,8 +1055,8 @@ export function ProjectDetailPage() {
               <ul className="mementos-timeline-tasks">
                 {(project.tasks || []).filter((task) => task.due_date).map((task) => (
                   <li key={task.id}>
-                    <Link to={`/tasks?task=${task.id}`}>{task.title}</Link>
-                    <span className="muted">{task.due_date}</span>
+                    <button type="button" className="linkish" onClick={() => setOpenTask(task.id)}>{task.title}</button>
+                    <span className="muted">{formatYyMmDd(task.due_date)}</span>
                   </li>
                 ))}
               </ul>
@@ -985,7 +1181,7 @@ export function ProjectDetailPage() {
                 <ul>
                   {reviewTasks.map((task) => (
                     <li key={task.id}>
-                      <Link to={`/tasks?task=${task.id}`}>{task.title}</Link>
+                      <button type="button" className="linkish" onClick={() => setOpenTask(task.id)}>{task.title}</button>
                       {" · "}
                       <Status value={task.status} />
                     </li>
@@ -1002,7 +1198,7 @@ export function ProjectDetailPage() {
               <ul className="mementos-activity-list">
                 <li><span className="muted">Төлөв</span> {projectStatus[project.status] || project.status}</li>
                 <li><span className="muted">Явц</span> {project.progress}%</li>
-                <li><span className="muted">Хугацаа</span> {project.start_date} – {project.due_date}</li>
+                <li><span className="muted">Хугацаа</span> {formatYyMmDd(project.start_date)} – {formatYyMmDd(project.due_date)}</li>
                 <li><span className="muted">Менежер</span> {project.manager.name}</li>
                 <li><span className="muted">Даалгавар</span> {(project.tasks || []).length}</li>
               </ul>
@@ -1021,14 +1217,14 @@ export function ProjectDetailPage() {
       {approvalOpen && (
         <Modal title={projectsI18n.lifecycle.approve + " · " + project.name} onClose={() => setApprovalOpen(false)}>
           <div style={{ display: "grid", gap: 12 }}>
-            <p className="muted">{project.brand.name} · {project.start_date || "—"} → {project.due_date || "—"}</p>
+            <p className="muted">{project.brand.name} · {formatYyMmDd(project.start_date) || "—"} → {formatYyMmDd(project.due_date) || "—"}</p>
             {project.description && <p>{project.description}</p>}
             {approvalError && <p role="alert">{approvalError}</p>}
             {!approvalSummary && !approvalError && <p role="status">{mn.toast.loading}</p>}
             {approvalSummary && (
               <>
                 {approvalSummary.project.proposed_budget !== null && approvalSummary.project.proposed_budget !== undefined && (
-                  <p><strong>Санал болгосон төсөв</strong> · {mnt(Number(approvalSummary.project.proposed_budget))}</p>
+                  <p><strong>{mn.label.expenseBudget}</strong> · {mnt(Number(approvalSummary.project.proposed_budget))}</p>
                 )}
                 <div className="mementos-widget-list">
                   <div><strong>{approvalSummary.totals.people} ажилтан</strong><span>{approvalSummary.totals.assigned} оноосон · {approvalSummary.totals.unassigned} оноогүй</span></div>
@@ -1048,7 +1244,7 @@ export function ProjectDetailPage() {
                         <li key={task.id} className="compact-deliverables-item">
                           <span>{task.title}</span>
                           <span className="muted">
-                            {task.due_date || "—"}
+                            {formatYyMmDd(task.due_date) || "—"}
                             {task.remaining_days !== null && task.remaining_days !== undefined
                               ? ` · ${task.remaining_days < 0 ? `${-task.remaining_days} хоног хоцорсон` : task.remaining_days === 0 ? "Өнөөдөр" : `${task.remaining_days} хоног үлдлээ`}`
                               : ""}
@@ -1066,7 +1262,7 @@ export function ProjectDetailPage() {
                       {approvalSummary.unassigned.map((task) => (
                         <li key={task.id} className="compact-deliverables-item">
                           <span>{task.title}</span>
-                          <span className="muted">{task.due_date || "—"}</span>
+                          <span className="muted">{formatYyMmDd(task.due_date) || "—"}</span>
                           <Status value={task.status} />
                         </li>
                       ))}
@@ -1084,6 +1280,7 @@ export function ProjectDetailPage() {
           </div>
         </Modal>
       )}
+      {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={() => { void load(); }} />}
     </div>
   );
 }

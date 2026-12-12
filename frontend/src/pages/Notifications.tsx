@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { listNotifications, markNotificationsRead, type NotificationRow } from "../lib/data";
 import { useLocale } from "../lib/i18n";
 import { catchError, useApp } from "../App";
+import { formatYyMmDdTime } from "../lib/displayDate";
 
 export function NotificationsPage() {
   const { toast } = useApp();
@@ -74,7 +75,7 @@ export function NotificationsPage() {
                 event.preventDefault();
                 if (!busy) void acknowledge(row.id, row.url);
               }}>{row.message}</Link> : row.message}
-              <span className="muted"> · {row.created_at.slice(0, 16).replace("T", " ")}</span>
+              <span className="muted"> · {formatYyMmDdTime(row.created_at)}</span>
               {!row.read && <button type="button" className="btn ghost" disabled={busy} onClick={() => void acknowledge(row.id)}>
                 {locale === "mn" ? "Уншсан гэж тэмдэглэх" : "Mark as read"}
               </button>}

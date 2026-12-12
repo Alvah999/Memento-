@@ -5,6 +5,7 @@ import { getSupabase, dataBackend } from "../lib/supabase/client";
 import { mapSupabaseError } from "../lib/supabase/errors";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
+import { formatYyMmDdTime } from "../lib/displayDate";
 
 type PendingRow = {
   id: string;
@@ -244,7 +245,7 @@ export function AdminControlPage() {
               {board.recent_login_attempts.map((row) => (
                 <li key={row.id} className="muted">
                   {row.email} · {row.success ? "success" : "failed / gated"} ·{" "}
-                  {new Date(row.created_at).toLocaleString("en-GB", { timeZone: "Asia/Ulaanbaatar" })} UB
+                  {formatYyMmDdTime(row.created_at)} UB
                 </li>
               ))}
             </ul>

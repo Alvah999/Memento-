@@ -11,6 +11,7 @@ import {
   type GeneralExpenseRow,
 } from "../lib/data";
 import { mn, payLabel } from "../lib/mn";
+import { formatYyMmDd } from "../lib/displayDate";
 import { catchError, useApp } from "../App";
 import { useLocale } from "../lib/i18n";
 
@@ -178,7 +179,7 @@ export function FinancePage() {
               <tbody>
                 {general.map((row) => (
                   <tr key={row.id}>
-                    <td>{row.happened_on}</td>
+                    <td>{formatYyMmDd(row.happened_on)}</td>
                     <td>{row.category || "—"}</td>
                     <td>{row.note || "—"}</td>
                     <td>{mnt(String(row.amount))}</td>

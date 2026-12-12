@@ -28,7 +28,7 @@ const PRIORITY_LABELS: Record<string, string> = {
 function emptyDraft(brandId: string): ProjectIntake {
   return {
     request_id: crypto.randomUUID(), brand_id: brandId, name: "", primary_manager_id: "",
-    member_ids: [], start_date: "", due_date: "", contract_amount: "", description: "",
+    member_ids: [], start_date: "", due_date: "", contract_amount: "", expense_budget: "", description: "",
     recurrence: { frequency: "none", interval: 1 }, tasks: [],
   };
 }
@@ -230,6 +230,9 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     try {
       const next = current.current;
       const submission = { ...next, primary_manager_id: next.primary_manager_id || managerId, tasks: submissionOrder(next.tasks) };
+      if (!/^\d+(\.\d{1,2})?$/.test(submission.expense_budget.trim())) {
+        throw new Error("Санал болгосон зардлыг MNT-ээр оруулна уу.");
+      }
       await flush();
       await submitProjectIntake(submission, revision.current);
       saved.current = JSON.stringify(next);
@@ -418,6 +421,7 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
             </Field>
             <Field label={mn.field.start}><input name="start_date" type="date" required value={draft.start_date} onChange={(event) => edit({ start_date: event.target.value })} /></Field>
             <Field label={mn.field.due}><input name="due_date" type="date" min={draft.start_date} required value={draft.due_date} onChange={(event) => edit({ due_date: event.target.value })} /></Field>
+            <Field label={mn.label.expenseBudget}><input name="expense_budget" type="number" min="0" step="1" required value={draft.expense_budget} onChange={(event) => edit({ expense_budget: event.target.value })} /></Field>
             {canManageRecurrence(me) && <RecurrenceFields formMode={false} value={draft.recurrence} onChange={(recurrence) => edit({ recurrence })} />}
             <details>
               <summary>Нэмэлт мэдээлэл</summary>

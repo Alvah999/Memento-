@@ -1,5 +1,10 @@
 # Progress Log
 
+## 2026-12-12 (PT) — Batch 06.6 projects and tasks
+
+- **Scope.** On `integration/master-system` from `5cf31e1`. Project list, Kanban, Gantt, calendar and dashboard open the existing project detail in an overlay (`?project=`) and keep `/projects/:id`. Proposed expense budget is a new `project_finances.expense_budget` column, not `contract_amount`. User-facing absolute dates use YY.MM.DD in Asia/Ulaanbaatar. Project Kanban drops open the overlay for a legal transition and do not change status by themselves. The Gantt header is the selected month's day numbers. Calendars show a project only on its start and finish days; a task drag shifts both dates; a project drag moves one edge.
+- **Verification.** `frontend/tests/batch66-schedule.test.ts` passed 5/5. `npm run typecheck` passed. Local Docker and Supabase were not available, so the SQL smoke, Playwright suite, migration ledger and visual captures were not run. Production was not touched. This slice is not a release GO.
+
 ## 2026-12-11 (UTC) — Batch 07 remaining business policies
 
 - **Scope.** Implemented the remaining owner-approved Finance, Purchasing, Equipment, KPI,

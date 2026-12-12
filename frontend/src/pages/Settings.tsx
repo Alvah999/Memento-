@@ -10,6 +10,7 @@ import {
   PASSWORD_MIN_LENGTH,
 } from "../lib/passwordPolicy";
 import { dataBackend } from "../lib/supabase/client";
+import { formatYyMmDdTime } from "../lib/displayDate";
 import {
   supabaseMfaPrepareGate,
   supabaseMfaStatus,
@@ -367,7 +368,7 @@ export function SettingsPage() {
                 <h3>Нөөц</h3>
                 {backups.map((row) => (
                   <p key={row.id} className="muted">
-                    {row.created_at.slice(0, 16)} · {row.path}
+                    {formatYyMmDdTime(row.created_at)} · {row.path}
                   </p>
                 ))}
               </>
@@ -380,7 +381,7 @@ export function SettingsPage() {
                 <tbody>
                   {audit.map((row) => (
                     <tr key={row.id}>
-                      <td>{row.created_at.slice(0, 16).replace("T", " ")}</td>
+                      <td>{formatYyMmDdTime(row.created_at)}</td>
                       <td>{row.actor}</td>
                       <td>{row.action}</td>
                       <td>{row.message}</td>

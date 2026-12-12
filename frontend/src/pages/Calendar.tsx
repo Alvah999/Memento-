@@ -18,7 +18,11 @@ import { WorkloadMatrix } from "../components/WorkloadMatrix";
 import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceFields";
 import { Field, Modal } from "../ui";
 import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
-import { shiftDay } from "../components/TimelineRangeBar";
+import { shiftDay, shiftRange } from "../components/TimelineRangeBar";
+import { projectMilestones, readableInk, taskCoversDay } from "../lib/calendarOccupancy";
+import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
+import { ProjectDetailPage } from "./Projects";
+import { TaskDrawer } from "./Tasks";
 
 type Item = {
   kind: string;
@@ -33,13 +37,39 @@ type Item = {
 type Project = {
   id: string;
   name: string;
-  brand: { name: string };
+  brand: { name: string; color?: string };
   start_date?: string | null;
   due_date?: string | null;
 };
 
+type Chip = Item & { milestone: "start" | "finish" | "span" | "event"; label: string };
+
 function calendarDay(item: Item, edge: "start" | "end") {
   return item.kind === "event" ? toZonedDateTimeInput(item[edge]).day : item[edge].slice(0, 10);
+}
+
+function chipsOnDay(items: Item[], key: string): Chip[] {
+  const chips: Chip[] = [];
+  for (const item of items) {
+    if (item.kind === "project") {
+      const start = calendarDay(item, "start");
+      const end = calendarDay(item, "end");
+      for (const milestone of projectMilestones(start, end, key)) {
+        chips.push({
+          ...item,
+          milestone,
+          label: `${milestone === "start" ? "Эхлэл" : "Төгсгөл"} · ${item.title}`,
+        });
+      }
+    } else if (item.kind === "task") {
+      if (taskCoversDay(calendarDay(item, "start"), calendarDay(item, "end"), key)) {
+        chips.push({ ...item, milestone: "span", label: item.title });
+      }
+    } else if (item.kind === "event" && calendarDay(item, "start") <= key && calendarDay(item, "end") >= key) {
+      chips.push({ ...item, milestone: "event", label: item.title });
+    }
+  }
+  return chips;
 }
 
 export function CalendarPage() {
@@ -56,7 +86,9 @@ export function CalendarPage() {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [editScope, setEditScope] = useState<"this" | "future" | "all">("this");
   const [proposedDay, setProposedDay] = useState<string | null>(null);
-  const [draggedItem, setDraggedItem] = useState<{ item: Item; day: string } | null>(null);
+  const [draggedItem, setDraggedItem] = useState<{ item: Item; day: string; milestone?: Chip["milestone"] } | null>(null);
+  const [projectOverlay, setProjectOverlay] = useState<string | null>(null);
+  const [taskOverlay, setTaskOverlay] = useState<string | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
   const [assigneeFilter, setAssigneeFilter] = useState("");
 
@@ -107,7 +139,7 @@ export function CalendarPage() {
       const date = new Date(start);
       date.setDate(start.getDate() + index);
       const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      return { date, key, inMonth: date.getMonth() === month, items: scopedItems.filter((item) => calendarDay(item, "start") <= key && calendarDay(item, "end") >= key) };
+      return { date, key, inMonth: date.getMonth() === month, items: chipsOnDay(scopedItems, key) };
     });
   }, [cursor, scopedItems]);
 
@@ -206,27 +238,64 @@ export function CalendarPage() {
   }
 
   function openItem(item: Item, day: string | null = null) {
+    if (item.kind === "project") {
+      setProjectOverlay(item.id);
+      return;
+    }
+    if (item.kind === "task") {
+      setTaskOverlay(item.id);
+      return;
+    }
     if (!canSchedule(item)) return;
     setEditScope("this");
     setProposedDay(day);
     setEditing(item);
   }
 
-  function dropOn(day: string) {
+  async function dropOn(day: string) {
     if (!draggedItem) return;
-    const offset = Math.round((dayMs(day) - dayMs(draggedItem.day)) / 86400000);
-    openItem(draggedItem.item, shiftDay(calendarDay(draggedItem.item, "start"), offset));
+    const dragged = draggedItem;
     setDraggedItem(null);
     setDropDay(null);
+    const item = dragged.item;
+    try {
+      if (item.kind === "project" && (dragged.milestone === "start" || dragged.milestone === "finish")) {
+        const start = calendarDay(item, "start");
+        const end = calendarDay(item, "end");
+        const next = dragged.milestone === "start" ? { start: day, due: end } : { start, due: day };
+        if (next.start > next.due) {
+          toast("Эхлэх өдөр дуусахаас өмнө байна.");
+          return;
+        }
+        await updateProjectSchedule(item.id, next.start, next.due, "this", { start, due: end });
+        toast(mn.toast.saved);
+        await refresh();
+        return;
+      }
+      if (item.kind === "task") {
+        const start = calendarDay(item, "start");
+        const end = calendarDay(item, "end");
+        const offset = Math.round((dayMs(day) - dayMs(dragged.day)) / 86400000);
+        const next = shiftRange({ start, due: end }, "move", offset);
+        await patchTaskDates(item.id, next.start, next.due, { start, due: end });
+        toast(mn.toast.saved);
+        await refresh();
+        return;
+      }
+      const offset = Math.round((dayMs(day) - dayMs(dragged.day)) / 86400000);
+      openItem(item, shiftDay(calendarDay(item, "start"), offset));
+    } catch (error) {
+      catchError(error, toast);
+    }
   }
 
-  function dragItem(item: Item, day: string) {
+  function dragItem(item: Chip, day: string) {
     return {
       draggable: canSchedule(item),
       onDragStart: (event: React.DragEvent) => {
         if (!canSchedule(item)) return;
         event.dataTransfer.setData("text/plain", item.id);
-        setDraggedItem({ item, day });
+        setDraggedItem({ item, day, milestone: item.milestone });
       },
       onDragEnd: () => { setDraggedItem(null); setDropDay(null); },
     };
@@ -244,11 +313,14 @@ export function CalendarPage() {
     };
   }
 
+  function chipColor(item: Chip): string | undefined {
+    if (item.kind !== "project" && item.kind !== "task") return undefined;
+    const projectId = item.kind === "project" ? item.id : item.project_id;
+    return projects.find((row) => row.id === projectId)?.brand.color || "#5b3cc4";
+  }
+
   const focusKey = dateKey(focusDate());
-  const dayItems = useMemo(
-    () => scopedItems.filter((item) => calendarDay(item, "start") <= focusKey && calendarDay(item, "end") >= focusKey),
-    [scopedItems, focusKey],
-  );
+  const dayItems = useMemo(() => chipsOnDay(scopedItems, focusKey), [scopedItems, focusKey]);
   const weekCells = useMemo(() => {
     const base = focusDate();
     const start = new Date(base);
@@ -260,7 +332,7 @@ export function CalendarPage() {
       return {
         date,
         key,
-        items: scopedItems.filter((item) => calendarDay(item, "start") <= key && calendarDay(item, "end") >= key),
+        items: chipsOnDay(scopedItems, key),
       };
     });
   }, [cursor, selectedDay, scopedItems]);
@@ -328,14 +400,20 @@ export function CalendarPage() {
           <h2>{focusKey}</h2>
           {dayItems.length === 0 ? <p className="empty">Энэ өдөр бичлэг алга.</p> : (
             <ul className="mementos-widget-list">
-              {dayItems.map((item) => (
-                <li key={item.kind + item.id} className={`kind-${item.kind}`}>
-                  <button type="button" className="linkish" onClick={() => openItem(item)} {...dragItem(item, focusKey)}>
-                    <strong>{item.title}</strong>
+              {dayItems.map((item) => {
+                const color = chipColor(item);
+                return (
+                <li key={`${item.kind}-${item.id}-${item.milestone}`} className={`kind-${item.kind}`}>
+                  <button type="button" className={`linkish cal-chip${item.kind === "task" ? " is-task" : ""}`}
+                    data-calendar-kind={item.kind} data-milestone={item.milestone} data-calendar-title={item.title}
+                    style={color ? { background: color, color: readableInk(color) } : undefined}
+                    onClick={() => openItem(item)} {...dragItem(item, focusKey)}>
+                    <strong>{item.label}</strong>
                   </button>
-                  <span>{item.start.slice(11, 16) || "—"} · {item.kind}</span>
+                  {item.kind === "event" && <span>{item.start.slice(11, 16) || "—"} · {item.kind}</span>}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>
@@ -350,10 +428,17 @@ export function CalendarPage() {
               onClick={() => { setSelectedDay(cell.key); setView("day"); setCursor(cell.date); }}
             >
               <strong>{weekdaysShort[cell.date.getDay()]} · {cell.date.getDate()}</strong>
-              <ul>{cell.items.slice(0, 4).map((item) => (
-                <li key={item.kind + item.id} title={item.title}>
+              <ul>{cell.items.slice(0, 4).map((item) => {
+                const color = chipColor(item);
+                return (
+                <li key={`${item.kind}-${item.id}-${item.milestone}`} title={item.label}>
                   <span
                     {...dragItem(item, cell.key)}
+                    className={`cal-chip${item.kind === "task" ? " is-task" : ""}`}
+                    data-calendar-kind={item.kind}
+                    data-milestone={item.milestone}
+                    data-calendar-title={item.title}
+                    style={color ? { background: color, color: readableInk(color) } : undefined}
                     role="link"
                     tabIndex={0}
                     onClick={(event) => { event.stopPropagation(); openItem(item); }}
@@ -361,10 +446,11 @@ export function CalendarPage() {
                       if (event.key === "Enter") { event.stopPropagation(); openItem(item); }
                     }}
                   >
-                    {item.title}
+                    {item.label}
                   </span>
                 </li>
-              ))}</ul>
+                );
+              })}</ul>
               {cell.items.length === 0 && <span className="muted">Хоосон</span>}
             </button>
           ))}
@@ -384,10 +470,17 @@ export function CalendarPage() {
           >
             <b>{cell.date.getDate()}</b>
             {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
-            <ul>{cell.items.map((item) => (
-              <li key={item.kind + item.id} className={`kind-${item.kind}`} title={item.title}>
+            <ul>{cell.items.map((item) => {
+              const color = chipColor(item);
+              return (
+              <li key={`${item.kind}-${item.id}-${item.milestone}`} className={`kind-${item.kind}`} title={item.label}>
                 <span
                   {...dragItem(item, cell.key)}
+                  className={`cal-chip${item.kind === "task" ? " is-task" : ""}`}
+                  data-calendar-kind={item.kind}
+                  data-milestone={item.milestone}
+                  data-calendar-title={item.title}
+                  style={color ? { background: color, color: readableInk(color) } : undefined}
                   role="link"
                   tabIndex={0}
                   onClick={(event) => { event.stopPropagation(); openItem(item); }}
@@ -395,10 +488,11 @@ export function CalendarPage() {
                     if (event.key === "Enter") { event.stopPropagation(); openItem(item); }
                   }}
                 >
-                  {item.title}
+                  {item.label}
                 </span>
               </li>
-            ))}</ul>
+              );
+            })}</ul>
           </button>
         ))}
       </div>
@@ -432,7 +526,7 @@ export function CalendarPage() {
         <section>
           <h3>Хуваарьгүй даалгавар</h3>
           <ul className="mementos-widget-list">{unscheduled.map((task) => {
-            const item = { kind: "task", id: task.id, title: task.title, start: focusKey + "T00:00:00Z", end: focusKey + "T00:00:00Z", status: task.status };
+            const item: Chip = { kind: "task", id: task.id, title: task.title, start: focusKey + "T00:00:00Z", end: focusKey + "T00:00:00Z", status: task.status, milestone: "span", label: task.title };
             return <li key={task.id}><button className="linkish" type="button" onClick={() => openItem(item, focusKey)}
               {...dragItem(item, focusKey)}>{task.title}</button></li>;
           })}</ul>
@@ -488,6 +582,14 @@ export function CalendarPage() {
             </div>
           </form>
         </Modal>
+      )}
+      {projectOverlay && (
+        <WorkspaceOverlay title="Төсөл" onClose={() => setProjectOverlay(null)}>
+          <ProjectDetailPage projectId={projectOverlay} embedded />
+        </WorkspaceOverlay>
+      )}
+      {taskOverlay && (
+        <TaskDrawer key={taskOverlay} id={taskOverlay} onClose={() => setTaskOverlay(null)} onChange={() => { void refresh(); }} />
       )}
     </div>
   );

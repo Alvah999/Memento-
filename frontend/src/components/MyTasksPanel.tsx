@@ -1,4 +1,5 @@
 import { Status } from "../ui";
+import { formatYyMmDd } from "../lib/displayDate";
 import { groupMyTasks, MY_TASK_BUCKETS, remainingLabel, type MyTaskBucket } from "../lib/taskGroups";
 
 export type MyTaskRow = {
@@ -76,7 +77,7 @@ export function MyTasksPanel({
                         <strong>{row.title}</strong>
                       </button>
                       <span>{[row.project?.name, row.project?.brand].filter(Boolean).join(" · ")}</span>
-                      <span>{row.due_date} · {remainingLabel(row.due_date, today, locale)}</span>
+                      <span>{formatYyMmDd(row.due_date)} · {remainingLabel(row.due_date, today, locale)}</span>
                       <Status value={row.status} />
                     </div>
                   ))}

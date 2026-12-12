@@ -241,6 +241,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
       start_date: "",
       due_date: "",
       contract_amount: "",
+      expense_budget: "",
       description: "",
       recurrence: { frequency: "none", interval: 1 },
       tasks: [],
@@ -260,6 +261,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await dialog.locator('input[name="name"]').fill(projectName);
     await dialog.locator('input[name="start_date"]').fill(isoDay(0));
     await dialog.locator('input[name="due_date"]').fill(isoDay(14));
+    await dialog.locator('input[name="expense_budget"]').fill("250000");
     await dialog.locator("summary").filter({ hasText: "Нэмэлт мэдээлэл" }).click();
     const member = dialog.locator('input[name="member_ids"][value="10000000-0000-4000-8000-000000000004"]');
     await expect(member).toBeVisible();
@@ -285,7 +287,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await expect(dialog).toHaveCount(0, { timeout: 20_000 });
 
     await expect(
-      manager.page.getByRole("link", { name: projectName, exact: true }).first(),
+      manager.page.getByRole("button", { name: projectName, exact: true }).first(),
     ).toBeVisible({ timeout: 20_000 });
     expectCleanNetwork(managerObserved);
 
@@ -293,11 +295,11 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     Object.assign(ceoObserved, observe(ceo.page));
     await ceo.page.goto("/projects");
     await ceo.page.locator('input[aria-label="Төсөл хайх"]').fill(projectName);
-    const link = ceo.page.getByRole("link", { name: projectName, exact: true }).first();
+    const link = ceo.page.getByRole("button", { name: projectName, exact: true }).first();
     await expect(link).toBeVisible({ timeout: 20_000 });
     await link.click();
-    await expect(ceo.page).toHaveURL(/\/projects\/[0-9a-f-]{36}/);
-    const projectId = new URL(ceo.page.url()).pathname.split("/").pop() as string;
+    await expect(ceo.page).toHaveURL(/\/projects\?project=[0-9a-f-]{36}/);
+    const projectId = new URL(ceo.page.url()).searchParams.get("project") as string;
     const denied = await callRpc(request, token, "rpc_project_approve", { p_project_id: projectId });
     expect(denied.status()).toBe(403);
     expect(await denied.json()).toMatchObject({ message: "forbidden" });
@@ -311,12 +313,12 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     expect(await excluded.json()).toEqual([]);
     const excludedManager = await restGet(request, token, `projects?id=eq.${SEED.restrictedProjectId}&select=id`);
     expect(await excludedManager.json()).toEqual([]);
-    const head = ceo.page.locator(".page-head").first();
+    const head = ceo.page.getByRole("dialog", { name: "Төсөл" }).locator(".page-head").first();
     await expect(head.locator("h1")).toContainText(projectName, { timeout: 20_000 });
     await expect(head).toContainText("Хүлээгдэж буй");
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
-    const card = ceo.page.locator(".mementos-project-kanban a").filter({ hasText: projectName });
+    const card = ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName });
     const activeColumn = ceo.page.locator(".mementos-project-column").filter({ has: ceo.page.getByText("Идэвхтэй", { exact: true }) });
     await card.scrollIntoViewIfNeeded();
     const cardBox = await card.boundingBox();
@@ -325,7 +327,8 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
       ? Math.min(Math.max(Math.round(cardBox.y + cardBox.height / 2 - columnBox.y), 30), Math.max(columnBox.height - 30, 30))
       : 40;
     await card.dragTo(activeColumn, { targetPosition: { x: 40, y: dropY } });
-    await expect(ceo.page).toHaveURL(new RegExp(`/projects/${projectId}$`));
+    await expect(ceo.page).toHaveURL(new RegExp(`/projects\\?project=${projectId}$`));
+    await expect(ceo.page.getByRole("dialog", { name: "Төсөл" })).toBeVisible();
     await expect(head).toContainText("Хүлээгдэж буй");
 
     const returnNote = "Revise the intake before activation";
@@ -378,9 +381,25 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await expect(timeline.locator("[data-schedule-start]")).toHaveAttribute("data-schedule-start", isoDay(-1));
     await timeline.locator('[data-date-edge="due"]').press("ArrowRight");
     await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
+    const bar = timeline.locator(".mementos-timeline-bar");
+    const track = timeline.locator(".mementos-timeline-track");
+    const barBox = await bar.boundingBox();
+    const trackBox = await track.boundingBox();
+    expect(barBox && trackBox).toBeTruthy();
+    const dayPx = (trackBox?.width || 0) / new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+    await manager.page.mouse.move((barBox?.x || 0) + (barBox?.width || 0) / 2, (barBox?.y || 0) + (barBox?.height || 0) / 2);
+    await manager.page.mouse.down();
+    await manager.page.mouse.move((barBox?.x || 0) + (barBox?.width || 0) / 2 + dayPx, (barBox?.y || 0) + (barBox?.height || 0) / 2);
+    await manager.page.mouse.up();
+    await expect(timeline.locator("[data-schedule-start]")).toHaveAttribute("data-schedule-start", isoDay(0));
+    await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(16));
+    await timeline.locator('[data-date-edge="start"]').press("ArrowLeft");
+    await timeline.locator('[data-date-edge="due"]').press("ArrowLeft");
+    await expect(timeline.locator("[data-schedule-start]")).toHaveAttribute("data-schedule-start", isoDay(-1));
+    await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
     await manager.page.reload();
     await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
-    await timeline.getByRole("link", { name: projectName }).click();
+    await timeline.getByRole("button", { name: projectName }).click();
     await manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true }).click();
     await expect(manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true })).toHaveCount(0);
     await ceo.page.reload();
@@ -404,17 +423,17 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
     await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
-    await expect(ceo.page.locator(".mementos-project-kanban a").filter({ hasText: projectName })).toBeVisible();
+    await expect(ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName })).toBeVisible();
     await ceo.page.getByRole("button", { name: "Жагсаалт" }).click();
-    await expect(ceo.page.getByRole("link", { name: projectName, exact: true }).first()).toBeVisible();
-    await ceo.page.getByRole("link", { name: projectName, exact: true }).first().click();
+    await expect(ceo.page.getByRole("button", { name: projectName, exact: true }).first()).toBeVisible();
+    await ceo.page.getByRole("button", { name: projectName, exact: true }).first().click();
     await ceo.page.getByRole("button", { name: "Архивлах", exact: true }).click();
     await expect(ceo.page.getByRole("button", { name: "Архивлах", exact: true })).toHaveCount(0);
     await ceo.page.goto("/projects");
     await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
-    await expect(ceo.page.getByRole("link", { name: projectName, exact: true })).toHaveCount(0);
+    await expect(ceo.page.getByRole("button", { name: projectName, exact: true })).toHaveCount(0);
     await ceo.page.getByLabel("Архивласан").check();
-    await expect(ceo.page.getByRole("link", { name: projectName, exact: true }).first()).toBeVisible();
+    await expect(ceo.page.getByRole("button", { name: projectName, exact: true }).first()).toBeVisible();
 
     expectCleanNetwork(ceoObserved);
   } finally {
@@ -1005,5 +1024,56 @@ test("employee requests a purchase and the manager records, uploads, verifies, a
       await cleanupMfa(manager.page);
       await manager.context.close();
     }
+  }
+});
+
+test("calendar shows project milestones only and moves one edge at a time", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const manager = await openStaffPage(browser, USERS.manager);
+  const employee = await openStaffPage(browser, USERS.employee);
+  let original: { start_date: string; due_date: string } | null = null;
+  try {
+    const token = await sessionToken(manager.page);
+    const before = await restGet(request, token, `projects?id=eq.${SEED.projectId}&select=start_date,due_date`);
+    original = ((await before.json()) as { start_date: string; due_date: string }[])[0];
+    await manager.page.goto("/projects");
+    await manager.page.getByRole("button", { name: "Календарь" }).click();
+    const startCell = manager.page.locator(`[data-calendar-day="${original.start_date}"]`);
+    const mid = new Date(`${original.start_date}T00:00:00Z`);
+    mid.setUTCDate(mid.getUTCDate() + 2);
+    const midKey = mid.toISOString().slice(0, 10);
+    await expect(startCell.locator(`[data-milestone="start"][data-calendar-title="${SEED.project}"]`)).toBeVisible();
+    await expect(manager.page.locator(`[data-calendar-day="${midKey}"] [data-calendar-kind="project"][data-calendar-title="${SEED.project}"]`)).toHaveCount(0);
+
+    const chip = startCell.locator(`[data-milestone="start"][data-calendar-title="${SEED.project}"]`);
+    const next = new Date(`${original.start_date}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const nextKey = next.toISOString().slice(0, 10);
+    const target = manager.page.locator(`[data-calendar-day="${nextKey}"]`);
+    await chip.dragTo(target);
+    await expect.poll(async () => {
+      const response = await restGet(request, token, `projects?id=eq.${SEED.projectId}&select=start_date,due_date`);
+      return (await response.json())[0];
+    }).toEqual({ start_date: nextKey, due_date: original.due_date });
+
+    await manager.page.goto("/calendar");
+    await expect(manager.page.locator(`[data-calendar-day="${midKey}"] [data-calendar-kind="project"][data-calendar-title="${SEED.project}"]`)).toHaveCount(0);
+    await expect(manager.page.locator(`[data-calendar-day="${nextKey}"] [data-milestone="start"][data-calendar-title="${SEED.project}"]`)).toBeVisible();
+    await employee.page.goto("/calendar");
+    const employeeChip = employee.page.locator(`[data-calendar-day="${nextKey}"] [data-milestone="start"][data-calendar-title="${SEED.project}"]`);
+    await expect(employeeChip).toHaveAttribute("draggable", "false");
+  } finally {
+    if (original) {
+      const token = await sessionToken(manager.page);
+      await callRpc(request, token, "rpc_project_update_schedule", {
+        p_project_id: SEED.projectId,
+        p_start_date: original.start_date,
+        p_due_date: original.due_date,
+      });
+    }
+    await cleanupMfa(manager.page);
+    await manager.context.close();
+    await cleanupMfa(employee.page);
+    await employee.context.close();
   }
 });

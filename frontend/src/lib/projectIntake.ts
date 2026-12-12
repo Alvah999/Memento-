@@ -36,7 +36,11 @@ export function normalizeIntakeTask(row: IntakeTask): IntakeTask {
 }
 
 export function normalizeProjectIntake(draft: ProjectIntake): ProjectIntake {
-  return { ...draft, tasks: (draft.tasks || []).map(normalizeIntakeTask) };
+  return {
+    ...draft,
+    expense_budget: draft.expense_budget ?? "",
+    tasks: (draft.tasks || []).map(normalizeIntakeTask),
+  };
 }
 
 export type ProjectIntake = {
@@ -48,6 +52,8 @@ export type ProjectIntake = {
   start_date: string;
   due_date: string;
   contract_amount: string;
+  /** Proposed project expense in MNT. Not contract revenue. */
+  expense_budget: string;
   description: string;
   recurrence: RecurrenceInput;
   tasks: IntakeTask[];

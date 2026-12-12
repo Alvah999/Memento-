@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { formatYyMmDd, formatYyMmDdTime } from "../lib/displayDate";
 import { Link, useSearchParams } from "react-router-dom";
 import { useBrand } from "../brand";
 import {
@@ -274,7 +275,7 @@ export function TasksPage() {
                     <td><Status value={row.status} /></td>
                     <td>{priorityLabel[row.priority]}</td>
                     <td>{row.assignee.name}</td>
-                    <td>{row.due_date} · {remainingLabel(row.due_date, today)}</td>
+                    <td>{formatYyMmDd(row.due_date)} · {remainingLabel(row.due_date, today)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -311,7 +312,7 @@ export function TasksPage() {
                   onDragEnd={() => setDraggingTask(null)}>
                   <b>{row.title}</b>
                   <span className="muted">{row.project.brand} · {row.assignee.name}</span>
-                  <span>{row.due_date} · {priorityLabel[row.priority]} · {remainingLabel(row.due_date, today)}</span>
+                  <span>{formatYyMmDd(row.due_date)} · {priorityLabel[row.priority]} · {remainingLabel(row.due_date, today)}</span>
                 </button>
               ))}
             </section>
@@ -575,7 +576,7 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
             <ul className="compact-deliverables-list">
               {assignmentHistory.map((entry) => (
                 <li key={entry.id}>
-                  <span className="muted">{new Date(entry.created_at).toLocaleString()}</span>
+                  <span className="muted">{formatYyMmDdTime(entry.created_at)}</span>
                   {" · "}{historyKind[entry.kind] || entry.kind}
                   {entry.assignee ? ` → ${entry.assignee}` : ""}
                   {entry.contributor ? ` · ${entry.contributor}` : ""}

@@ -6,11 +6,14 @@ import { canDecideApprovals } from "../lib/authz";
 import { listApprovals, listProjects, listTasks, type ApprovalListRow, type ProjectListRow, type TaskListRow } from "../lib/data";
 import { useLocale } from "../lib/i18n";
 import { dataBackend } from "../lib/supabase/client";
-import { SCHEDULE_TZ, toZonedDateTimeInput } from "../lib/timezone";
+import { toZonedDateTimeInput } from "../lib/timezone";
 import { attendanceData, readDashboardNote, saveDashboardNote, type AttendanceWorkspace } from "../lib/workspace";
 import { MyTasksPanel } from "../components/MyTasksPanel";
 import { AttendanceAction } from "./Attendance";
 import { TaskDrawer } from "./Tasks";
+import { ProjectDetailPage } from "./Projects";
+import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
+import { formatYyMmDd } from "../lib/displayDate";
 
 function PersonalNote({ owner }: { owner: string }) {
   const { t, locale } = useLocale();
@@ -66,6 +69,7 @@ export function DashboardPage() {
   const [attendance, setAttendance] = useState<AttendanceWorkspace>();
   const [attendanceRevision, setAttendanceRevision] = useState(0);
   const [openTask, setOpenTask] = useState<string | null>(null);
+  const [openProject, setOpenProject] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [attendanceError, setAttendanceError] = useState("");
@@ -75,7 +79,6 @@ export function DashboardPage() {
   const greeting = locale === "mn"
     ? (hour < 12 ? "Өглөөний мэнд" : hour < 18 ? "Өдрийн мэнд" : "Оройн мэнд")
     : (hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
-  const date = new Intl.DateTimeFormat(locale === "mn" ? "mn-MN" : "en", { dateStyle: "long", timeZone: SCHEDULE_TZ }).format(new Date());
   const decisions = canDecideApprovals(me);
   async function load() {
     if (!me) return;
@@ -110,7 +113,7 @@ export function DashboardPage() {
 
   return <div className="page">
     <header className="page-head"><div><h1>{me ? greeting + ", " + me.name : t("nav.dashboard")}</h1>
-      <time dateTime={today}>{date}</time></div>
+      <time dateTime={today}>{formatYyMmDd(today)}</time></div>
       <Link to="/notifications">{t("nav.notifications")}</Link>
       {attendance?.active && <AttendanceAction data={attendance} reload={() => setAttendanceRevision((value) => value + 1)} />}
     </header>
@@ -124,7 +127,7 @@ export function DashboardPage() {
         <h2><Link to="/projects">{t("nav.projects")}</Link></h2>
         {!visibleProjects.length && <p>{t("empty.projects")}</p>}
         <div className="mementos-widget-list">{visibleProjects.map((row) => <div key={row.id}>
-          <Link to={"/projects/" + row.id}>{row.name}</Link><span>{row.brand.name}</span>
+          <button type="button" className="linkish" aria-label={row.name} onClick={() => setOpenProject(row.id)}>{row.name}</button><span>{row.brand.name}</span>
           {typeof row.progress === "number" && <span>{row.progress}%</span>}
         </div>)}</div>
       </section>
@@ -137,5 +140,10 @@ export function DashboardPage() {
     </>}
     {me && <PersonalNote key={me.id} owner={me.id} />}
     {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={load} />}
+    {openProject && (
+      <WorkspaceOverlay title="Төсөл" onClose={() => setOpenProject(null)}>
+        <ProjectDetailPage projectId={openProject} embedded />
+      </WorkspaceOverlay>
+    )}
   </div>;
 }

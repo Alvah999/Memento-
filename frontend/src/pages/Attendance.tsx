@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { KpiPuppy } from "../components/KpiPuppy";
 import { LivingClock } from "../components/LivingClock";
 import { toZonedDateTimeInput } from "../lib/timezone";
+import { formatYyMmDd } from "../lib/displayDate";
 import {
   attendanceClock, attendanceCorrection, attendanceCorrectionCancel, attendanceCorrectionDecide, attendanceCorrectionInbox,
   attendanceData, attendanceLocationInbox, attendanceLocationResolve, attendanceRequest, attendanceRequestCancel,
@@ -404,7 +405,7 @@ function PolicyEditor({ data, mutate, busy }: { data: AttendanceWorkspace; mutat
   return <section className="panel-surface workspace-history">
     <h2>{copy.policy}</h2>
     {!policy && <p className="muted">{copy.policyHint}</p>}
-    {policy && <p className="muted">{copy.policyCurrent} {policy.effective_on} ({time(policy.work_start)}–{time(policy.work_end)})</p>}
+    {policy && <p className="muted">{copy.policyCurrent} {formatYyMmDd(policy.effective_on)} ({time(policy.work_start)}–{time(policy.work_end)})</p>}
     <form onSubmit={publish}>
       <div className="toolbar">
         <label>{copy.policyEffective}<input name="effective_on" type="date" required defaultValue={policy?.effective_on ?? ""} /></label>
@@ -513,7 +514,7 @@ export function AttendancePage() {
       const corrections = data.corrections.filter((entry) => entry.work_day === day);
       const pending = corrections.find((entry) => entry.status === "pending");
       return <section className="workspace-history" key={day}>
-        <div className="toolbar"><time>{day}</time>
+        <div className="toolbar"><time dateTime={day}>{formatYyMmDd(day)}</time>
           {arrived && <span>{copy.arrival} {toZonedDateTimeInput(arrived.at).time}</span>}
           {left && <span>{copy.departure} {toZonedDateTimeInput(left.at).time}</span>}
           {arrived && left && <span>{copy.hours} {dayHours(events).toFixed(2)}</span>}
@@ -606,7 +607,7 @@ export function KpiPage() {
     {data?.active && data.days && data.days.length > 0 && <details className="panel-surface workspace-history">
       <summary>{copy.dayDetail}</summary>
       <div className="mementos-widget-list">{data.days.map((day) => <div className="toolbar" key={day.day}>
-        <time>{day.day}</time>
+        <time dateTime={day.day}>{formatYyMmDd(day.day)}</time>
         <span>{copy.late} {day.lateMinutes}</span>
         <span>{copy.overtimeMin} {day.overtimeMin}</span>
         {day.weekendWork && <span className="badge">{copy.weekendDays}</span>}
@@ -617,7 +618,7 @@ export function KpiPage() {
     {history.length > 0 && <section className="panel-surface workspace-history">
       <h2>{copy.history}</h2>
       <div className="mementos-widget-list">{history.map((row) => <div className="toolbar" key={row.month + row.as_of}>
-        <time>{row.month.slice(0, 7)}</time>
+        <time dateTime={row.month}>{formatYyMmDd(row.month.slice(0, 10))}</time>
         <span>{copy.task} {row.task?.score ?? "—"}</span>
         <span>{copy.attendance} {row.attendance?.score ?? "—"}</span>
       </div>)}</div>

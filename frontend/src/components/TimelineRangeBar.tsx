@@ -1,27 +1,19 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { formatYyMmDd } from "../lib/displayDate";
+import { shiftDay, shiftRange } from "../lib/calendarOccupancy";
 
 export type Schedule = { start: string; due: string };
 type Edge = "move" | "start" | "due";
 
-export function shiftDay(day: string, delta: number): string {
-  const date = new Date(day + "T00:00:00Z");
-  date.setUTCDate(date.getUTCDate() + delta);
-  return date.toISOString().slice(0, 10);
-}
+export { shiftDay, shiftRange };
 
-export function shiftRange(range: Schedule, mode: Edge, delta: number): Schedule {
-  const start = mode === "due" ? range.start : shiftDay(range.start, delta);
-  const due = mode === "start" ? range.due : shiftDay(range.due, delta);
-  if (start <= due) return { start, due };
-  return mode === "start" ? { start: due, due } : { start, due: start };
-}
-
-export function TimelineRangeBar({ dates, position, days, enabled, onSave, children }: {
+export function TimelineRangeBar({ dates, position, days, enabled, onSave, handles, children }: {
   dates: Schedule;
   position: (range: Schedule) => CSSProperties;
   days: number;
   enabled: boolean;
   onSave: (range: Schedule, previous: Schedule) => Promise<void>;
+  handles?: { start?: boolean; due?: boolean };
   children: ReactNode;
 }) {
   const state = useRef<{ pointer: number; x: number; width: number; mode: Edge; dates: Schedule } | null>(null);
@@ -64,7 +56,10 @@ export function TimelineRangeBar({ dates, position, days, enabled, onSave, child
       onPointerCancel={() => { state.current = null; setPreview(null); }}
       onLostPointerCapture={() => { state.current = null; setPreview(null); }}>
       {children}
-      {enabled && (["start", "due"] as const).map((edge) => (
+      {preview && (preview.start !== dates.start || preview.due !== dates.due) ? (
+        <span className="mementos-timeline-bar-meta">{formatYyMmDd(preview.start)}–{formatYyMmDd(preview.due)}</span>
+      ) : null}
+      {enabled && (["start", "due"] as const).filter((edge) => handles?.[edge] !== false).map((edge) => (
         <button key={edge} type="button" data-date-edge={edge} className="timeline-date-handle"
           aria-label={edge === "start" ? "Эхлэх огноог өөрчлөх" : "Дуусах огноог өөрчлөх"}
           onKeyDown={(event) => {
