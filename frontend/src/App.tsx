@@ -5,6 +5,7 @@ import { dataBackend } from "./lib/supabase/client";
 import {
   ensureSessionMfa,
   MfaSessionPendingError,
+  sessionMfaRequiredAtLogin,
   supabaseMfaPrepareGate,
   supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
@@ -209,24 +210,31 @@ function Guard({ children }: { children: ReactNode }) {
       registerSessionMfaElevator(null);
       return;
     }
+    const requireLoginMfa = sessionMfaRequiredAtLogin(me);
     let cancelled = false;
-    setMfaReady(false);
-    void ensureSessionMfa(me)
-      .then(() => {
-        if (cancelled) return;
-        setMfaGate(null);
-        setMfaReady(true);
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (error instanceof MfaSessionPendingError) {
-          setMfaGate(error.gate);
-          setMfaReady(false);
-          return;
-        }
-        setMfaCheckFailed(true);
-        catchError(error, toast);
-      });
+    if (!requireLoginMfa) {
+      // Local ordinary staff: workspace at AAL1; privileged RPCs still elevate.
+      setMfaGate(null);
+      setMfaReady(true);
+    } else {
+      setMfaReady(false);
+      void ensureSessionMfa(me)
+        .then(() => {
+          if (cancelled) return;
+          setMfaGate(null);
+          setMfaReady(true);
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          if (error instanceof MfaSessionPendingError) {
+            setMfaGate(error.gate);
+            setMfaReady(false);
+            return;
+          }
+          setMfaCheckFailed(true);
+          catchError(error, toast);
+        });
+    }
 
     registerSessionMfaElevator(async () => {
       const gate = await supabaseMfaPrepareGate();
@@ -277,6 +285,11 @@ function Guard({ children }: { children: ReactNode }) {
     reject?.(new ApiError(403, "MFA verification cancelled.", "mfa_required"));
     setMfaGate(null);
     setMfaCode("");
+    // Local ordinary staff: cancel privileged step-up without destroying the AAL1 workspace session.
+    if (me && !sessionMfaRequiredAtLogin(me)) {
+      setMfaReady(true);
+      return;
+    }
     setMfaReady(false);
     await signOut().catch(() => undefined);
     await refresh().catch(() => undefined);

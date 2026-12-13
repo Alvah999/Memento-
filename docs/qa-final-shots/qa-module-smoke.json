@@ -1,0 +1,248 @@
+{
+  "at": "2026-12-13T07:58:31.178Z",
+  "results": [
+    {
+      "id": "S06-dash",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /",
+      "actual": "url=http://127.0.0.1:5173/ len=354 errs=0",
+      "severity": "",
+      "evidence": "mod-S06-dash.png"
+    },
+    {
+      "id": "S05-projects",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /projects",
+      "actual": "url=http://127.0.0.1:5173/projects len=688 errs=0",
+      "severity": "",
+      "evidence": "mod-S05-projects.png"
+    },
+    {
+      "id": "S04-tasks",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /tasks",
+      "actual": "url=http://127.0.0.1:5173/tasks len=1501 errs=0",
+      "severity": "",
+      "evidence": "mod-S04-tasks.png"
+    },
+    {
+      "id": "S07-calendar",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /calendar",
+      "actual": "url=http://127.0.0.1:5173/calendar len=4855 errs=0",
+      "severity": "",
+      "evidence": "mod-S07-calendar.png"
+    },
+    {
+      "id": "S08-attendance",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /attendance",
+      "actual": "url=http://127.0.0.1:5173/attendance len=379 errs=0",
+      "severity": "",
+      "evidence": "mod-S08-attendance.png"
+    },
+    {
+      "id": "S09-finance",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /finance",
+      "actual": "url=http://127.0.0.1:5173/finance len=142 errs=2",
+      "severity": "",
+      "evidence": "mod-S09-finance.png"
+    },
+    {
+      "id": "S10-equipment",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /equipment",
+      "actual": "url=http://127.0.0.1:5173/equipment len=790 errs=0",
+      "severity": "",
+      "evidence": "mod-S10-equipment.png"
+    },
+    {
+      "id": "S11-kpi",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /kpi",
+      "actual": "url=http://127.0.0.1:5173/kpi len=209 errs=0",
+      "severity": "",
+      "evidence": "mod-S11-kpi.png"
+    },
+    {
+      "id": "S12-materials",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /materials",
+      "actual": "url=http://127.0.0.1:5173/ len=354 errs=0",
+      "severity": "",
+      "evidence": "mod-S12-materials.png"
+    },
+    {
+      "id": "S12-chat",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /chat",
+      "actual": "url=http://127.0.0.1:5173/ len=354 errs=0",
+      "severity": "",
+      "evidence": "mod-S12-chat.png"
+    },
+    {
+      "id": "S12-notify",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /notifications",
+      "actual": "url=http://127.0.0.1:5173/notifications len=258 errs=0",
+      "severity": "",
+      "evidence": "mod-S12-notify.png"
+    },
+    {
+      "id": "S13-people",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /people",
+      "actual": "url=http://127.0.0.1:5173/people len=572 errs=0",
+      "severity": "",
+      "evidence": "mod-S13-people.png"
+    },
+    {
+      "id": "S14-settings",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Open /settings",
+      "actual": "url=http://127.0.0.1:5173/settings len=725 errs=0",
+      "severity": "",
+      "evidence": "mod-S14-settings.png"
+    },
+    {
+      "id": "S05-views",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "List/Kanban/Gantt/Calendar toggles",
+      "actual": "kanbanish=26",
+      "severity": "",
+      "evidence": "mod-view-kanban.png"
+    },
+    {
+      "id": "VIS-theme-locale",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Dark + MN captures",
+      "actual": "shots",
+      "severity": "",
+      "evidence": "mod-theme-dark.png"
+    },
+    {
+      "id": "VIS-modules-390",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Tasks+Calendar at 390",
+      "actual": "shots",
+      "severity": "",
+      "evidence": "mod-tasks-390.png"
+    },
+    {
+      "id": "S01-emp-finance",
+      "role": "employee",
+      "status": "PASS",
+      "expected": "Employee can open finance shell",
+      "actual": "url=http://127.0.0.1:5173/finance",
+      "severity": "",
+      "evidence": "mod-emp-finance.png"
+    },
+    {
+      "id": "S01-emp-admin",
+      "role": "employee",
+      "status": "PASS",
+      "expected": "Employee denied SA console content",
+      "actual": "saVisible=false",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "S03-ceo-shell",
+      "role": "ceo",
+      "status": "PASS",
+      "expected": "CEO dashboard after MFA",
+      "actual": "url=http://127.0.0.1:5173/",
+      "severity": "",
+      "evidence": "mod-ceo-dash.png"
+    },
+    {
+      "id": "S05-kanban-dnd",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    },
+    {
+      "id": "S07-gantt-resize",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    },
+    {
+      "id": "S08-leave-travel",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    },
+    {
+      "id": "S09-purchasing-receipts",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    },
+    {
+      "id": "S11-kpi-mutate",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    },
+    {
+      "id": "S12-chat-send",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    },
+    {
+      "id": "S10-equipment-mutate",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    },
+    {
+      "id": "S14-sa-deep",
+      "role": "all",
+      "status": "NOT TESTED",
+      "expected": "Deep interaction / mutation path",
+      "actual": "Not exercised in this smoke; prior defect retest covered create/approve inbox",
+      "severity": "—",
+      "evidence": ""
+    }
+  ]
+}

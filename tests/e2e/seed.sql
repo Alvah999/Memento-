@@ -201,6 +201,137 @@ values
   ('22222222-2222-4222-8222-222222222222', '10000000-0000-4000-8000-000000000004', 'Employee')
 on conflict (brand_id, user_id) do update set responsibility = excluded.responsibility;
 
+-- Three distinct synthetic employees (Designer / Marketing / Photographer) for
+-- multi-assignee QA. Shared password: MementoE2E_local_2026!
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password,
+  email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+  is_sso_user, is_anonymous, created_at, updated_at
+)
+values
+  ('00000000-0000-0000-0000-000000000000', '10000000-0000-4000-8000-000000000011',
+   'authenticated', 'authenticated', 'e2e-designer@example.test',
+   crypt('MementoE2E_local_2026!', gen_salt('bf')), now(),
+   '{"provider":"email","providers":["email"]}'::jsonb,
+   '{"first_name":"Anya","last_name":"Designer"}'::jsonb,
+   false, false, now(), now()),
+  ('00000000-0000-0000-0000-000000000000', '10000000-0000-4000-8000-000000000012',
+   'authenticated', 'authenticated', 'e2e-marketing@example.test',
+   crypt('MementoE2E_local_2026!', gen_salt('bf')), now(),
+   '{"provider":"email","providers":["email"]}'::jsonb,
+   '{"first_name":"Bat","last_name":"Marketing"}'::jsonb,
+   false, false, now(), now()),
+  ('00000000-0000-0000-0000-000000000000', '10000000-0000-4000-8000-000000000013',
+   'authenticated', 'authenticated', 'e2e-photographer@example.test',
+   crypt('MementoE2E_local_2026!', gen_salt('bf')), now(),
+   '{"provider":"email","providers":["email"]}'::jsonb,
+   '{"first_name":"Chinzo","last_name":"Photographer"}'::jsonb,
+   false, false, now(), now())
+on conflict (id) do update set
+  aud = excluded.aud,
+  role = excluded.role,
+  email = excluded.email,
+  encrypted_password = excluded.encrypted_password,
+  email_confirmed_at = excluded.email_confirmed_at,
+  raw_app_meta_data = excluded.raw_app_meta_data,
+  raw_user_meta_data = excluded.raw_user_meta_data,
+  is_sso_user = false,
+  is_anonymous = false,
+  updated_at = now();
+
+update auth.users set
+  confirmation_token = coalesce(confirmation_token, ''),
+  recovery_token = coalesce(recovery_token, ''),
+  email_change_token_new = coalesce(email_change_token_new, ''),
+  email_change = coalesce(email_change, ''),
+  email_change_token_current = coalesce(email_change_token_current, ''),
+  phone_change = coalesce(phone_change, ''),
+  phone_change_token = coalesce(phone_change_token, ''),
+  reauthentication_token = coalesce(reauthentication_token, '')
+where id in (
+  '10000000-0000-4000-8000-000000000011',
+  '10000000-0000-4000-8000-000000000012',
+  '10000000-0000-4000-8000-000000000013'
+);
+
+insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+values
+  ('10000000-0000-4000-8000-000000000011', '10000000-0000-4000-8000-000000000011',
+   jsonb_build_object('sub', '10000000-0000-4000-8000-000000000011', 'email', 'e2e-designer@example.test', 'email_verified', true),
+   'email', now(), now(), now()),
+  ('10000000-0000-4000-8000-000000000012', '10000000-0000-4000-8000-000000000012',
+   jsonb_build_object('sub', '10000000-0000-4000-8000-000000000012', 'email', 'e2e-marketing@example.test', 'email_verified', true),
+   'email', now(), now(), now()),
+  ('10000000-0000-4000-8000-000000000013', '10000000-0000-4000-8000-000000000013',
+   jsonb_build_object('sub', '10000000-0000-4000-8000-000000000013', 'email', 'e2e-photographer@example.test', 'email_verified', true),
+   'email', now(), now(), now())
+on conflict (provider_id, provider) do update set
+  identity_data = excluded.identity_data,
+  updated_at = now();
+
+insert into public.profiles (id, email, first_name, last_name, phone, email_verified, is_active)
+values
+  ('10000000-0000-4000-8000-000000000011', 'e2e-designer@example.test', 'Anya', 'Designer', '', true, true),
+  ('10000000-0000-4000-8000-000000000012', 'e2e-marketing@example.test', 'Bat', 'Marketing', '', true, true),
+  ('10000000-0000-4000-8000-000000000013', 'e2e-photographer@example.test', 'Chinzo', 'Photographer', '', true, true)
+on conflict (id) do update set
+  email = excluded.email,
+  first_name = excluded.first_name,
+  last_name = excluded.last_name,
+  email_verified = excluded.email_verified,
+  is_active = excluded.is_active,
+  updated_at = now();
+
+insert into public.memberships (user_id, organization_id, role, status)
+values
+  ('10000000-0000-4000-8000-000000000011', '11111111-1111-4111-8111-111111111111', 'employee', 'active'),
+  ('10000000-0000-4000-8000-000000000012', '11111111-1111-4111-8111-111111111111', 'employee', 'active'),
+  ('10000000-0000-4000-8000-000000000013', '11111111-1111-4111-8111-111111111111', 'employee', 'active')
+on conflict (user_id, organization_id) do update set
+  role = excluded.role,
+  status = excluded.status;
+
+delete from public.registration_requests
+where user_id in (
+  '10000000-0000-4000-8000-000000000011',
+  '10000000-0000-4000-8000-000000000012',
+  '10000000-0000-4000-8000-000000000013'
+);
+
+-- E2E-org BLUSH (product seed BLUSH lives in a different organization_id and is
+-- invisible to e2e-* memberships). Keep A/B/C MFA factors (no wipe).
+insert into public.brands (
+  id, organization_id, name, description, status, primary_manager_id, created_by_id
+)
+values (
+  '22222222-2222-4222-8222-222222222224',
+  '11111111-1111-4111-8111-111111111111',
+  'BLUSH',
+  'Synthetic BLUSH brand for local Winter Campaign QA.',
+  'active',
+  '10000000-0000-4000-8000-000000000003',
+  '10000000-0000-4000-8000-000000000001'
+)
+on conflict (id) do update set
+  organization_id = excluded.organization_id,
+  name = excluded.name,
+  description = excluded.description,
+  status = excluded.status,
+  primary_manager_id = excluded.primary_manager_id,
+  created_by_id = excluded.created_by_id,
+  updated_at = now();
+
+insert into public.brand_members (brand_id, user_id, responsibility)
+values
+  ('22222222-2222-4222-8222-222222222224', '10000000-0000-4000-8000-000000000003', 'Manager'),
+  ('22222222-2222-4222-8222-222222222224', '10000000-0000-4000-8000-000000000011', 'Designer'),
+  ('22222222-2222-4222-8222-222222222224', '10000000-0000-4000-8000-000000000012', 'Marketing'),
+  ('22222222-2222-4222-8222-222222222224', '10000000-0000-4000-8000-000000000013', 'Photographer'),
+  ('22222222-2222-4222-8222-222222222222', '10000000-0000-4000-8000-000000000011', 'Designer'),
+  ('22222222-2222-4222-8222-222222222222', '10000000-0000-4000-8000-000000000012', 'Marketing'),
+  ('22222222-2222-4222-8222-222222222222', '10000000-0000-4000-8000-000000000013', 'Photographer')
+on conflict (brand_id, user_id) do update set responsibility = excluded.responsibility;
+
 -- Project inserts must pass the mutation guard used by the project RPCs.
 set local app.project_rpc = '1';
 

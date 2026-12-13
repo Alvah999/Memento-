@@ -4,10 +4,12 @@ export function WorkspaceOverlay({
   title,
   onClose,
   children,
+  wide = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  wide?: boolean;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLElement | null>(null);
@@ -33,7 +35,7 @@ export function WorkspaceOverlay({
   return (
     <div className="workspace-overlay" onMouseDown={onClose}>
       <div
-        className="workspace-overlay-card"
+        className={`workspace-overlay-card${wide ? " is-wide" : ""} wd-overlay-shell`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Me } from "../api";
 import { canAssignTasks, canManageRecurrence } from "../lib/authz";
 import { listDirectoryPeople } from "../lib/data";
 import { mn } from "../lib/mn";
-import { useT } from "../lib/i18n";
+import { useLocale, useT } from "../lib/i18n";
 import {
   listAssignmentPeople,
   normalizeIntakeTask,
   normalizeProjectIntake,
   readProjectDraft,
+  resetProjectDraft,
   saveProjectDraft,
   submitProjectIntake,
   type AssignmentPerson,
@@ -16,9 +17,10 @@ import {
   type IntakeTask,
   type ProjectIntake,
 } from "../lib/projectIntake";
-import { formatYyMmDd } from "../lib/displayDate";
 import { Field, Modal } from "../ui";
 import { RecurrenceFields } from "./RecurrenceFields";
+import { ProjectComposerView } from "./ProjectComposerView";
+import "./work-document.css";
 
 type Brand = { id: string; name: string };
 
@@ -26,6 +28,7 @@ const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 const PRIORITY_LABELS: Record<string, string> = {
   low: "Бага", medium: "Дунд", high: "Өндөр", urgent: "Яаралтай",
 };
+const MANAGER_ROLES = new Set(["manager", "ceo", "super_admin"]);
 
 function emptyDraft(brandId: string): ProjectIntake {
   return {
@@ -70,10 +73,6 @@ function submissionOrder(rows: IntakeTask[]): IntakeTask[] {
   return ordered;
 }
 
-function initials(person: { name: string; avatar?: string }): string {
-  return (person.avatar || person.name.trim().slice(0, 1) || "?").toUpperCase();
-}
-
 function rosterFallback(
   rows: { id: string; name: string; role?: string }[],
 ): AssignmentPerson[] {
@@ -89,22 +88,29 @@ function rosterFallback(
   }));
 }
 
-export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
+function focusTaskTitle(key: string) {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLInputElement>(`[data-intake-task="${key}"] .pc-task-title`)?.focus();
+  });
+}
+
+export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError, freshStart = true }: {
   me: Me;
   brands: Brand[];
   onClose: () => void;
   onCreated: () => void;
   onError: (error: unknown) => void;
+  /** When true (default), replace a dirty autosaved draft so a new campaign starts clean. */
+  freshStart?: boolean;
 }) {
   const owner = me.organization.id + ":" + me.id;
   const t = useT();
+  const { locale } = useLocale();
   const [draft, setDraft] = useState<ProjectIntake | null>(null);
   const [people, setPeople] = useState<AssignmentPerson[]>([]);
-  const [staffQuery, setStaffQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState("");
-  const [dragging, setDragging] = useState<string | null>(null);
   const current = useRef<ProjectIntake | null>(null);
   const revision = useRef(0);
   const saved = useRef("");
@@ -118,9 +124,20 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     const record = await readProjectDraft();
     if (!mounted.current) return;
     revision.current = record?.version ?? 0;
+    const brandId = brands[0]?.id ?? "";
+    if (freshStart) {
+      const reset = await resetProjectDraft(brandId, revision.current);
+      if (!mounted.current) return;
+      revision.current = reset.version;
+      current.current = reset.payload;
+      saved.current = JSON.stringify(reset.payload);
+      setDraft(reset.payload);
+      setProblem("");
+      return;
+    }
     current.current = record?.payload
       ? normalizeProjectIntake(record.payload)
-      : emptyDraft(brands[0]?.id ?? "");
+      : emptyDraft(brandId);
     saved.current = JSON.stringify(current.current);
     setDraft(current.current);
     setProblem("");
@@ -170,7 +187,6 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     let cancelled = false;
     listAssignmentPeople({ brandId: draft.brand_id })
       .then(async (roster) => {
-        // The Django fallback has no assignment roster; keep the intake usable.
         if (!roster.length) roster = rosterFallback(await listDirectoryPeople({ brandId: draft.brand_id }));
         if (!cancelled) setPeople(roster);
       })
@@ -195,8 +211,6 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     if (!current.current) return;
     const rows = current.current.tasks.map((row) => row.key === key ? { ...row, ...values } : row);
     const changed = rows.find((row) => row.key === key);
-    // Assignees and collaborators are project members by definition; the RPC
-    // expands member_ids too, but keeping the draft in sync keeps the preview honest.
     const extra = changed ? [changed.assignee_id, ...(changed.collaborator_ids || [])].filter(Boolean) : [];
     edit({
       tasks: rows,
@@ -204,14 +218,17 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     });
   }
 
-  function appendTask(unassigned = false) {
+  function appendTask() {
     if (!current.current || current.current.tasks.length >= 100) return;
+    const rows = current.current.tasks;
+    const last = rows[rows.length - 1];
+    if (last && !last.title.trim()) {
+      focusTaskTitle(last.key);
+      return;
+    }
     const row = emptyTask(current.current.due_date);
-    if (unassigned) row.assignee_id = "";
-    edit({ tasks: [...current.current.tasks, row] });
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(
-      '[data-intake-task="' + row.key + '"] input'
-    )?.focus());
+    edit({ tasks: [...rows, row] });
+    focusTaskTitle(row.key);
   }
 
   function duplicateTask(key: string) {
@@ -222,24 +239,24 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
       ...normalizeIntakeTask(source),
       key: crypto.randomUUID(),
       title: source.title ? `${source.title} (хуулбар)` : "",
+      checklist: (source.checklist || []).map((item) => ({ ...item })),
+      parent_key: source.parent_key,
     };
     const index = current.current.tasks.findIndex((row) => row.key === key);
     const rows = [...current.current.tasks];
     rows.splice(index + 1, 0, copy);
     edit({ tasks: rows });
+    focusTaskTitle(copy.key);
   }
 
-  function bulkAssign(assigneeId: string) {
-    if (!current.current || !assigneeId) return;
+  function removeTask(key: string) {
+    if (!current.current) return;
+    const rows = current.current.tasks;
+    const removed = rows.find((row) => row.key === key);
     edit({
-      tasks: current.current.tasks.map((row) => row.assignee_id
-        ? row
-        : {
-            ...row,
-            assignee_id: assigneeId,
-            collaborator_ids: (row.collaborator_ids || []).filter((id) => id !== assigneeId),
-          }),
-      member_ids: Array.from(new Set([...(current.current.member_ids || []), assigneeId])),
+      tasks: rows
+        .filter((item) => item.key !== key)
+        .map((item) => item.parent_key === key ? { ...item, parent_key: removed?.parent_key ?? null } : item),
     });
   }
 
@@ -253,6 +270,24 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     edit({ tasks: rows });
   }
 
+  function onBrandChange(id: string) {
+    if (!draft || id === draft.brand_id) return;
+    const hasAssignments = draft.member_ids.length > 0
+      || draft.tasks.some((row) => row.assignee_id || (row.collaborator_ids || []).length);
+    if (hasAssignments) {
+      const ok = window.confirm(
+        locale === "en"
+          ? "Changing brand clears selected assignees. Continue?"
+          : "Брэнд солих үед оноолтууд цэвэрлэгдэнэ. Үргэлжлүүлэх үү?",
+      );
+      if (!ok) return;
+    }
+    edit({
+      brand_id: id, primary_manager_id: "", member_ids: [],
+      tasks: draft.tasks.map((row) => ({ ...row, assignee_id: "", collaborator_ids: [] })),
+    });
+  }
+
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitLock.current || !current.current) return;
@@ -260,7 +295,12 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     setSubmitting(true);
     try {
       const next = current.current;
-      const submission = { ...next, primary_manager_id: next.primary_manager_id || managerId, tasks: submissionOrder(next.tasks) };
+      const kept = next.tasks.filter((row) => row.title.trim());
+      const keys = new Set(kept.map((row) => row.key));
+      const tasks = submissionOrder(kept.map((row) => (
+        row.parent_key && keys.has(row.parent_key) ? row : { ...row, parent_key: null }
+      )));
+      const submission = { ...next, primary_manager_id: next.primary_manager_id || managerId, tasks };
       if (!/^\d+(\.\d{1,2})?$/.test(submission.expense_budget.trim())) {
         throw new Error("Санал болгосон зардлыг MNT-ээр оруулна уу.");
       }
@@ -270,6 +310,7 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
       onCreated();
     } catch (error) {
       errorHandler.current(error);
+      if (mounted.current) setProblem(error instanceof Error ? error.message : String(error));
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -281,275 +322,118 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     try { await flush(); onClose(); } catch (error) { errorHandler.current(error); }
   }
 
-  const managerId = people.some((person) => person.id === draft?.primary_manager_id)
+  const managers = people.filter((person) => MANAGER_ROLES.has(person.role));
+  const managerId = managers.some((person) => person.id === draft?.primary_manager_id)
     ? draft?.primary_manager_id || ""
-    : people.find((person) => person.id === me.id)?.id || people[0]?.id || "";
+    : managers.find((person) => person.id === me.id)?.id || managers[0]?.id || "";
   const employees = people.filter((person) => person.role === "employee");
-  const query = staffQuery.trim().toLocaleLowerCase();
-  const matchesQuery = (person: AssignmentPerson) => !query
-    || person.name.toLocaleLowerCase().includes(query)
-    || person.position.toLocaleLowerCase().includes(query);
-  const filteredPeople = people.filter(matchesQuery);
-  const filteredEmployees = employees.filter(matchesQuery);
+  const assignRoster = employees.length ? employees : people.filter((person) => !MANAGER_ROLES.has(person.role) || person.role === "employee");
 
-  function employeeOptions(selectedId: string): AssignmentPerson[] {
-    const options = filteredEmployees;
-    if (!selectedId || options.some((person) => person.id === selectedId)) return options;
-    const selected = employees.find((person) => person.id === selectedId);
-    return selected ? [selected, ...options] : options;
-  }
-
-  const tasks = draft?.tasks ?? [];
-  const assignedRows = tasks.filter((row) => row.assignee_id);
-  const unassignedRows = tasks.filter((row) => !row.assignee_id);
-  const taskIndex = (row: IntakeTask) => tasks.findIndex((item) => item.key === row.key);
-  const draftLoads = employees.map((person) => {
-    const owned = tasks.filter((row) => row.assignee_id === person.id);
-    const collaborating = tasks.filter((row) => (row.collaborator_ids || []).includes(person.id) && row.assignee_id !== person.id);
-    return {
-      person,
-      own: owned.length,
-      collaborating: collaborating.length,
-      hours: owned.reduce((total, row) => total + (Number(row.estimated_hours) || 0), 0),
-    };
-  }).filter((load) => load.own || load.collaborating);
-  const assignedCount = tasks.filter((row) => row.assignee_id).length;
-  const totalHours = tasks.reduce((total, row) => total + (Number(row.estimated_hours) || 0), 0);
+  const dirty = Boolean(draft && JSON.stringify(draft) !== saved.current);
+  const saveState = problem
+    ? "error" as const
+    : saving
+      ? "saving" as const
+      : !dirty && revision.current > 0
+        ? "saved" as const
+        : "idle" as const;
 
   function updateChecklist(row: IntakeTask, items: IntakeChecklistItem[]) {
     changeTask(row.key, { checklist: items });
   }
 
-  function taskRow(row: IntakeTask) {
-    const index = taskIndex(row);
-    const collaborators = row.collaborator_ids || [];
+  function renderDetails(row: IntakeTask): ReactNode {
     const checklist = row.checklist || [];
     return (
-      <div key={row.key} className="project-intake-task" data-intake-task={row.key}
-        onDragOver={(event) => { if (dragging && dragging !== row.key) event.preventDefault(); }}
-        onDrop={(event) => {
-          event.preventDefault();
-          if (!dragging || dragging === row.key) return;
-          if (event.shiftKey && !descendantOf(tasks, row.key, dragging)) changeTask(dragging, { parent_key: row.key });
-          else if (!event.shiftKey) reorder(dragging, row.key);
-          setDragging(null);
-        }}>
+      <div className="project-intake-task" style={{ borderTop: 0, paddingBlock: 0 }}>
+        <Field label="Тайлбар"><textarea maxLength={4000} value={row.description || ""}
+          onChange={(event) => changeTask(row.key, { description: event.target.value })} /></Field>
         <div className="toolbar">
-          <span draggable title={t("projects.reorderTask")}
-            onDragStart={(event) => { event.dataTransfer.setData("text/plain", row.key); setDragging(row.key); }}
-            onDragEnd={() => setDragging(null)}>⋮⋮</span>
-          <button type="button" className="btn ghost" aria-label={t("projects.moveUp")} disabled={!index} onClick={() => reorder(row.key, tasks[index - 1].key)}>↑</button>
-          <button type="button" className="btn ghost" aria-label={t("projects.moveDown")} disabled={index === tasks.length - 1} onClick={() => reorder(row.key, tasks[index + 1].key)}>↓</button>
-          {!row.assignee_id && <span className="muted">Оноогдоогүй</span>}
-          <button type="button" className="btn ghost" aria-label="Хуулах" onClick={() => duplicateTask(row.key)}>⧉</button>
-          <button type="button" className="btn ghost" aria-label={t("projects.removeTaskRow")} onClick={() => edit({
-            tasks: tasks.filter((item) => item.key !== row.key).map((item) => item.parent_key === row.key ? { ...item, parent_key: row.parent_key } : item),
-          })}>×</button>
+          <Field label="Чухал ач холбогдол">
+            <select value={row.priority || "medium"} onChange={(event) => changeTask(row.key, { priority: event.target.value })}>
+              {PRIORITIES.map((value) => <option key={value} value={value}>{PRIORITY_LABELS[value]}</option>)}
+            </select>
+          </Field>
+          <Field label="Эхлэх"><input type="date" min={draft?.start_date || undefined} max={row.due_date || draft?.due_date || undefined}
+            value={row.start_date || ""} onChange={(event) => changeTask(row.key, { start_date: event.target.value || null })} /></Field>
+          <Field label="Тооцоолсон цаг"><input type="number" min="0" step="0.5" value={row.estimated_hours ?? 0}
+            onChange={(event) => changeTask(row.key, { estimated_hours: Number(event.target.value) || 0 })} /></Field>
         </div>
-        <Field label={mn.field.title}><input required value={row.title}
-          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); appendTask(); } }}
-          onChange={(event) => changeTask(row.key, { title: event.target.value })} /></Field>
-        <Field label={mn.field.assignee}>
-          <select required value={row.assignee_id} onChange={(event) => {
-            const assignee = event.target.value;
-            changeTask(row.key, {
-              assignee_id: assignee,
-              collaborator_ids: collaborators.filter((id) => id !== assignee),
-            });
-          }}>
-            <option value="">—</option>
-            {employeeOptions(row.assignee_id).map((person) => <option key={person.id} value={person.id}>
-              {initials(person)} · {person.name}{person.position ? " — " + person.position : ""} · {person.open_tasks} нээлттэй · {person.workload_percent}%
-            </option>)}
-          </select>
-        </Field>
-        <Field label={mn.field.due}><input type="date" required min={draft?.start_date || undefined} max={draft?.due_date || undefined}
-          value={row.due_date} onChange={(event) => changeTask(row.key, { due_date: event.target.value })} /></Field>
+        <label className="mementos-check"><input type="checkbox" checked={Boolean(row.requires_deliverable)}
+          onChange={(event) => changeTask(row.key, { requires_deliverable: event.target.checked })} />
+          Илгээх материал заавал</label>
         <Field label={t("projects.parentTask")}>
           <select value={row.parent_key ?? ""} onChange={(event) => changeTask(row.key, { parent_key: event.target.value || null })}>
             <option value="">—</option>
-            {tasks.filter((item) => item.title && !descendantOf(tasks, item.key, row.key)).map((item) => <option key={item.key} value={item.key}>{item.title}</option>)}
+            {(draft?.tasks || []).filter((item) => item.title && item.key !== row.key && !descendantOf(draft?.tasks || [], item.key, row.key)).map((item) => (
+              <option key={item.key} value={item.key}>{item.title}</option>
+            ))}
           </select>
         </Field>
-        <details>
-          <summary>Ажлын дэлгэрэнгүй ({collaborators.length} хамтрагч · {checklist.length} шалгах зүйл)</summary>
-          <div className="project-intake-task">
-            <Field label="Тайлбар"><textarea maxLength={4000} value={row.description || ""}
-              onChange={(event) => changeTask(row.key, { description: event.target.value })} /></Field>
-            <div className="toolbar">
-              <Field label="Чухал ач холбогдол">
-                <select value={row.priority || "medium"} onChange={(event) => changeTask(row.key, { priority: event.target.value })}>
-                  {PRIORITIES.map((value) => <option key={value} value={value}>{PRIORITY_LABELS[value]}</option>)}
-                </select>
-              </Field>
-              <Field label="Эхлэх"><input type="date" min={draft?.start_date || undefined} max={row.due_date || draft?.due_date || undefined}
-                value={row.start_date || ""} onChange={(event) => changeTask(row.key, { start_date: event.target.value || null })} /></Field>
-              <Field label="Тооцоолсон цаг"><input type="number" min="0" step="0.5" value={row.estimated_hours ?? 0}
-                onChange={(event) => changeTask(row.key, { estimated_hours: Number(event.target.value) || 0 })} /></Field>
-            </div>
-            <label className="mementos-check"><input type="checkbox" checked={Boolean(row.requires_deliverable)}
-              onChange={(event) => changeTask(row.key, { requires_deliverable: event.target.checked })} />
-              Илгээх материал заавал</label>
-            <Field label={"Хамтрагчид (" + collaborators.length + ")"}>
-              <div className="checks">
-                {filteredEmployees.filter((person) => person.id !== row.assignee_id).map((person) => (
-                  <label key={person.id}>
-                    <input type="checkbox" checked={collaborators.includes(person.id)} onChange={(event) => changeTask(row.key, {
-                      collaborator_ids: event.target.checked
-                        ? [...collaborators, person.id]
-                        : collaborators.filter((id) => id !== person.id),
-                    })} /> {initials(person)} · {person.name}{person.position ? " — " + person.position : ""} · {person.workload_percent}%
-                  </label>
-                ))}
-                {!filteredEmployees.length && <small className="muted">Ажилтан олдсонгүй.</small>}
+        <Field label={"Шалгах хуудас (" + checklist.length + ")"}>
+          <div className="checks">
+            {checklist.map((item, itemIndex) => (
+              <div key={itemIndex} className="toolbar">
+                <input value={item.title} maxLength={200} placeholder="Шалгах зүйл"
+                  onChange={(event) => updateChecklist(row, checklist.map((value, i) => i === itemIndex ? { ...value, title: event.target.value } : value))} />
+                <label><input type="checkbox" checked={item.required}
+                  onChange={(event) => updateChecklist(row, checklist.map((value, i) => i === itemIndex ? { ...value, required: event.target.checked } : value))} /> Заавал</label>
+                <button type="button" className="btn ghost" aria-label="Устгах"
+                  onClick={() => updateChecklist(row, checklist.filter((_, i) => i !== itemIndex))}>×</button>
               </div>
-            </Field>
-            <Field label={"Шалгах хуудас (" + checklist.length + ")"}>
-              <div className="checks">
-                {checklist.map((item, itemIndex) => (
-                  <div key={itemIndex} className="toolbar">
-                    <input value={item.title} maxLength={200} placeholder="Шалгах зүйл"
-                      onChange={(event) => updateChecklist(row, checklist.map((value, i) => i === itemIndex ? { ...value, title: event.target.value } : value))} />
-                    <label><input type="checkbox" checked={item.required}
-                      onChange={(event) => updateChecklist(row, checklist.map((value, i) => i === itemIndex ? { ...value, required: event.target.checked } : value))} /> Заавал</label>
-                    <button type="button" className="btn ghost" aria-label="Устгах"
-                      onClick={() => updateChecklist(row, checklist.filter((_, i) => i !== itemIndex))}>×</button>
-                  </div>
-                ))}
-                <button type="button" className="btn ghost" disabled={checklist.length >= 50}
-                  onClick={() => updateChecklist(row, [...checklist, { title: "", required: false }])}>+ Шалгах зүйл</button>
-              </div>
-            </Field>
+            ))}
+            <button type="button" className="btn ghost" disabled={checklist.length >= 50}
+              onClick={() => updateChecklist(row, [...checklist, { title: "", required: false }])}>+ Шалгах зүйл</button>
           </div>
-        </details>
+        </Field>
       </div>
     );
   }
 
-  const draftStatus = draft && !problem && (saving || JSON.stringify(draft) !== saved.current)
-    ? mn.toast.loading
-    : draft && revision.current > 0 && !problem
-      ? t("projects.draftSaved")
-      : "";
+  const extraFields = draft ? (
+    <div className="mementos-extra-fields">
+      {canManageRecurrence(me) && (
+        <RecurrenceFields formMode={false} value={draft.recurrence} onChange={(recurrence) => edit({ recurrence })} />
+      )}
+      <Field label={mn.label.members}>
+        <div className="checks">{people.map((person) => (
+          <label key={person.id}><input type="checkbox" name="member_ids" value={person.id}
+            checked={draft.member_ids.includes(person.id)} onChange={(event) => edit({
+              member_ids: event.target.checked ? [...draft.member_ids, person.id] : draft.member_ids.filter((id) => id !== person.id),
+            })} /> {person.name}{person.position ? " — " + person.position : ""} · {person.workload_percent}%</label>
+        ))}</div>
+      </Field>
+      <Field label={mn.label.contract}><input type="number" min="0" value={draft.contract_amount} onChange={(event) => edit({ contract_amount: event.target.value })} /></Field>
+    </div>
+  ) : null;
 
   return (
-    <Modal
-      title={mn.action.addProject}
-      wide
-      onClose={() => { void close(); }}
-      footer={draft ? (
-        <div className="toolbar">
-          <button className="btn" type="submit" form="project-intake-form" disabled={!people.length || submitting}>
-            {submitting ? mn.toast.loading : "CEO-д илгээх"}
-          </button>
-          <small className="muted" role="status">{draftStatus}</small>
-        </div>
-      ) : undefined}
-    >
-      {problem && <div role="alert"><span>{problem}</span>{" "}
-        <button type="button" className="btn ghost" onClick={() => void reload().catch(errorHandler.current)}>{t("projects.reloadDraft")}</button>
-      </div>}
+    <Modal title={mn.action.addProject} wide onClose={() => { void close(); }}>
+      {!draft && <p className="muted" role="status">{mn.toast.loading}</p>}
       {draft && (
-        <form id="project-intake-form" onSubmit={send}>
-          <fieldset disabled={submitting} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "grid", gap: 10 }}>
-            <Field label={mn.field.name}><input name="name" required maxLength={200} value={draft.name} onChange={(event) => edit({ name: event.target.value })} /></Field>
-            <Field label={mn.field.brand}>
-              <select name="brand_id" required value={draft.brand_id} onChange={(event) => {
-                if (event.target.value === draft.brand_id) return;
-                edit({
-                  brand_id: event.target.value, primary_manager_id: "", member_ids: [],
-                  tasks: draft.tasks.map((row) => ({ ...row, assignee_id: "", collaborator_ids: [] })),
-                });
-              }}>
-                {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-              </select>
-            </Field>
-            <Field label={mn.field.manager}>
-              <select name="primary_manager_id" required value={managerId} onChange={(event) => edit({ primary_manager_id: event.target.value })}>
-                {people.map((person) => <option key={person.id} value={person.id}>{person.name}{person.position ? " — " + person.position : ""}</option>)}
-              </select>
-            </Field>
-            <Field label={mn.field.start}>
-              <input name="start_date" type="date" required value={draft.start_date} onChange={(event) => edit({ start_date: event.target.value })} />
-              {draft.start_date && <small className="muted">{formatYyMmDd(draft.start_date)}</small>}
-            </Field>
-            <Field label={mn.field.due}>
-              <input name="due_date" type="date" min={draft.start_date} required value={draft.due_date} onChange={(event) => edit({ due_date: event.target.value })} />
-              {draft.due_date && <small className="muted">{formatYyMmDd(draft.due_date)}</small>}
-            </Field>
-            <Field label={mn.label.expenseBudget}><input name="expense_budget" type="number" min="0" step="1" required value={draft.expense_budget} onChange={(event) => edit({ expense_budget: event.target.value })} /></Field>
-            <Field label={mn.field.description}><textarea maxLength={4000} value={draft.description} onChange={(event) => edit({ description: event.target.value })} /></Field>
-            {canManageRecurrence(me) && <RecurrenceFields formMode={false} value={draft.recurrence} onChange={(recurrence) => edit({ recurrence })} />}
-            <details>
-              <summary>Нэмэлт мэдээлэл</summary>
-              <div className="mementos-extra-fields">
-                <Field label={mn.label.members}>
-                  <div className="checks">{filteredPeople.map((person) => (
-                    <label key={person.id}><input type="checkbox" name="member_ids" value={person.id}
-                      checked={draft.member_ids.includes(person.id)} onChange={(event) => edit({
-                        member_ids: event.target.checked ? [...draft.member_ids, person.id] : draft.member_ids.filter((id) => id !== person.id),
-                      })} /> {initials(person)} · {person.name}{person.position ? " — " + person.position : ""} · {person.workload_percent}%</label>
-                  ))}</div>
-                </Field>
-                <Field label={mn.label.contract}><input type="number" min="0" value={draft.contract_amount} onChange={(event) => edit({ contract_amount: event.target.value })} /></Field>
-              </div>
-            </details>
-            {canAssignTasks(me) && (
-              <div className="project-intake-tasks">
-                <div className="toolbar">
-                  <strong>Ажлын оноолт</strong>
-                  <input type="search" value={staffQuery} placeholder="Ажилтан хайх (нэр, албан тушаал)"
-                    aria-label="Ажилтан хайх" onChange={(event) => setStaffQuery(event.target.value)} />
-                  <Field label="Бөөнөөр оноох">
-                    <select
-                      aria-label="Оноогдоогүй ажлуудад бөөнөөр оноох"
-                      value=""
-                      onChange={(event) => {
-                        if (event.target.value) bulkAssign(event.target.value);
-                        event.target.value = "";
-                      }}
-                    >
-                      <option value="">—</option>
-                      {employees.map((person) => (
-                        <option key={person.id} value={person.id}>{person.name}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  <span className="muted">{assignedCount}/{tasks.length} оноосон</span>
-                </div>
-                {assignedRows.map(taskRow)}
-                <section aria-label="Оноогдоогүй ажлууд">
-                  <h3>Оноогдоогүй ажлууд ({unassignedRows.length})</h3>
-                  {!unassignedRows.length && <p className="muted">Бүх ажил хариуцагчтай байна.</p>}
-                  {unassignedRows.map(taskRow)}
-                  <button type="button" className="btn ghost" onClick={() => appendTask(true)} disabled={tasks.length >= 100}>+ Оноогдоогүй ажил</button>
-                </section>
-                <button type="button" className="btn ghost" onClick={() => appendTask()} disabled={tasks.length >= 100}>+ Ажил нэмэх</button>
-              </div>
-            )}
-            {canAssignTasks(me) && tasks.length > 0 && (
-              <details open>
-                <summary>Оноолт ба ачааллын хураангуй</summary>
-                <div className="mementos-widget-list">
-                  {draftLoads.map((load) => (
-                    <div key={load.person.id}>
-                      <strong>{initials(load.person)} · {load.person.name}</strong>
-                      <span>{load.own} үндсэн · {load.collaborating} хамтрагч · {load.hours}ц · одоо {load.person.workload_percent}%</span>
-                    </div>
-                  ))}
-                  <div>
-                    <strong>Оноогдоогүй</strong>
-                    <span>{unassignedRows.length} ажил</span>
-                  </div>
-                  <div>
-                    <strong>Нийт</strong>
-                    <span>{tasks.length} ажил · {totalHours}ц</span>
-                  </div>
-                </div>
-              </details>
-            )}
-          </fieldset>
-        </form>
+        <ProjectComposerView
+          draft={draft}
+          brands={brands}
+          people={assignRoster}
+          managers={managers}
+          managerId={managerId}
+          edit={edit}
+          onBrandChange={onBrandChange}
+          onChange={changeTask}
+          onAdd={appendTask}
+          onRemove={removeTask}
+          onDuplicate={duplicateTask}
+          onReorder={reorder}
+          onSubmit={send}
+          canAssign={canAssignTasks(me)}
+          submitting={submitting}
+          saveState={saveState}
+          error={problem || undefined}
+          onRetry={() => { void flush().catch(() => undefined); }}
+          renderDetails={renderDetails}
+          extraFields={extraFields}
+          locale={locale === "en" ? "en" : "mn"}
+        />
       )}
     </Modal>
   );

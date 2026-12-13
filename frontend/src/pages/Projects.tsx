@@ -26,11 +26,13 @@ import {
 } from "../lib/data";
 import { LIFECYCLE_COLUMNS, lifecycleColor, lifecycleColorForKind } from "../lib/statusPalette";
 import { conflictKind, mn, payLabel, projectStatus, taskStatus } from "../lib/mn";
-import { useT } from "../lib/i18n";
+import { useLocale, useT } from "../lib/i18n";
 import { dataBackend } from "../lib/supabase/client";
+import { toZonedDateTimeInput } from "../lib/timezone";
 import { catchError, useApp } from "../App";
 import {
   canApproveProject,
+  canAssignTasks,
   canCreateProject,
   canManage,
   canUpdateSchedule,
@@ -40,6 +42,12 @@ import { Field, Modal, Status } from "../ui";
 import { getAssignmentSummary, type AssignmentSummary } from "../lib/projectIntake";
 import { ProjectIntakeForm } from "../components/ProjectIntakeForm";
 import { InlineField } from "../components/InlineField";
+import { ExpandableWorkList } from "../components/ExpandableWorkList";
+import { addProjectTask } from "../components/overlayIntent";
+import { TaskCreateOverlay } from "../components/TaskCreateOverlay";
+import { ProjectDocument } from "../components/WorkDocument";
+import { WorkCalendarLabel, WorkCardContent, WorkColumnHeading, WorkTimelineLabel } from "../components/WorkViewBits";
+import { workStatus } from "../components/workModel";
 import { shiftRange, TimelineRangeBar, type Schedule } from "../components/TimelineRangeBar";
 import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
 import { TaskDrawer } from "./Tasks";
@@ -268,6 +276,8 @@ function ProjectCalendarView({
                       aria-label={`${row.name} · ${milestone === "start" ? "эхлэл" : "төгсгөл"}`}
                       draggable={movable}
                       style={{ background: color, color: readableInk(color) }}
+                      data-work-status={workStatus(row.status)}
+                      data-work-kind="project"
                       onClick={() => onOpen(row.id)}
                       onDragStart={(event) => {
                         if (!movable) return;
@@ -276,7 +286,7 @@ function ProjectCalendarView({
                       }}
                       onDragEnd={() => setDragging(null)}
                     >
-                      {milestone === "start" ? "Эхлэл" : "Төгсгөл"} · {row.name}
+                      <WorkCalendarLabel title={row.name} milestone={milestone === "start" ? "start" : "finish"} />
                     </button>
                   </li>
                 );
@@ -294,6 +304,8 @@ function ProjectCalendarView({
                       aria-label={task.title}
                       draggable={movable}
                       style={{ background: color, color: readableInk(color) }}
+                      data-work-status={workStatus(task.status)}
+                      data-work-kind="task"
                       onClick={() => onOpenTask(task.id)}
                       onDragStart={(event) => {
                         if (!movable) return;
@@ -302,7 +314,7 @@ function ProjectCalendarView({
                       }}
                       onDragEnd={() => setDragging(null)}
                     >
-                      {task.title}
+                      <WorkCalendarLabel title={task.title} />
                     </button>
                   </li>
                 );
@@ -352,11 +364,22 @@ export function ProjectsPage() {
   const [sortKey, setSortKey] = useState<"due_date" | "name" | "status">("due_date");
   const [dropColumn, setDropColumn] = useState<string | null>(null);
   const [openTask, setOpenTask] = useState<string | null>(null);
+  const [createTaskProjectId, setCreateTaskProjectId] = useState<string | null>(null);
   const [ganttYear, setGanttYear] = useState(() => new Date().getFullYear());
   const [ganttMonth, setGanttMonth] = useState(() => new Date().getMonth());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const { locale } = useLocale();
   const closeGuard = useRef<() => boolean>(() => true);
   const boardDragMoved = useRef(false);
   const overlayId = params.get("project");
+  const canAddTask = Boolean(me && (canAssignTasks(me) || me.role === "employee" || me.role === "ceo" || me.role === "manager" || me.role === "super_admin"));
+  function toggleExpanded(id: string) {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
 
   function openProject(id: string) {
     if (boardDragMoved.current) return;
@@ -478,7 +501,7 @@ export function ProjectsPage() {
 
   useEffect(() => { load(); }, []);
   useEffect(() => {
-    if (view !== "calendar" && view !== "kanban") return;
+    if (view !== "calendar" && view !== "kanban" && view !== "list" && view !== "timeline") return;
     listTasks().then((listed) => {
       setTasks(listed.map((row) => ({
         id: row.id,
@@ -614,7 +637,7 @@ export function ProjectsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page mementos-work-final">
       <div className="page-head">
         <h1>{t("nav.projects")}</h1>
         <div className="mementos-page-actions">
@@ -749,58 +772,40 @@ export function ProjectsPage() {
       )}
 
       {!loading && !loadError && visible.length > 0 && view === "list" && (
-        <>
-          <div className="card table-wrap table-scroll project-list-table">
-            <table className="table" style={{ minWidth: 720 }}>
-              <thead>
-                <tr>
-                  <th>{mn.nav.projects}</th>
-                  <th>{mn.nav.brand}</th>
-                  <th>Төлөв</th>
-                  <th className="col-date">Хугацаа</th>
-                  <th className="col-pct">{mn.label.progress}</th>
-                  <th>{mn.field.manager}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <button type="button" className="linkish truncate-1" aria-label={row.name} title={row.name} style={{ display: "inline-block", maxWidth: "28ch" }} onClick={() => openProject(row.id)}>
-                        {row.name}
-                      </button>
-                      {row.archived ? ` · ${mn.label.archived}` : ""}
-                    </td>
-                    <td className="truncate-1" title={row.brand.name}>{row.brand.name}</td>
-                    <td className="priority-one-line"><Status value={row.status} map={projectStatus} /></td>
-                    <td className="col-date date-one-line">{formatYyMmDd(row.start_date)} – {formatYyMmDd(row.due_date)}</td>
-                    <td className="col-pct pct-one-line">{row.progress}%</td>
-                    <td className="truncate-1" title={row.manager.name}>{row.manager.name}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="mementos-project-gallery project-grid project-list-cards">
-            {visible.map((row) => (
-              <button key={row.id} type="button" className="mementos-project-card project-card" title={row.name} aria-label={row.name} onClick={() => openProject(row.id)}>
-                <div className="mementos-project-card-head project-card-header">
-                  <span className="muted secondary-text" title={row.brand.name}>{row.brand.name}</span>
-                  <Status value={row.status} map={projectStatus} />
-                </div>
-                <strong className="project-title" title={row.name}>{row.name}</strong>
-                <p className="muted date-one-line">{formatYyMmDd(row.start_date)} – {formatYyMmDd(row.due_date)}</p>
-                <div className="mementos-progress-track" aria-hidden="true">
-                  <span style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
-                </div>
-                <div className="mementos-project-card-meta">
-                  <span className="secondary-text" title={row.manager.name}>{row.manager.name}</span>
-                  <span className="pct-one-line">{row.progress}%</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </>
+        <ExpandableWorkList
+          projects={visible.map((row) => ({
+            id: row.id,
+            name: row.name,
+            status: row.status,
+            progress: typeof row.progress === "number" ? row.progress : null,
+            brand: row.brand.name,
+            due: row.due_date,
+            archived: row.archived,
+          }))}
+          tasks={tasks
+            .filter((task) => visible.some((row) => row.id === task.projectId) && !task.projectArchived)
+            .map((task) => ({
+              id: task.id,
+              projectId: task.projectId,
+              title: task.title,
+              status: task.status,
+              due: task.due_date,
+              overdue: Boolean(task.due_date && task.status !== "done" && task.due_date < toZonedDateTimeInput(new Date().toISOString()).day),
+              people: [
+                ...(task.assignee?.id ? [{ id: task.assignee.id, name: task.assignee.name }] : []),
+                ...((task.collaborators || []).map((person) => ({ id: person.id, name: person.name }))),
+              ],
+            }))}
+          expanded={expanded}
+          onToggle={toggleExpanded}
+          onOpenProject={openProject}
+          onOpenTask={setOpenTask}
+          canAddTask={() => canAddTask}
+          onAddTask={(projectId) => {
+            setCreateTaskProjectId(addProjectTask(projectId).projectId);
+          }}
+          locale={locale === "en" ? "en" : "mn"}
+        />
       )}
 
       {!loading && !loadError && view === "kanban" && boardCards.length > 0 && (
@@ -820,6 +825,9 @@ export function ProjectsPage() {
                 key={column.key}
                 className={`mementos-project-column${dropColumn === projectStatusKey ? " is-drop" : ""}`}
                 style={{ borderTop: `3px solid ${lifecycleColor(projectStatusKey)}` }}
+                data-work-status={workStatus(projectStatusKey)}
+                data-work-drop={allowDrop ? "valid" : undefined}
+                data-work-dragging={boardDrag ? "true" : undefined}
                 onDragOver={(event) => {
                   if (!allowDrop) return;
                   event.preventDefault();
@@ -835,22 +843,27 @@ export function ProjectsPage() {
                   void handleKanbanDrop(dragged, projectStatusKey);
                 }}
               >
-                <header>
-                  <strong style={{ color: lifecycleColor(projectStatusKey) }}>
-                    {LIFECYCLE_LABEL[column.key] || projectStatus[projectStatusKey]}
-                  </strong>
-                  <span className="muted">{columnCards.length}</span>
-                </header>
+                <WorkColumnHeading status={projectStatusKey} count={columnCards.length} locale={locale === "en" ? "en" : "mn"}>
+                  {LIFECYCLE_LABEL[column.key] || projectStatus[projectStatusKey]}
+                </WorkColumnHeading>
                 <div className="mementos-project-column-body">
                   {columnCards.map((card) => {
                     if (card.kind === "task") {
                       const accent = lifecycleColorForKind(card.status, "task");
+                      const people = [
+                        ...(card.assignee?.id ? [{ id: card.assignee.id, name: card.assignee.name }] : []),
+                        ...((card.collaborators || []).map((person) => ({ id: person.id, name: person.name }))),
+                      ];
                       return (
                         <article
                           key={`task-${card.id}`}
                           className="mementos-project-card compact is-task"
                           title={card.title}
                           style={{ borderLeft: `3px solid ${accent}` }}
+                          data-work-status={workStatus(card.status)}
+                          data-work-kind="task"
+                          data-work-card
+                          data-work-dragging={boardDrag?.kind === "task" && boardDrag.id === card.id ? "true" : undefined}
                           draggable
                           onDragStart={(event) => {
                             boardDragMoved.current = false;
@@ -875,17 +888,14 @@ export function ProjectsPage() {
                               setOpenTask(card.id);
                             }}
                           >
-                            <strong title={card.title}>{card.title}</strong>
+                            <WorkCardContent
+                              title={card.title}
+                              context={card.projectName || card.brand}
+                              date={card.due_date}
+                              people={people}
+                              locale={locale === "en" ? "en" : "mn"}
+                            />
                           </button>
-                          <Status value={card.status} map={taskStatus} />
-                          <p className="muted" title={card.projectName}>{card.projectName || "—"} · {card.brand}</p>
-                          <p className="muted date-one-line">{formatYyMmDd(card.due_date)}</p>
-                          <div className="mementos-avatar-stack" aria-label={card.assignee.name}>
-                            <span className="mementos-person-avatar" title={card.assignee.name}>{initials(card.assignee.name)}</span>
-                            {(card.collaborators || []).slice(0, 3).map((person) => (
-                              <span key={person.id} className="mementos-person-avatar" title={person.name}>{initials(person.name)}</span>
-                            ))}
-                          </div>
                         </article>
                       );
                     }
@@ -897,6 +907,10 @@ export function ProjectsPage() {
                         className="mementos-project-card compact is-project"
                         title={row.name}
                         style={{ borderLeft: `3px solid ${accent}` }}
+                        data-work-status={workStatus(row.status)}
+                        data-work-kind="project"
+                        data-work-card
+                        data-work-dragging={boardDrag?.kind === "project" && boardDrag.id === row.id ? "true" : undefined}
                         draggable={
                           (PROJECT_MOVES[row.status]?.some((target) => legalProjectMove(row.status, target, me)) ?? false)
                           || canUpdateSchedule(me)
@@ -930,18 +944,19 @@ export function ProjectsPage() {
                           void handleKanbanDrop(dragged, projectStatusKey, row.id);
                         }}
                       >
-                        <button type="button" className="linkish" aria-label={row.name} onClick={() => openProject(row.id)}>
-                          <strong title={row.name}>{row.name}</strong>
+                        <button type="button" className="linkish" aria-label={row.name} onClick={() => {
+                          if (boardDragMoved.current) return;
+                          openProject(row.id);
+                        }}>
+                          <WorkCardContent
+                            title={row.name}
+                            context={row.brand.name}
+                            date={row.due_date}
+                            progress={row.progress}
+                            people={[{ id: row.manager.id, name: row.manager.name }]}
+                            locale={locale === "en" ? "en" : "mn"}
+                          />
                         </button>
-                        <Status value={row.status} map={projectStatus} />
-                        <p className="muted" title={row.brand.name}>{row.brand.name}</p>
-                        <p className="muted date-one-line">{formatYyMmDd(row.due_date)} · {row.progress}%</p>
-                        <div className="mementos-avatar-stack" title={row.manager.name}>
-                          <span className="mementos-person-avatar">{initials(row.manager.name)}</span>
-                        </div>
-                        <div className="mementos-status-bar" style={{ color: accent }} aria-hidden="true">
-                          <i style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
-                        </div>
                         <select
                           aria-label={`${row.name} төлөв`}
                           value=""
@@ -1015,8 +1030,10 @@ export function ProjectsPage() {
                           const next = clipToMonth(dates, ganttYear, ganttMonth);
                           return next ? { left: `${next.left}%`, width: `${next.width}%` } : { display: "none" };
                         }}
-                        onSave={(dates, previous) => schedule(row, dates, previous)}>
-                        <span className="mementos-timeline-bar-label">{row.name}</span>
+                        onSave={(dates, previous) => schedule(row, dates, previous)}
+                        data-work-status={workStatus(row.status)}
+                        data-work-kind="project">
+                        <WorkTimelineLabel title={row.name} />
                         <span className="mementos-timeline-bar-meta">{row.progress}%</span>
                       </TimelineRangeBar>
                     )}
@@ -1067,8 +1084,17 @@ export function ProjectsPage() {
 
       {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={() => { void load(); }} />}
 
+      {createTaskProjectId && (
+        <TaskCreateOverlay
+          key={createTaskProjectId}
+          projectId={createTaskProjectId}
+          onClose={() => setCreateTaskProjectId(null)}
+          onCreated={() => { void load({ quiet: true }); }}
+        />
+      )}
+
       {overlayId && (
-        <WorkspaceOverlay title="Төсөл" onClose={() => { closeProject(); void load({ quiet: true }); }}>
+        <WorkspaceOverlay title="Төсөл" wide onClose={() => { closeProject(); void load({ quiet: true }); }}>
           <ProjectDetailPage projectId={overlayId} embedded closeGuard={closeGuard} onChange={() => { void load({ quiet: true }); }} />
         </WorkspaceOverlay>
       )}
@@ -1114,6 +1140,8 @@ export function ProjectDetailPage({
     { version_number: number; note: string; attachments: { attachment_id: string; name: string }[] }[]
   >([]);
   const [openTask, setOpenTask] = useState<string | null>(null);
+  const [createTaskFromDetail, setCreateTaskFromDetail] = useState<string | null>(null);
+  const canAddTaskInDetail = Boolean(me && (canAssignTasks(me) || me.role === "employee" || me.role === "ceo" || me.role === "manager" || me.role === "super_admin"));
 
   useEffect(() => {
     if (!closeGuard) return;
@@ -1241,7 +1269,7 @@ export function ProjectDetailPage({
   }
 
   return (
-    <div className={embedded ? "page embedded" : "page"}>
+    <div className={embedded ? "page embedded wd-document" : "page"}>
       <div className="mementos-project-links">
         {embedded ? null : <Link to="/projects">{mn.action.back} · {mn.nav.projects}</Link>}
         <Link to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
@@ -1250,6 +1278,29 @@ export function ProjectDetailPage({
         <Link to={`/chats?project=${project.id}`}>{mn.nav.chat}</Link>
         <Link to="/approvals">Зөвшөөрөл</Link>
       </div>
+      {embedded ? (
+        <ProjectDocument
+          locale="mn"
+          context={project.brand.name}
+          title={<InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
+            save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} />}
+          status={<Status value={project.status} map={projectStatus} />}
+          dates={<>
+            <InlineField type="date" label={mn.field.start} value={project.start_date || ""}
+              enabled={canEditProperties} save={(value, previous) => editDate("start", value, previous)}
+              onError={(error) => catchError(error, toast)} />
+            <InlineField type="date" label={mn.field.due} value={project.due_date || ""}
+              enabled={canEditProperties} save={(value, previous) => editDate("due", value, previous)}
+              onError={(error) => catchError(error, toast)} />
+          </>}
+          budget={project.finance && !project.limited ? <span>{mnt(project.finance.receivable)} · {payLabel[project.finance.payment_status]}</span> : undefined}
+          progress={typeof project.progress === "number" ? project.progress : null}
+          description={<InlineField type="textarea" label={mn.field.description} value={project.description || ""}
+            enabled={canEditProperties} save={(value, previous) => editField("description", value, previous)}
+            onError={(error) => catchError(error, toast)}>{project.description || "Тайлбар байхгүй."}</InlineField>}
+          onAddTask={canAddTaskInDetail ? () => setCreateTaskFromDetail(project.id) : undefined}
+        />
+      ) : (
       <div className="page-head">
         <div>
           <p className="muted">{project.brand.name}</p>
@@ -1258,6 +1309,7 @@ export function ProjectDetailPage({
         </div>
         <Status value={project.status} map={projectStatus} />
       </div>
+      )}
 
       <div className="mementos-detail-tabs" role="tablist" aria-label="Төслийн хэсгүүд">
         {tabs.map((entry) => (
@@ -1670,6 +1722,14 @@ export function ProjectDetailPage({
         </Modal>
       )}
       {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={() => { void load(); }} />}
+      {createTaskFromDetail && (
+        <TaskCreateOverlay
+          key={createTaskFromDetail}
+          projectId={createTaskFromDetail}
+          onClose={() => setCreateTaskFromDetail(null)}
+          onCreated={() => { void load(); onChange?.(); }}
+        />
+      )}
     </div>
   );
 }

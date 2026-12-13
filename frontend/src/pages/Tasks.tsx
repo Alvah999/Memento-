@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { formatYyMmDd, formatYyMmDdTime } from "../lib/displayDate";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useBrand } from "../brand";
 import {
   addChecklistItem,
@@ -32,15 +32,19 @@ import {
 import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
 import { canAssignTasks, canDecideApprovals, canSetScheduleDirectly, canUpdateSchedule } from "../lib/authz";
-import { useT } from "../lib/i18n";
+import { useLocale, useT } from "../lib/i18n";
 import { setTaskContributors } from "../lib/projectIntake";
 import { remainingLabel } from "../lib/taskGroups";
 import { toZonedDateTimeInput } from "../lib/timezone";
 import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
-import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
+import { ExpandableWorkList } from "../components/ExpandableWorkList";
 import { InlineField } from "../components/InlineField";
 import { MyTasksPanel } from "../components/MyTasksPanel";
-import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
+import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
+import { TaskCreateOverlay } from "../components/TaskCreateOverlay";
+import { DocumentAssignees, TaskDetailDocument } from "../components/WorkDocument";
+import { WorkCardContent, WorkColumnHeading } from "../components/WorkViewBits";
+import { workStatus } from "../components/workModel";
 import { Field, Status } from "../ui";
 import { lifecycleColor } from "../lib/statusPalette";
 
@@ -91,20 +95,17 @@ const historyKind: Record<string, string> = {
 export function TasksPage() {
   const { me, toast } = useApp();
   const { matches, brand, isAll } = useBrand();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Task[]>([]);
   const [view, setView] = useState<"table" | "kanban" | "gantt">("kanban");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
-  const [projects, setProjects] = useState<{ id: string; name: string; brand?: { name: string } }[]>([]);
-  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
-  const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
-  const [createProjectId, setCreateProjectId] = useState("");
-  const [createDates, setCreateDates] = useState({ start: "", due: "" });
-  const [peopleQuery, setPeopleQuery] = useState("");
+  const [createProjectPrefill, setCreateProjectPrefill] = useState<string | undefined>();
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [draggingTask, setDraggingTask] = useState<Task | null>(null);
+  const { locale } = useLocale();
   const canCreateTask = Boolean(me && (canAssignTasks(me) || me.role === "employee" || me.role === "ceo" || me.role === "manager" || me.role === "super_admin"));
-  const employeeSelfOnly = me?.role === "employee";
   const [roster, setRoster] = useState<{ id: string; name: string; position?: string }[]>([]);
   const selected = params.get("task");
   const assigneeFilter = params.get("assignee") || "";
@@ -248,68 +249,37 @@ export function TasksPage() {
     await load();
   }
 
-  async function openCreate() {
-    const listed = (await listProjects()).filter((row) => matches(row.brand.name) && !row.archived && row.status !== "done");
-    setProjects(listed);
-    const first = listed[0];
-    setCreateProjectId(first?.id || "");
-    setPeopleQuery("");
-    if (first) {
-      try {
-        const detail = await getProjectDetail(first.id);
-        const members = detail.members || [];
-        setPeople(members);
-        const preferred = employeeSelfOnly && me
-          ? [me.id]
-          : members.find((row) => row.id !== me?.id)?.id
-            ? [members.find((row) => row.id !== me?.id)!.id]
-            : members[0]
-              ? [members[0].id]
-              : [];
-        setSelectedPeople(preferred);
-        setCreateDates({
-          start: detail.start_date || today,
-          due: detail.due_date || today,
-        });
-      } catch {
-        setPeople([]);
-        setSelectedPeople(employeeSelfOnly && me ? [me.id] : []);
-        setCreateDates({ start: today, due: today });
-      }
-    } else {
-      setPeople([]);
-      setSelectedPeople([]);
-      setCreateDates({ start: today, due: today });
-    }
+  function openCreate(preferredProjectId?: string) {
+    setCreateProjectPrefill(preferredProjectId);
     setOpen(true);
   }
 
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const assignee = employeeSelfOnly && me ? me.id : (selectedPeople[0] || String(form.get("primary_assignee_id") || ""));
-    const collaborators = selectedPeople.filter((id) => id !== assignee);
-    try {
-      await createTask({
-        project_id: String(form.get("project_id") || createProjectId),
-        title: String(form.get("title") || ""),
-        primary_assignee_id: assignee,
-        collaborator_ids: collaborators,
-        start_date: String(form.get("start_date") || "") || null,
-        due_date: String(form.get("due_date") || ""),
-        priority: String(form.get("priority") || "medium"),
-        description: String(form.get("description") || ""),
-        recurrence: String(form.get("recurrence") || "none"),
-        estimated_hours: String(form.get("estimated_hours") || "0"),
-      });
-      setOpen(false);
-      toast(mn.toast.saved);
-      load();
-    } catch (error) { catchError(error, toast); }
+  function toggleExpanded(id: string) {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
   }
 
+  const listProjectsForView = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; status: string; progress?: number | null; brand?: string }>();
+    for (const row of visible) {
+      if (!map.has(row.project.id)) {
+        map.set(row.project.id, {
+          id: row.project.id,
+          name: row.project.name,
+          status: row.project.status || "in_progress",
+          brand: row.project.brand,
+          progress: null,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [visible]);
+
   return (
-    <div className="page">
+    <div className="page mementos-work-final">
       <div className="page-head">
         <h1>{mn.nav.tasks}</h1>
         <div className="toolbar">
@@ -318,7 +288,7 @@ export function TasksPage() {
               {item === "table" ? mn.label.table : item === "kanban" ? mn.label.board : mn.label.gantt}
             </button>
           ))}
-          {canCreateTask && <button className="btn copper" onClick={() => { void openCreate().catch((error) => catchError(error, toast)); }}>{mn.action.addTask}</button>}
+          {canCreateTask && <button className="btn copper" onClick={() => openCreate()}>{mn.action.addTask}</button>}
         </div>
       </div>
       {conflicts.length > 0 && (
@@ -353,34 +323,39 @@ export function TasksPage() {
         </section>
       )}
       {view === "table" && (
-        <div className="card table-wrap">
-          <table>
-            <thead><tr><th>{mn.nav.tasks}</th><th>{mn.nav.projects}</th><th>Төлөв</th><th>{mn.field.priority}</th><th>{mn.field.assignee}</th><th>{mn.field.due}</th></tr></thead>
-            {tableGroups.map((group) => (
-              <tbody key={group.id || "unassigned"}>
-                <tr>
-                  <th colSpan={6} style={{ textAlign: "left" }}>{group.name} · {group.rows.length}</th>
-                </tr>
-                {group.rows.map((row) => (
-                  <tr key={row.id} className="click" onClick={() => openTaskOverlay(row.id)}>
-                    <td>{row.title}{row.overdue ? ` · ${mn.label.overdue}` : ""}</td>
-                    <td>{row.project.name}</td>
-                    <td><Status value={row.status} /></td>
-                    <td>{priorityLabel[row.priority]}</td>
-                    <td>{row.assignee.name}</td>
-                    <td>{formatYyMmDd(row.due_date)} · {remainingLabel(row.due_date, today)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            ))}
-            {visible.length === 0 && <tbody><tr><td colSpan={6} className="empty">{mn.empty.tasks}</td></tr></tbody>}
-          </table>
-        </div>
+        <ExpandableWorkList
+          projects={listProjectsForView}
+          tasks={visible.map((row) => ({
+            id: row.id,
+            projectId: row.project.id,
+            title: row.title,
+            status: row.status,
+            due: row.due_date,
+            overdue: Boolean(row.overdue),
+            people: [
+              ...(row.assignee?.id ? [{ id: row.assignee.id, name: row.assignee.name }] : []),
+              ...((row.collaborators || []).map((person) => ({ id: person.id, name: person.name }))),
+            ],
+          }))}
+          expanded={expanded}
+          onToggle={toggleExpanded}
+          onOpenProject={(id) => { navigate(`/projects?project=${id}`); }}
+          onOpenTask={openTaskOverlay}
+          canAddTask={() => canCreateTask}
+          onAddTask={(projectId) => openCreate(projectId)}
+          locale={locale === "en" ? "en" : "mn"}
+          showUngrouped
+        />
       )}
       {view === "kanban" && (
         <div className="kanban">
-          {Object.keys(taskStatus).map((status) => (
+          {Object.keys(taskStatus).map((status) => {
+            const columnRows = visible.filter((row) => row.status === status);
+            const allowDrop = Boolean(draggingTask && canDropTask(draggingTask, status));
+            return (
             <section key={status} className="col" data-task-status={status}
+              data-work-status={workStatus(status)}
+              data-work-drop={allowDrop ? "valid" : undefined}
               onDragOver={(event) => { if (draggingTask && canDropTask(draggingTask, status)) event.preventDefault(); }}
               onDrop={async (event) => {
                 if (!draggingTask || !canDropTask(draggingTask, status)) return;
@@ -397,10 +372,15 @@ export function TasksPage() {
                   catchError(error, toast);
                 }
               }}>
-              <strong style={{ color: lifecycleColor(status) }}>{taskStatus[status]}</strong>
-              {visible.filter((row) => row.status === status).map((row) => (
+              <WorkColumnHeading status={status} count={columnRows.length} locale={locale === "en" ? "en" : "mn"}>
+                {taskStatus[status]}
+              </WorkColumnHeading>
+              {columnRows.map((row) => (
                 <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}
                   style={{ borderLeft: `3px solid ${lifecycleColor(row.status)}` }}
+                  data-work-status={workStatus(row.status)}
+                  data-work-kind="task"
+                  data-work-card
                   draggable={canDragTask(row)}
                   onDragStart={(event) => {
                     if (!canDragTask(row)) return;
@@ -408,15 +388,19 @@ export function TasksPage() {
                     setDraggingTask(row);
                   }}
                   onDragEnd={() => setDraggingTask(null)}>
-                  <b>{row.title}</b>
-                  <span className="muted">{row.project.brand} · {row.assignee.name}</span>
-                  <span className={row.overdue ? "overdue-flag" : undefined} style={row.overdue ? { color: "#DC2626" } : undefined}>
-                    {formatYyMmDd(row.due_date)}{row.overdue ? " · Хоцорсон" : ` · ${remainingLabel(row.due_date, today)}`} · {priorityLabel[row.priority]}
-                  </span>
+                  <WorkCardContent
+                    title={row.title}
+                    context={`${row.project.brand} · ${row.assignee.name}`}
+                    date={row.due_date}
+                    overdue={Boolean(row.overdue)}
+                    people={row.assignee?.id ? [{ id: row.assignee.id, name: row.assignee.name }] : []}
+                    locale={locale === "en" ? "en" : "mn"}
+                  />
                 </button>
               ))}
             </section>
-          ))}
+            );
+          })}
         </div>
       )}
       {view === "gantt" && (
@@ -447,118 +431,12 @@ export function TasksPage() {
       )}
       {selected && <TaskDrawer key={selected} id={selected} onClose={() => setParams({})} onChange={load} />}
       {open && (
-        <WorkspaceOverlay title={mn.action.addTask} onClose={() => setOpen(false)}>
-          <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
-            <h2>{mn.action.addTask}</h2>
-            <Field label={mn.field.project}>
-              <select
-                name="project_id"
-                required
-                value={createProjectId}
-                onChange={async (event) => {
-                  const id = event.target.value;
-                  setCreateProjectId(id);
-                  const detail = await getProjectDetail(id);
-                  const members = detail.members || [];
-                  setPeople(members);
-                  const preferred = employeeSelfOnly && me
-                    ? [me.id]
-                    : members.find((row) => row.id !== me?.id)?.id
-                      ? [members.find((row) => row.id !== me?.id)!.id]
-                      : members[0]
-                        ? [members[0].id]
-                        : [];
-                  setSelectedPeople(preferred);
-                  setCreateDates({
-                    start: detail.start_date || today,
-                    due: detail.due_date || today,
-                  });
-                }}
-              >
-                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select>
-            </Field>
-            <Field label={mn.field.name}><input name="title" required autoFocus /></Field>
-            <div className="field">
-              <span>Ажилтнууд</span>
-              <input
-                type="search"
-                value={peopleQuery}
-                placeholder="Ажилтан хайх"
-                aria-label="Ажилтан хайх"
-                onChange={(event) => setPeopleQuery(event.target.value)}
-              />
-              <div className="checks" style={{ maxHeight: 160, overflow: "auto", marginTop: 6 }}>
-                {people
-                  .filter((person) => !peopleQuery.trim() || person.name.toLowerCase().includes(peopleQuery.trim().toLowerCase()))
-                  .map((person) => {
-                    const checked = selectedPeople.includes(person.id);
-                    const locked = employeeSelfOnly && me?.id === person.id;
-                    const disabled = employeeSelfOnly && me?.id !== person.id;
-                    return (
-                      <label key={person.id}>
-                        <input
-                          type="checkbox"
-                          checked={checked || locked}
-                          disabled={disabled}
-                          onChange={(event) => {
-                            if (employeeSelfOnly) return;
-                            setSelectedPeople((current) =>
-                              event.target.checked
-                                ? Array.from(new Set([...current, person.id]))
-                                : current.filter((id) => id !== person.id),
-                            );
-                          }}
-                        />
-                        {" "}{person.name}
-                      </label>
-                    );
-                  })}
-              </div>
-            </div>
-            <div className="toolbar">
-              <Field label={mn.field.start}>
-                <input
-                  name="start_date"
-                  type="date"
-                  value={createDates.start}
-                  onChange={(event) => setCreateDates((current) => ({ ...current, start: event.target.value }))}
-                />
-                {createDates.start && <small className="muted">{formatYyMmDd(createDates.start)}</small>}
-              </Field>
-              <Field label={mn.field.due}>
-                <input
-                  name="due_date"
-                  type="date"
-                  required
-                  value={createDates.due}
-                  onChange={(event) => setCreateDates((current) => ({ ...current, due: event.target.value }))}
-                />
-                {createDates.due && <small className="muted">{formatYyMmDd(createDates.due)}</small>}
-              </Field>
-            </div>
-            <Field label={mn.field.priority}>
-              <select name="priority">
-                <option value="medium">{priorityLabel.medium}</option>
-                <option value="low">{priorityLabel.low}</option>
-                <option value="high">{priorityLabel.high}</option>
-                <option value="urgent">{priorityLabel.urgent}</option>
-              </select>
-            </Field>
-            <Field label={mn.field.description}><textarea name="description" rows={3} /></Field>
-            <Field label="Давталт">
-              <select name="recurrence" defaultValue="none" disabled={employeeSelfOnly}>
-                <option value="none">Байхгүй</option>
-                <option value="daily">Өдөр бүр</option>
-                <option value="weekly">Долоо хоног бүр</option>
-                <option value="monthly">Сар бүр</option>
-              </select>
-            </Field>
-            <Field label="Цаг"><input name="estimated_hours" type="number" min="0" step="0.5" defaultValue="4" /></Field>
-            <p className="muted">Хавсралтыг үүсгэсний дараа нээлттэй картаас нэмнэ.</p>
-            <button className="btn" type="submit" disabled={!selectedPeople.length}>{mn.action.save}</button>
-          </form>
-        </WorkspaceOverlay>
+        <TaskCreateOverlay
+          projectId={createProjectPrefill}
+          allowProjectPick={!createProjectPrefill}
+          onClose={() => { setOpen(false); setCreateProjectPrefill(undefined); }}
+          onCreated={() => { void load(); }}
+        />
       )}
     </div>
   );
@@ -567,6 +445,7 @@ export function TasksPage() {
 export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
   const { me, toast } = useApp();
   const t = useT();
+  const { locale } = useLocale();
   const [task, setTask] = useState<Task | null>(null);
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
@@ -700,29 +579,58 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
     finally { setMovingChild(false); }
   }
 
+  const dateEnabled = canUpdateSchedule(me) || Boolean(me && (task.assignee.id === me.id || collaborators.some((row) => row.id === me.id)));
+  const selectedPeopleIds = [task.assignee.id, ...collaborators.map((row) => row.id)].filter(Boolean);
+
   return (
     <div className="drawer-back" onMouseDown={onClose}>
-      <aside className="drawer" onMouseDown={(event) => event.stopPropagation()} aria-label={task.title}>
-        <div className="page-head">
-          <h2><InlineField label={t("field.name")} value={task.title} enabled={canRename}
-            save={(value, previous) => editField("title", value, previous)} onError={(error) => catchError(error, toast)} /></h2>
-          <button className="btn ghost" onClick={onClose} aria-label="Хаах">×</button>
-        </div>
-        <p className="muted">{task.project.brand} · {task.project.name}</p>
-        <div className="toolbar">
-          <Status value={task.status} />
-          <InlineField label={mn.field.priority} value={task.priority} enabled={canRename}
+      <aside className="drawer wd-document" onMouseDown={(event) => event.stopPropagation()} aria-label={task.title}>
+        <button className="btn ghost" style={{ position: "absolute", top: 8, right: 8 }} onClick={onClose} aria-label="Хаах">×</button>
+        <TaskDetailDocument
+          locale={locale === "en" ? "en" : "mn"}
+          context={`${task.project.brand} · ${task.project.name}`}
+          title={<InlineField label={t("field.name")} value={task.title} enabled={canRename}
+            save={(value, previous) => editField("title", value, previous)} onError={(error) => catchError(error, toast)} />}
+          status={<Status value={task.status} />}
+          people={canAssignTasks(me) && members.length > 0 ? (
+            <DocumentAssignees
+              people={members}
+              value={selectedPeopleIds}
+              disabled={contributorBusy}
+              locale={locale === "en" ? "en" : "mn"}
+              onChange={(ids) => {
+                const primary = ids.includes(task.assignee.id) ? task.assignee.id : (ids[0] || task.assignee.id);
+                const nextCollaborators = ids.filter((id) => id !== primary);
+                void (async () => {
+                  try {
+                    if (primary !== task.assignee.id) {
+                      await reassignTask(task.id, primary);
+                    }
+                    await saveContributors(nextCollaborators);
+                  } catch (error) {
+                    catchError(error, toast);
+                  }
+                })();
+              }}
+            />
+          ) : <span>{task.assignee.name}{collaborators.length ? ` · ${collaborators.map((row) => row.name).join(", ")}` : ""}</span>}
+          dates={<>
+            <InlineField type="date" label={mn.field.start} value={task.start_date || ""}
+              enabled={dateEnabled}
+              save={(value, previous) => editDate("start", value, previous)} onError={(error) => catchError(error, toast)} />
+            <InlineField type="date" label={mn.field.due} value={task.due_date || ""}
+              enabled={dateEnabled}
+              save={(value, previous) => editDate("due", value, previous)} onError={(error) => catchError(error, toast)} />
+            {task.overdue && <span className="overdue-flag" style={{ color: "#DC2626" }}>Хоцорсон</span>}
+          </>}
+          priority={<InlineField label={mn.field.priority} value={task.priority} enabled={canRename}
             options={Object.entries(priorityLabel).map(([value, label]) => ({ value, label }))}
             save={(value, previous) => editField("priority", value, previous)}
-            onError={(error) => catchError(error, toast)}>{priorityLabel[task.priority]}</InlineField>
-          <InlineField type="date" label={mn.field.start} value={task.start_date || ""}
-            enabled={canUpdateSchedule(me) || Boolean(me && (task.assignee.id === me.id || collaborators.some((row) => row.id === me.id)))}
-            save={(value, previous) => editDate("start", value, previous)} onError={(error) => catchError(error, toast)} />
-          <InlineField type="date" label={mn.field.due} value={task.due_date || ""}
-            enabled={canUpdateSchedule(me) || Boolean(me && (task.assignee.id === me.id || collaborators.some((row) => row.id === me.id)))}
-            save={(value, previous) => editDate("due", value, previous)} onError={(error) => catchError(error, toast)} />
-          {task.overdue && <span className="overdue-flag" style={{ color: "#DC2626" }}>Хоцорсон</span>}
-          {canAssignTasks(me) && me?.role !== "employee" && !task.archived && (
+            onError={(error) => catchError(error, toast)}>{priorityLabel[task.priority]}</InlineField>}
+          description={(task.description || task.can_edit) ? <InlineField type="textarea" label={mn.field.description}
+            value={task.description || ""} enabled={task.can_edit} save={(value, previous) => editField("description", value, previous)}
+            onError={(error) => catchError(error, toast)}>{task.description || mn.field.description}</InlineField> : undefined}
+          footer={canAssignTasks(me) && me?.role !== "employee" && !task.archived ? (
             <button
               type="button"
               className="btn ghost"
@@ -734,63 +642,10 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
             >
               Архивлах
             </button>
-          )}
-        </div>
-        {(task.description || task.can_edit) && <div><InlineField type="textarea" label={mn.field.description}
-          value={task.description || ""} enabled={task.can_edit} save={(value, previous) => editField("description", value, previous)}
-          onError={(error) => catchError(error, toast)}>{task.description || mn.field.description}</InlineField></div>}
+          ) : undefined}
+        />
         {task.revisionReason && <p><strong>{t("field.reason")}</strong> · {task.revisionReason}</p>}
-        {canAssignTasks(me) && members.length > 0 ? (
-          <Field label={mn.field.assignee}>
-            <select
-              value={task.assignee.id}
-              onChange={(event) => {
-                const next = event.target.value;
-                if (!next || next === task.assignee.id) return;
-                reassignTask(task.id, next)
-                  .then(async () => {
-                    toast(mn.toast.saved);
-                    await load();
-                  })
-                  .catch((error) => catchError(error, toast));
-              }}
-            >
-              {members.map((person) => (
-                <option key={person.id} value={person.id}>{person.name}</option>
-              ))}
-            </select>
-          </Field>
-        ) : (
-          <p>{task.assignee.name}</p>
-        )}
         {task.requires_deliverable && <p className="muted">Илгээх материал заавал.</p>}
-        {collaborators.length > 0 && (
-          <p className="muted">Хамтрагчид: {collaborators.map((person) => person.name).join(", ")}</p>
-        )}
-        {canAssignTasks(me) && members.length > 0 && (
-          <details>
-            <summary>Хамтрагчид</summary>
-            <div className="checks">
-              {members.filter((person) => person.id !== task.assignee.id).map((person) => {
-                const checked = collaborators.some((row) => row.id === person.id);
-                return (
-                  <label key={person.id} className="check">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={contributorBusy}
-                      onChange={(event) => {
-                        const current = collaborators.map((row) => row.id).filter((row) => row !== person.id);
-                        void saveContributors(event.target.checked ? [...current, person.id] : current);
-                      }}
-                    />
-                    {person.name}
-                  </label>
-                );
-              })}
-            </div>
-          </details>
-        )}
         {assignmentHistory.length > 0 && (
           <details>
             <summary>Оноолтын түүх</summary>

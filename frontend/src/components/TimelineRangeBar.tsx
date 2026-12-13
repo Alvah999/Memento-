@@ -7,7 +7,7 @@ type Edge = "move" | "start" | "due";
 
 export { shiftDay, shiftRange };
 
-export function TimelineRangeBar({ dates, position, days, enabled, onSave, handles, children }: {
+export function TimelineRangeBar({ dates, position, days, enabled, onSave, handles, children, ...workAttrs }: {
   dates: Schedule;
   position: (range: Schedule) => CSSProperties;
   days: number;
@@ -15,6 +15,8 @@ export function TimelineRangeBar({ dates, position, days, enabled, onSave, handl
   onSave: (range: Schedule, previous: Schedule) => Promise<void>;
   handles?: { start?: boolean; due?: boolean };
   children: ReactNode;
+  "data-work-status"?: string;
+  "data-work-kind"?: string;
 }) {
   const state = useRef<{ pointer: number; x: number; width: number; mode: Edge; dates: Schedule } | null>(null);
   const lock = useRef(false);
@@ -34,6 +36,7 @@ export function TimelineRangeBar({ dates, position, days, enabled, onSave, handl
   return (
     <span className="mementos-timeline-bar" style={{ ...position(preview ?? dates), touchAction: enabled ? "none" : undefined }}
       data-schedule-start={(preview ?? dates).start} data-schedule-due={(preview ?? dates).due}
+      {...workAttrs}
       onPointerDown={(event) => {
         if (!enabled || lock.current || event.button !== 0) return;
         const width = event.currentTarget.parentElement?.clientWidth;

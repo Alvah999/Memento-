@@ -18,6 +18,7 @@ import "@fontsource-variable/bricolage-grotesque/wght.css";
 import { App } from "./App";
 import "./styles.css";
 import "./typography.css";
+import "./components/soft-typography.css";
 import "./mementos-design.css";
 import "./responsive-shell.css";
 import { AppearanceProvider } from "./appearance";

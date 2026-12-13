@@ -73,6 +73,26 @@ export async function saveProjectDraft(payload: ProjectIntake, version: number):
   return response.version;
 }
 
+/** Replace a dirty autosaved intake with a clean empty draft (same owner row / next version). */
+export async function resetProjectDraft(brandId: string, version: number): Promise<{ version: number; payload: ProjectIntake }> {
+  const payload: ProjectIntake = {
+    request_id: crypto.randomUUID(),
+    brand_id: brandId,
+    name: "",
+    primary_manager_id: "",
+    member_ids: [],
+    start_date: "",
+    due_date: "",
+    contract_amount: "",
+    expense_budget: "",
+    description: "",
+    recurrence: { frequency: "none", interval: 1 },
+    tasks: [],
+  };
+  const next = await saveProjectDraft(payload, version);
+  return { version: next, payload };
+}
+
 export async function submitProjectIntake(draft: ProjectIntake, version: number): Promise<string> {
   const { request_id, tasks, recurrence, ...project } = draft;
   if (dataBackend() === "supabase") {

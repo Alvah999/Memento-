@@ -23,6 +23,7 @@ import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { MfaGateModal } from "../components/MfaGateModal";
 import { MfaManagerPanel } from "../components/MfaManagerPanel";
 import { PasswordRequirements } from "../components/PasswordRequirements";
+import { PersonalNote } from "../components/PersonalNote";
 import { catchError, useApp } from "../App";
 import { Field } from "../ui";
 
@@ -191,6 +192,7 @@ export function SettingsPage() {
       <div className="page-head">
         <h1>{t("nav.configuration")}</h1>
       </div>
+      <PersonalNote key={me.id} owner={me.id} />
       <div className="grid-2">
         <article className="card" style={{ display: "grid", gap: 16 }}>
           <h2>{t("settings.appearance")}</h2>
