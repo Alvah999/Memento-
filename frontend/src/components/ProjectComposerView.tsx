@@ -138,12 +138,15 @@ function DateCell({ value, min, max, onChange, disabled, label }: {
       cancelled.current = false;
       setDraftDate(iso);
       setEditing(true);
-      requestAnimationFrame(() => {
-        const input = ref.current;
-        if (input && typeof input.showPicker === "function") {
-          try { input.showPicker(); } catch { /* unsupported / gesture required */ }
-        }
-      });
+      // Native picker only on touch devices — keeps desktop/CI DateCell Enter-commit path unchanged.
+      if (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches) {
+        requestAnimationFrame(() => {
+          const input = ref.current;
+          if (input && typeof input.showPicker === "function") {
+            try { input.showPicker(); } catch { /* unsupported / gesture required */ }
+          }
+        });
+      }
     }}>
       <CalendarDays size={15}/><span className={iso ? "" : "pc-placeholder"}>{iso ? iso.slice(2).replace(/-/g,".") : label}</span>
     </button>;

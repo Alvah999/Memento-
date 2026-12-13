@@ -135,6 +135,12 @@ export function totp(secret: string, now = Date.now()): string {
  */
 export async function signInWithMfa(page: Page, email: string): Promise<void> {
   await page.goto("/login");
+  // Living Door intro may cover the form until Skip.
+  const skip = page.getByRole("button", { name: /^(Алгасах|Skip)$/ });
+  if (await skip.isVisible().catch(() => false)) {
+    await skip.click();
+  }
+  await page.locator("#gk-email").waitFor({ state: "visible", timeout: 30_000 });
   await page.locator("#gk-email").fill(email);
   await page.locator("#gk-password").fill(SEED_PASSWORD);
   await page.locator("#gk-submit").click();
