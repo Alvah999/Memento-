@@ -308,7 +308,8 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
     const card = ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName });
-    const activeColumn = ceo.page.locator(".mementos-project-column").filter({ has: ceo.page.getByText("Идэвхтэй", { exact: true }) });
+    // Columns share lifecycle labels with cards; pin the Active drop target by status attr.
+    const activeColumn = ceo.page.locator('.mementos-project-column[data-work-status="active"]');
     await card.scrollIntoViewIfNeeded();
     const cardBox = await card.boundingBox();
     const columnBox = await activeColumn.boundingBox();
