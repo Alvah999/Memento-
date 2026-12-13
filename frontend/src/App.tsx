@@ -66,7 +66,7 @@ import { SettingsPage } from "./pages/Settings";
 import { AuditHistoryPage, MaterialTrashPage } from "./pages/WorkspaceHistory";
 import { AdminConsole } from "./pages/admin/AdminConsole";
 import { NotificationsPage } from "./pages/Notifications";
-import { canDecideApprovals, isInternal } from "./lib/authz";
+import { canDecideApprovals, isCeoEquivalent, isInternal } from "./lib/authz";
 import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; shortLabel?: string; icon: LucideIcon; end?: boolean };
@@ -475,7 +475,7 @@ function Shell() {
           </div>
           <div className="mementos-brand-tools">
             <BrandSwitcher />
-            {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
+            {isCeoEquivalent(me) && <BrandCreateButton />}
           </div>
         </div>
 
@@ -534,7 +534,7 @@ function Shell() {
           </button>
           <div className="top-brand-tools" aria-label={t("nav.brand")}>
             <BrandSwitcher />
-            {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
+            {isCeoEquivalent(me) && <BrandCreateButton />}
           </div>
           <div className="top-search">
             <input

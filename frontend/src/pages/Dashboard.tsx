@@ -25,7 +25,7 @@ import { projectStatus, taskStatus } from "../lib/mn";
 import { formatYyMmDd } from "../lib/displayDate";
 
 function PersonalNote({ owner }: { owner: string }) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
   const [body, setBody] = useState("");
   const [baseline, setBaseline] = useState("");
   const [version, setVersion] = useState(0);
@@ -47,24 +47,48 @@ function PersonalNote({ owner }: { owner: string }) {
     }).catch((reason) => { if (live) setError(reason.message); });
     return () => { live = false; };
   }, [key, native]);
+  useEffect(() => {
+    if (!loaded || body === baseline) return;
+    let live = true;
+    const timer = window.setTimeout(async () => {
+      setSaving(true);
+      setError("");
+      try {
+        if (native) {
+          const next = await saveDashboardNote(body, version);
+          if (!live) return;
+          setVersion(next);
+        } else {
+          localStorage.setItem(key, JSON.stringify({ notes: body }));
+        }
+        if (live) setBaseline(body);
+      } catch (reason) {
+        if (live) setError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        if (live) setSaving(false);
+      }
+    }, 700);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [body, baseline, loaded, native, key, version]);
+  const status = !loaded
+    ? t("toast.loading")
+    : error
+      ? ""
+      : saving || body !== baseline
+        ? t("toast.loading")
+        : baseline
+          ? t("projects.draftSaved")
+          : "";
   return <section className="panel-surface workspace-history">
     <h2>{t("dashboard.notes")}</h2>
     {error && <p role="alert">{error}</p>}
-    <form onSubmit={async (event) => {
-      event.preventDefault();
-      setSaving(true); setError("");
-      try {
-        if (native) setVersion(await saveDashboardNote(body, version));
-        else localStorage.setItem(key, JSON.stringify({ notes: body }));
-        setBaseline(body);
-      } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
-      finally { setSaving(false); }
-    }}>
-      <textarea className="mementos-notes" value={body} disabled={!loaded || saving}
-        maxLength={12000} placeholder={t("dashboard.notesPlaceholder")} aria-label={t("dashboard.notes")}
-        onChange={(event) => setBody(event.target.value)} />
-      <button className="btn" disabled={!loaded || saving || body === baseline}>{locale === "mn" ? "Хадгалах" : "Save"}</button>
-    </form>
+    <textarea className="mementos-notes" value={body} disabled={!loaded}
+      maxLength={12000} placeholder={t("dashboard.notesPlaceholder")} aria-label={t("dashboard.notes")}
+      onChange={(event) => setBody(event.target.value)} />
+    <small className="muted" role="status">{status}</small>
   </section>;
 }
 

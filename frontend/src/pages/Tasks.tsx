@@ -31,7 +31,7 @@ import {
 } from "../lib/data";
 import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
-import { canAssignTasks, canDecideApprovals, canUpdateSchedule } from "../lib/authz";
+import { canAssignTasks, canDecideApprovals, canSetScheduleDirectly, canUpdateSchedule } from "../lib/authz";
 import { useT } from "../lib/i18n";
 import { setTaskContributors } from "../lib/projectIntake";
 import { remainingLabel } from "../lib/taskGroups";
@@ -100,6 +100,8 @@ export function TasksPage() {
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [createProjectId, setCreateProjectId] = useState("");
+  const [createDates, setCreateDates] = useState({ start: "", due: "" });
+  const [peopleQuery, setPeopleQuery] = useState("");
   const [draggingTask, setDraggingTask] = useState<Task | null>(null);
   const canCreateTask = Boolean(me && (canAssignTasks(me) || me.role === "employee" || me.role === "ceo" || me.role === "manager" || me.role === "super_admin"));
   const employeeSelfOnly = me?.role === "employee";
@@ -251,19 +253,33 @@ export function TasksPage() {
     setProjects(listed);
     const first = listed[0];
     setCreateProjectId(first?.id || "");
+    setPeopleQuery("");
     if (first) {
       try {
         const detail = await getProjectDetail(first.id);
         const members = detail.members || [];
         setPeople(members);
-        setSelectedPeople(employeeSelfOnly && me ? [me.id] : members[0] ? [members[0].id] : []);
+        const preferred = employeeSelfOnly && me
+          ? [me.id]
+          : members.find((row) => row.id !== me?.id)?.id
+            ? [members.find((row) => row.id !== me?.id)!.id]
+            : members[0]
+              ? [members[0].id]
+              : [];
+        setSelectedPeople(preferred);
+        setCreateDates({
+          start: detail.start_date || today,
+          due: detail.due_date || today,
+        });
       } catch {
         setPeople([]);
         setSelectedPeople(employeeSelfOnly && me ? [me.id] : []);
+        setCreateDates({ start: today, due: today });
       }
     } else {
       setPeople([]);
       setSelectedPeople([]);
+      setCreateDates({ start: today, due: today });
     }
     setOpen(true);
   }
@@ -445,43 +461,81 @@ export function TasksPage() {
                   const detail = await getProjectDetail(id);
                   const members = detail.members || [];
                   setPeople(members);
-                  setSelectedPeople(employeeSelfOnly && me ? [me.id] : members[0] ? [members[0].id] : []);
+                  const preferred = employeeSelfOnly && me
+                    ? [me.id]
+                    : members.find((row) => row.id !== me?.id)?.id
+                      ? [members.find((row) => row.id !== me?.id)!.id]
+                      : members[0]
+                        ? [members[0].id]
+                        : [];
+                  setSelectedPeople(preferred);
+                  setCreateDates({
+                    start: detail.start_date || today,
+                    due: detail.due_date || today,
+                  });
                 }}
               >
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
             </Field>
-            <Field label={mn.field.name}><input name="title" required /></Field>
-            <Field label="Ажилтнууд">
-              <div className="mementos-widget-list" style={{ maxHeight: 160, overflow: "auto" }}>
-                {people.map((person) => {
-                  const checked = selectedPeople.includes(person.id);
-                  const locked = employeeSelfOnly && me?.id === person.id;
-                  const disabled = employeeSelfOnly && me?.id !== person.id;
-                  return (
-                    <label key={person.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <input
-                        type="checkbox"
-                        checked={checked || locked}
-                        disabled={disabled}
-                        onChange={(event) => {
-                          if (employeeSelfOnly) return;
-                          setSelectedPeople((current) =>
-                            event.target.checked
-                              ? Array.from(new Set([...current, person.id]))
-                              : current.filter((id) => id !== person.id),
-                          );
-                        }}
-                      />
-                      <span>{person.name}</span>
-                    </label>
-                  );
-                })}
+            <Field label={mn.field.name}><input name="title" required autoFocus /></Field>
+            <div className="field">
+              <span>Ажилтнууд</span>
+              <input
+                type="search"
+                value={peopleQuery}
+                placeholder="Ажилтан хайх"
+                aria-label="Ажилтан хайх"
+                onChange={(event) => setPeopleQuery(event.target.value)}
+              />
+              <div className="checks" style={{ maxHeight: 160, overflow: "auto", marginTop: 6 }}>
+                {people
+                  .filter((person) => !peopleQuery.trim() || person.name.toLowerCase().includes(peopleQuery.trim().toLowerCase()))
+                  .map((person) => {
+                    const checked = selectedPeople.includes(person.id);
+                    const locked = employeeSelfOnly && me?.id === person.id;
+                    const disabled = employeeSelfOnly && me?.id !== person.id;
+                    return (
+                      <label key={person.id}>
+                        <input
+                          type="checkbox"
+                          checked={checked || locked}
+                          disabled={disabled}
+                          onChange={(event) => {
+                            if (employeeSelfOnly) return;
+                            setSelectedPeople((current) =>
+                              event.target.checked
+                                ? Array.from(new Set([...current, person.id]))
+                                : current.filter((id) => id !== person.id),
+                            );
+                          }}
+                        />
+                        {" "}{person.name}
+                      </label>
+                    );
+                  })}
               </div>
-            </Field>
+            </div>
             <div className="toolbar">
-              <Field label={mn.field.start}><input name="start_date" type="date" /></Field>
-              <Field label={mn.field.due}><input name="due_date" type="date" required /></Field>
+              <Field label={mn.field.start}>
+                <input
+                  name="start_date"
+                  type="date"
+                  value={createDates.start}
+                  onChange={(event) => setCreateDates((current) => ({ ...current, start: event.target.value }))}
+                />
+                {createDates.start && <small className="muted">{formatYyMmDd(createDates.start)}</small>}
+              </Field>
+              <Field label={mn.field.due}>
+                <input
+                  name="due_date"
+                  type="date"
+                  required
+                  value={createDates.due}
+                  onChange={(event) => setCreateDates((current) => ({ ...current, due: event.target.value }))}
+                />
+                {createDates.due && <small className="muted">{formatYyMmDd(createDates.due)}</small>}
+              </Field>
             </div>
             <Field label={mn.field.priority}>
               <select name="priority">
@@ -601,7 +655,7 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
 
   async function editDate(field: "start" | "due", value: string, previous: string) {
     if (!task) return;
-    if (canUpdateSchedule(me) && me?.role === "manager") {
+    if (canSetScheduleDirectly(me)) {
       const next = { start: task.start_date, due: task.due_date, [field]: value };
       const expected = { start: task.start_date || null, due: task.due_date || null, [field]: previous || null };
       await patchTaskDates(task.id, next.start || null, next.due, expected);

@@ -58,6 +58,24 @@ export function isSuperAdmin(me: Me | null | undefined): boolean {
   return me?.role === "super_admin";
 }
 
+/** Super Admin inherits CEO gates (server: is_ceo_equivalent). */
+export function isCeoEquivalent(me: Me | null | undefined): boolean {
+  return me?.role === "ceo" || me?.role === "super_admin";
+}
+
+/** Super Admin / CEO / Manager privileged operational set (server: is_manager_equivalent). */
+export function isManagerEquivalent(me: Me | null | undefined): boolean {
+  return me?.role === "manager" || isCeoEquivalent(me);
+}
+
+/**
+ * Direct task/project schedule writes (Manager + Super Admin).
+ * CEO without schedule permission still proposes; SA inherits Manager schedule.update.
+ */
+export function canSetScheduleDirectly(me: Me | null | undefined): boolean {
+  return canUpdateSchedule(me) && (me?.role === "manager" || isSuperAdmin(me));
+}
+
 /** Central authorization check used by pages/components. */
 export function can(me: Me | null | undefined, permission: RbacPermission): boolean {
   if (!me || me.permissions.client) return false;

@@ -24,6 +24,7 @@ class ApiError(Exception):
 
 
 MANAGERS = {"super_admin", "ceo", "manager"}
+CEO_EQUIVALENT = {"super_admin", "ceo"}
 INTERNAL = {"super_admin", "ceo", "manager", "employee"}
 
 # Default dynamic RBAC matrix (org overrides live in role_permissions when using Supabase).
@@ -187,9 +188,17 @@ def me_payload(user, membership):
     }
 
 
+def is_ceo_equivalent(membership) -> bool:
+    return membership.role in CEO_EQUIVALENT
+
+
+def is_manager_equivalent(membership) -> bool:
+    return membership.role in MANAGERS
+
+
 def brand_qs(membership):
     qs = Brand.objects.filter(organization=membership.organization)
-    if membership.role in {"super_admin", "ceo"}:
+    if is_ceo_equivalent(membership):
         return qs
     if membership.role == "manager":
         return qs.filter(Q(primary_manager=membership.user) | Q(members__user=membership.user)).distinct()
@@ -199,16 +208,14 @@ def brand_qs(membership):
 
 
 def managed_brand_qs(membership):
-    if membership.role in {"super_admin", "ceo"}:
-        return brand_qs(membership)
-    if membership.role == "manager":
+    if is_manager_equivalent(membership):
         return brand_qs(membership)
     return Brand.objects.none()
 
 
 def project_detail_qs(membership):
     qs = Project.objects.filter(organization=membership.organization)
-    if membership.role in {"super_admin", "ceo"}:
+    if is_ceo_equivalent(membership):
         return qs
     if membership.role == "manager":
         brands = brand_qs(membership)

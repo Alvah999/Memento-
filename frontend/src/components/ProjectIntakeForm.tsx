@@ -16,6 +16,7 @@ import {
   type IntakeTask,
   type ProjectIntake,
 } from "../lib/projectIntake";
+import { formatYyMmDd } from "../lib/displayDate";
 import { Field, Modal } from "../ui";
 import { RecurrenceFields } from "./RecurrenceFields";
 
@@ -425,13 +426,31 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     );
   }
 
+  const draftStatus = draft && !problem && (saving || JSON.stringify(draft) !== saved.current)
+    ? mn.toast.loading
+    : draft && revision.current > 0 && !problem
+      ? t("projects.draftSaved")
+      : "";
+
   return (
-    <Modal title={mn.action.addProject} onClose={() => { void close(); }}>
+    <Modal
+      title={mn.action.addProject}
+      wide
+      onClose={() => { void close(); }}
+      footer={draft ? (
+        <div className="toolbar">
+          <button className="btn" type="submit" form="project-intake-form" disabled={!people.length || submitting}>
+            {submitting ? mn.toast.loading : "CEO-д илгээх"}
+          </button>
+          <small className="muted" role="status">{draftStatus}</small>
+        </div>
+      ) : undefined}
+    >
       {problem && <div role="alert"><span>{problem}</span>{" "}
         <button type="button" className="btn ghost" onClick={() => void reload().catch(errorHandler.current)}>{t("projects.reloadDraft")}</button>
       </div>}
       {draft && (
-        <form onSubmit={send}>
+        <form id="project-intake-form" onSubmit={send}>
           <fieldset disabled={submitting} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "grid", gap: 10 }}>
             <Field label={mn.field.name}><input name="name" required maxLength={200} value={draft.name} onChange={(event) => edit({ name: event.target.value })} /></Field>
             <Field label={mn.field.brand}>
@@ -450,8 +469,14 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
                 {people.map((person) => <option key={person.id} value={person.id}>{person.name}{person.position ? " — " + person.position : ""}</option>)}
               </select>
             </Field>
-            <Field label={mn.field.start}><input name="start_date" type="date" required value={draft.start_date} onChange={(event) => edit({ start_date: event.target.value })} /></Field>
-            <Field label={mn.field.due}><input name="due_date" type="date" min={draft.start_date} required value={draft.due_date} onChange={(event) => edit({ due_date: event.target.value })} /></Field>
+            <Field label={mn.field.start}>
+              <input name="start_date" type="date" required value={draft.start_date} onChange={(event) => edit({ start_date: event.target.value })} />
+              {draft.start_date && <small className="muted">{formatYyMmDd(draft.start_date)}</small>}
+            </Field>
+            <Field label={mn.field.due}>
+              <input name="due_date" type="date" min={draft.start_date} required value={draft.due_date} onChange={(event) => edit({ due_date: event.target.value })} />
+              {draft.due_date && <small className="muted">{formatYyMmDd(draft.due_date)}</small>}
+            </Field>
             <Field label={mn.label.expenseBudget}><input name="expense_budget" type="number" min="0" step="1" required value={draft.expense_budget} onChange={(event) => edit({ expense_budget: event.target.value })} /></Field>
             <Field label={mn.field.description}><textarea maxLength={4000} value={draft.description} onChange={(event) => edit({ description: event.target.value })} /></Field>
             {canManageRecurrence(me) && <RecurrenceFields formMode={false} value={draft.recurrence} onChange={(recurrence) => edit({ recurrence })} />}
@@ -523,13 +548,6 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
                 </div>
               </details>
             )}
-            <div className="toolbar">
-              <button className="btn" type="submit" disabled={!people.length}>
-                {submitting ? mn.toast.loading : "CEO-д илгээх"}
-              </button>
-              <small className="muted" role="status">{!problem && (saving || JSON.stringify(draft) !== saved.current)
-                ? mn.toast.loading : revision.current > 0 && !problem ? t("projects.draftSaved") : ""}</small>
-            </div>
           </fieldset>
         </form>
       )}

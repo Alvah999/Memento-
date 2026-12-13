@@ -16,6 +16,8 @@ In scope: **Projects, Tasks, Dashboard** only.
 
 **Deferred:** unrelated Attendance, Finance, KPI, Equipment, Settings work.
 
+**Super Admin full access:** inherits CEO + Manager + Employee across FE controls, routes, RPCs and RLS via `is_ceo_equivalent` / `is_manager_equivalent` + `has_permission` short-circuit — not frontend-only overrides. MFA, audit, approval stages and no-self-approval preserved (`20261213160000_batch67_super_admin_inheritance.sql`).
+
 Preserve existing MEMENTOS design, infrastructure, RBAC, RLS, MFA. Prefer focused patches; no full-repo rescans or unnecessary rewrites. Targeted acceptance tests, then regression.
 
 ## Baseline

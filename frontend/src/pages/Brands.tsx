@@ -5,6 +5,7 @@ import { useBrand } from "../brand";
 import { createBrand, getBrandDetail, listBrands, listDirectoryPeople } from "../lib/data";
 import { brandStatus, mn } from "../lib/mn";
 import { catchError, useApp } from "../App";
+import { isCeoEquivalent } from "../lib/authz";
 import { Field, Modal, Status } from "../ui";
 
 type Brand = {
@@ -90,7 +91,7 @@ export function BrandsPage() {
     <div className="page">
       <div className="page-head">
         <h1>{mn.nav.brand}</h1>
-        {me?.role === "super_admin" || me?.role === "ceo" ? (
+        {isCeoEquivalent(me) ? (
           <button className="btn copper" onClick={() => setOpen(true)}>
             {mn.action.addBrand}
           </button>

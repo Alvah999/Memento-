@@ -355,9 +355,11 @@ export function ProjectsPage() {
   const [ganttYear, setGanttYear] = useState(() => new Date().getFullYear());
   const [ganttMonth, setGanttMonth] = useState(() => new Date().getMonth());
   const closeGuard = useRef<() => boolean>(() => true);
+  const boardDragMoved = useRef(false);
   const overlayId = params.get("project");
 
   function openProject(id: string) {
+    if (boardDragMoved.current) return;
     const next = new URLSearchParams(params);
     next.set("project", id);
     setParams(next, { preventScrollReset: true });
@@ -851,12 +853,28 @@ export function ProjectsPage() {
                           style={{ borderLeft: `3px solid ${accent}` }}
                           draggable
                           onDragStart={(event) => {
+                            boardDragMoved.current = false;
                             event.dataTransfer.setData("text/plain", card.id);
                             setBoardDrag(card);
                           }}
-                          onDragEnd={() => { setBoardDrag(null); setDropColumn(null); }}
+                          onDrag={(event) => {
+                            if (event.clientX || event.clientY) boardDragMoved.current = true;
+                          }}
+                          onDragEnd={() => {
+                            setBoardDrag(null);
+                            setDropColumn(null);
+                            window.setTimeout(() => { boardDragMoved.current = false; }, 120);
+                          }}
                         >
-                          <button type="button" className="linkish" aria-label={card.title} onClick={() => setOpenTask(card.id)}>
+                          <button
+                            type="button"
+                            className="linkish"
+                            aria-label={card.title}
+                            onClick={() => {
+                              if (boardDragMoved.current) return;
+                              setOpenTask(card.id);
+                            }}
+                          >
                             <strong title={card.title}>{card.title}</strong>
                           </button>
                           <Status value={card.status} map={taskStatus} />
@@ -884,10 +902,18 @@ export function ProjectsPage() {
                           || canUpdateSchedule(me)
                         }
                         onDragStart={(event) => {
+                          boardDragMoved.current = false;
                           event.dataTransfer.setData("text/plain", row.id);
                           setBoardDrag(card);
                         }}
-                        onDragEnd={() => { setBoardDrag(null); setDropColumn(null); }}
+                        onDrag={(event) => {
+                          if (event.clientX || event.clientY) boardDragMoved.current = true;
+                        }}
+                        onDragEnd={() => {
+                          setBoardDrag(null);
+                          setDropColumn(null);
+                          window.setTimeout(() => { boardDragMoved.current = false; }, 120);
+                        }}
                         onDragOver={(event) => {
                           if (!boardDrag || boardDrag.kind !== "project" || boardDrag.id === row.id) return;
                           if (boardDrag.status !== projectStatusKey && !legalProjectMove(boardDrag.status, projectStatusKey, me)) return;
