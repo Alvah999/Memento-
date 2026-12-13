@@ -124,6 +124,7 @@ export type ProjectAction =
   | "request-revisions"
   | "complete"
   | "archive"
+  | "reopen"
   | "update-schedule";
 
 export async function supabaseProjectAction(
@@ -148,10 +149,21 @@ export async function supabaseProjectAction(
           ? "rpc_project_request_revisions"
           : action === "complete"
             ? "rpc_project_complete"
-            : "rpc_project_archive";
+            : action === "reopen"
+              ? "rpc_project_reopen"
+              : "rpc_project_archive";
   const args: Record<string, unknown> = { p_project_id: projectId };
-  if (action === "request-revisions") args.p_reason = payload.reason || "";
+  if (action === "request-revisions") {
+    args.p_reason = payload.reason || "";
+    if (Array.isArray(payload.task_ids)) args.p_task_ids = payload.task_ids;
+  }
+  if (action === "reopen") args.p_reason = payload.reason || "";
   await rpc(name, args);
+}
+
+/** Persist within-column Kanban order. Does not change lifecycle status. */
+export async function supabaseReorderProjects(orderedIds: string[]): Promise<void> {
+  await rpc("rpc_reorder_projects", { p_ordered_ids: orderedIds });
 }
 
 export async function supabaseUpdateCalendarEvent(

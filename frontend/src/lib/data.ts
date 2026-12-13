@@ -66,6 +66,7 @@ import {
   supabaseDeleteCalendarEvent,
   supabaseEditProjectOccurrence,
   supabaseProjectAction,
+  supabaseReorderProjects,
   supabaseSetCalendarRecurrence,
   supabaseSetProjectRecurrence,
   supabaseUpdateCalendarEvent,
@@ -794,6 +795,7 @@ export async function runProjectAction(
     | "request-revisions"
     | "complete"
     | "archive"
+    | "reopen"
     | "update-schedule",
   payload: Record<string, unknown> = {},
 ): Promise<void> {
@@ -802,6 +804,14 @@ export async function runProjectAction(
     return;
   }
   await api(`/projects/${projectId}/${action}/`, { method: "POST", body: payload });
+}
+
+export async function reorderProjects(orderedIds: string[]): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseReorderProjects(orderedIds);
+    return;
+  }
+  await api("/projects/reorder/", { method: "POST", body: { ordered_ids: orderedIds } });
 }
 
 export async function createExternalLink(input: {

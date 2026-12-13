@@ -291,6 +291,7 @@ export type ProjectListRow = {
   start_date?: string | null;
   due_date?: string | null;
   progress?: number;
+  board_order?: number;
   brand: { id: string; name: string; color?: string };
   manager?: { name: string; id?: string };
 };
@@ -348,9 +349,11 @@ export async function supabaseListProjects(opts?: { includeArchived?: boolean })
   let query = client
     .from("projects")
     .select(
-      "id, name, status, priority, archived, start_date, due_date, brand_id, brands(id, name, color), primary_manager_id, manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name)",
+      "id, name, status, priority, archived, start_date, due_date, board_order, brand_id, brands(id, name, color), primary_manager_id, manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name)",
     )
-    .order("updated_at", { ascending: false });
+    .order("board_order", { ascending: true })
+    .order("due_date", { ascending: true })
+    .order("name", { ascending: true });
   if (!opts?.includeArchived) query = query.eq("archived", false);
   const { data, error } = await query;
   if (error) mapSupabaseError(error);
@@ -386,6 +389,7 @@ export async function supabaseListProjects(opts?: { includeArchived?: boolean })
       archived: Boolean(row.archived),
       start_date: (row.start_date as string | null) || null,
       due_date: (row.due_date as string | null) || null,
+      board_order: Number(row.board_order ?? 0),
       progress: progress && progress.total > 0 ? Math.round((progress.done * 100) / progress.total) : 0,
       brand,
       manager: {

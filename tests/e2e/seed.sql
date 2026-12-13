@@ -252,6 +252,10 @@ on conflict (project_id, user_id) do update set
   project_role = excluded.project_role,
   responsibility = excluded.responsibility;
 
+-- Replace the synthetic task row (UPDATE path needs auth context for schedule fields).
+select set_config('app.task_rpc', '1', true);
+select set_config('app.task_tree_rpc', '1', true);
+delete from public.tasks where id = '44444444-4444-4444-8444-444444444444';
 insert into public.tasks (
   id, project_id, title, description, status, priority,
   due_date, primary_assignee_id, created_by_id
@@ -266,16 +270,9 @@ values (
   current_date + 7,
   '10000000-0000-4000-8000-000000000004',
   '10000000-0000-4000-8000-000000000003'
-)
-on conflict (id) do update set
-  project_id = excluded.project_id,
-  title = excluded.title,
-  description = excluded.description,
-  status = excluded.status,
-  priority = excluded.priority,
-  due_date = excluded.due_date,
-  primary_assignee_id = excluded.primary_assignee_id,
-  updated_at = now();
+);
+select set_config('app.task_rpc', '', true);
+select set_config('app.task_tree_rpc', '', true);
 
 insert into public.equipment_assets (
   id, organization_id, brand_id, name, created_by,

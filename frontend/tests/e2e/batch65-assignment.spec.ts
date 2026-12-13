@@ -70,6 +70,7 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
         start_date: isoDay(0),
         due_date: isoDay(30),
         contract_amount: "5000",
+        expense_budget: "1500",
         description: "Batch 06.5 employee-specific assignment project",
         recurrence: { frequency: "none", interval: 1 },
       },

@@ -474,14 +474,49 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   font-size: 12px;
 }
 .badge i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: block; }
-.st-todo { color: var(--ink-soft); }
-.st-in_progress { color: var(--status-info, #2563EB); background: #EEF2FF; }
-.st-in_review { color: var(--review, #4F46E5); background: #EEF2FF; }
-.st-revision { color: var(--status-danger, var(--danger)); background: #FFF1F2; }
-.st-done { color: var(--status-success, var(--pine)); background: #EAF7F1; }
-.st-planned { color: var(--ink-soft); }
-.st-active { color: var(--status-success, var(--pine)); background: #EAF7F1; }
-.st-paused { color: var(--status-warning, var(--gold)); background: #FFF8E8; }
+/* Approved lifecycle palette: Pending / Active / Reviewing / Upgrading / Finished */
+.st-todo,
+.st-planned { color: var(--status-pending, #64748B); background: color-mix(in srgb, var(--status-pending, #64748B) 14%, transparent); }
+.st-in_progress,
+.st-active { color: var(--status-active, #2563EB); background: color-mix(in srgb, var(--status-active, #2563EB) 14%, transparent); }
+.st-in_review,
+.st-review { color: var(--status-reviewing, #D97706); background: color-mix(in srgb, var(--status-reviewing, #D97706) 14%, transparent); }
+.st-revision { color: var(--status-upgrading, #9333EA); background: color-mix(in srgb, var(--status-upgrading, #9333EA) 14%, transparent); }
+.st-done,
+.st-published,
+.st-finished { color: var(--status-finished, #16A34A); background: color-mix(in srgb, var(--status-finished, #16A34A) 14%, transparent); }
+.st-paused { color: var(--status-warning, #D97706); background: color-mix(in srgb, var(--status-warning, #D97706) 14%, transparent); }
+.mementos-status-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mementos-soft, #F1F5F9);
+  overflow: hidden;
+}
+.mementos-status-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+}
+.mementos-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, var(--line));
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.mementos-avatar-stack { display: inline-flex; align-items: center; }
+.mementos-avatar-stack .mementos-person-avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+  margin-left: -6px;
+  border: 1px solid var(--mementos-surface, #fff);
+}
+.mementos-avatar-stack .mementos-person-avatar:first-child { margin-left: 0; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .brand-card {
   min-height: 148px;

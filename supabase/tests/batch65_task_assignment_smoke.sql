@@ -100,6 +100,7 @@ begin
       'start_date', current_date::text,
       'due_date', (current_date + 30)::text,
       'contract_amount', '5000',
+      'expense_budget', '1500',
       'description', 'Draft with employee-specific assignments',
       'recurrence', jsonb_build_object('frequency', 'none')
     ),
@@ -224,7 +225,7 @@ begin
   end if;
 
   summary := public.rpc_project_assignment_summary(project);
-  if (summary#>>'{project,proposed_budget}')::numeric <> 5000
+  if (summary#>>'{project,proposed_budget}')::numeric <> 1500
      or (summary#>>'{totals,people}')::int <> 2
      or (summary#>>'{totals,tasks}')::int <> 2
      or (summary#>>'{totals,assigned}')::int <> 2
@@ -375,7 +376,7 @@ begin
     raise exception 'activation history missing';
   end if;
   if (summary#>>'{project,status}') <> 'in_progress'
-     or (summary#>>'{project,proposed_budget}')::numeric <> 5000 then
+     or (summary#>>'{project,proposed_budget}')::numeric <> 1500 then
     raise exception 'CEO approval overlay summary mismatch: %', summary->'project';
   end if;
 end;

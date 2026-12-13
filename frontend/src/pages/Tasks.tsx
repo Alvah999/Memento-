@@ -20,6 +20,8 @@ import {
   patchTaskField,
   reassignTask,
   setTaskDependency,
+  decideApproval,
+  listApprovals,
   startTask,
   submitTaskReview,
   toggleChecklistItem,
@@ -27,7 +29,7 @@ import {
 } from "../lib/data";
 import { conflictKind, mn, priorityLabel, taskStatus } from "../lib/mn";
 import { catchError, useApp } from "../App";
-import { canAssignTasks, canUpdateSchedule } from "../lib/authz";
+import { canAssignTasks, canDecideApprovals, canUpdateSchedule } from "../lib/authz";
 import { useT } from "../lib/i18n";
 import { setTaskContributors } from "../lib/projectIntake";
 import { remainingLabel } from "../lib/taskGroups";
@@ -37,6 +39,7 @@ import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
 import { InlineField } from "../components/InlineField";
 import { MyTasksPanel } from "../components/MyTasksPanel";
 import { Field, Modal, Status } from "../ui";
+import { lifecycleColor } from "../lib/statusPalette";
 
 type Task = {
   id: string;
@@ -178,16 +181,50 @@ export function TasksPage() {
   }
 
   function canDragTask(row: Task) {
-    return !row.project.archived && ["in_progress", "revision"].includes(row.project.status || "")
+    if (row.project.archived) return false;
+    if (canDecideApprovals(me) && row.status === "in_review") return true;
+    return ["in_progress", "revision"].includes(row.project.status || "")
       && ["todo", "revision", "in_progress"].includes(row.status)
       && (me?.id === row.assignee.id || canAssignTasks(me));
   }
 
   function canDropTask(row: Task, target: string) {
-    return canDragTask(row) && (
-      (target === "in_progress" && ["todo", "revision"].includes(row.status))
-      || (target === "in_review" && ["in_progress", "revision"].includes(row.status))
-    );
+    if (canDecideApprovals(me) && row.status === "in_review" && (target === "done" || target === "revision")) {
+      return me?.id !== row.assignee.id;
+    }
+    return ["in_progress", "revision"].includes(row.project.status || "")
+      && !row.project.archived
+      && ["todo", "revision", "in_progress"].includes(row.status)
+      && (me?.id === row.assignee.id || canAssignTasks(me))
+      && (
+        (target === "in_progress" && ["todo", "revision"].includes(row.status))
+        || (target === "in_review" && ["in_progress", "revision"].includes(row.status))
+      );
+  }
+
+  async function dropTask(row: Task, target: string) {
+    if (target === "in_review") {
+      setParams({ task: row.id });
+      return;
+    }
+    if (target === "done" || target === "revision") {
+      const pending = (await listApprovals()).find((item) => item.task.id === row.id);
+      if (!pending) {
+        toast("Хяналтын хүсэлт олдсонгүй.");
+        return;
+      }
+      if (target === "done") {
+        await decideApproval(pending.id, "approve");
+      } else {
+        const reason = window.prompt("Засварын шалтгаан") || "";
+        if (!reason.trim()) return;
+        await decideApproval(pending.id, "request-revision", { reason });
+      }
+      await load();
+      return;
+    }
+    await startTask(row.id);
+    await load();
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -292,17 +329,26 @@ export function TasksPage() {
               onDrop={async (event) => {
                 if (!draggingTask || !canDropTask(draggingTask, status)) return;
                 event.preventDefault();
-                const id = draggingTask.id;
+                const dragged = draggingTask;
+                const id = dragged.id;
                 setDraggingTask(null);
                 if (status === "in_review") {
                   setParams({ task: id });
                   return;
                 }
-                try { await startTask(id); await load(); } catch (error) { catchError(error, toast); }
+                const snapshot = rows;
+                setRows((current) => current.map((row) => row.id === id ? { ...row, status } : row));
+                try {
+                  await dropTask(dragged, status);
+                } catch (error) {
+                  setRows(snapshot);
+                  catchError(error, toast);
+                }
               }}>
-              <strong>{taskStatus[status]}</strong>
+              <strong style={{ color: lifecycleColor(status) }}>{taskStatus[status]}</strong>
               {visible.filter((row) => row.status === status).map((row) => (
                 <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}
+                  style={{ borderLeft: `3px solid ${lifecycleColor(row.status)}` }}
                   draggable={canDragTask(row)}
                   onDragStart={(event) => {
                     if (!canDragTask(row)) return;

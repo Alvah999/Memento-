@@ -40,6 +40,7 @@ export type Database = {
           archived: boolean;
           start_date: string | null;
           due_date: string | null;
+          board_order: number;
           primary_manager_id: string | null;
           updated_at: string;
         };

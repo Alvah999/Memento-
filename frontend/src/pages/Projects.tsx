@@ -17,12 +17,14 @@ import {
   listTasks,
   removeProjectMember,
   patchTaskDates,
+  reorderProjects,
   runProjectAction,
   submitProjectCompletion,
   updateProjectSchedule,
   type AttachmentListRow,
 } from "../lib/data";
-import { conflictKind, mn, payLabel, projectStatus } from "../lib/mn";
+import { LIFECYCLE_COLUMNS, lifecycleColor, lifecycleColorForKind } from "../lib/statusPalette";
+import { conflictKind, mn, payLabel, projectStatus, taskStatus } from "../lib/mn";
 import { useT } from "../lib/i18n";
 import { dataBackend } from "../lib/supabase/client";
 import { catchError, useApp } from "../App";
@@ -54,6 +56,7 @@ type Project = {
   start_date: string;
   due_date: string;
   progress: number;
+  board_order?: number;
   description?: string;
   approval_feedback?: string;
   limited?: boolean;
@@ -68,8 +71,14 @@ type ProjectView = "list" | "kanban" | "timeline" | "calendar";
 type DetailTab = "overview" | "tasks" | "timeline" | "materials" | "members" | "approvals" | "activity" | "chat";
 
 const VIEW_KEY = "mementos.projects.view";
-const KANBAN_COLUMNS = ["planned", "in_progress", "review", "revision"] as const;
 const ACTIVE_STATUSES = new Set(["planned", "in_progress", "review", "revision"]);
+const LIFECYCLE_LABEL: Record<string, string> = {
+  pending: "Хүлээгдэж буй",
+  active: "Идэвхтэй",
+  reviewing: "Хяналт",
+  upgrading: "Засвар",
+  finished: "Дууссан",
+};
 
 function savedView(): ProjectView {
   try {
@@ -106,20 +115,49 @@ function timelineRange(rows: Project[]) {
 }
 
 const PROJECT_MOVES: Record<string, string[]> = {
-  planned: ["in_progress", "revision"],
-  in_progress: ["review"],
+  planned: ["in_progress"],
+  in_progress: ["review", "revision"],
   review: ["revision", "done"],
   revision: ["review"],
+  done: ["revision"],
 };
 
 function legalProjectMove(from: string, to: string, me: Me | null): boolean {
   if (!PROJECT_MOVES[from]?.includes(to)) return false;
   if (to === "review") return canUpdateSchedule(me);
+  if (to === "revision") return canUpdateSchedule(me) || canApproveProject(me);
+  if (from === "done") return canApproveProject(me);
   return canApproveProject(me);
 }
 
-function sortProjects(list: Project[], sortKey: "due_date" | "name" | "status") {
+/** Instant RPC vs overlay when CEO approve / revision reason / completion UI is required. */
+function projectMoveKind(from: string, to: string): "request-completion" | "overlay" {
+  if (to === "review" && (from === "in_progress" || from === "revision")) return "request-completion";
+  return "overlay";
+}
+
+type BoardCard =
+  | { kind: "project"; id: string; status: string; row: Project }
+  | {
+      kind: "task";
+      id: string;
+      status: string;
+      title: string;
+      due_date?: string | null;
+      brand: string;
+      assignee: { id?: string; name: string };
+      projectId: string;
+      projectStatus?: string;
+      projectArchived?: boolean;
+    };
+
+function sortProjects(list: Project[], sortKey: "due_date" | "name" | "status" | "board") {
   return [...list].sort((a, b) => {
+    if (sortKey === "board") {
+      const order = (a.board_order ?? 0) - (b.board_order ?? 0);
+      if (order !== 0) return order;
+      return a.name.localeCompare(b.name);
+    }
     if (sortKey === "name") return a.name.localeCompare(b.name);
     if (sortKey === "status") return a.status.localeCompare(b.status);
     return String(a.due_date).localeCompare(String(b.due_date));
@@ -274,16 +312,29 @@ export function ProjectsPage() {
   const [params, setParams] = useSearchParams();
   const { matches, brand, isAll } = useBrand();
   const [rows, setRows] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState<{ id: string; title: string; start_date?: string | null; due_date?: string | null; status: string; projectId: string }[]>([]);
+  const [tasks, setTasks] = useState<{
+    id: string;
+    title: string;
+    start_date?: string | null;
+    due_date?: string | null;
+    status: string;
+    projectId: string;
+    brand?: string;
+    assignee?: { id?: string; name: string };
+    projectStatus?: string;
+    projectArchived?: boolean;
+  }[]>([]);
   const [open, setOpen] = useState(false);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   const [view, setView] = useState<ProjectView>(savedView);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [boardKind, setBoardKind] = useState<"all" | "projects" | "tasks">("all");
+  const [employeeFilter, setEmployeeFilter] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
-  const [boardDrag, setBoardDrag] = useState<Project | null>(null);
+  const [boardDrag, setBoardDrag] = useState<BoardCard | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [sortKey, setSortKey] = useState<"due_date" | "name" | "status">("due_date");
@@ -307,21 +358,99 @@ export function ProjectsPage() {
     setParams(next, { preventScrollReset: true, replace: true });
   }
 
-  async function load() {
-    setLoading(true);
+  async function load(opts?: { quiet?: boolean }) {
+    if (!opts?.quiet) setLoading(true);
     setLoadError("");
     try {
       setRows((await listProjects({ includeArchived: true })) as Project[]);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Төслүүдийг ачаалж чадсангүй.");
     } finally {
-      setLoading(false);
+      if (!opts?.quiet) setLoading(false);
+    }
+  }
+
+  async function persistColumnOrder(status: string, ordered: Project[]) {
+    const ids = ordered.map((row) => row.id);
+    const stamped = ordered.map((row, index) => ({ ...row, board_order: index }));
+    setRows((current) => {
+      const others = current.filter((row) => row.status !== status || row.archived);
+      return [...others, ...stamped];
+    });
+    try {
+      await reorderProjects(ids);
+    } catch (error) {
+      catchError(error, toast);
+      await load({ quiet: true });
+    }
+  }
+
+  async function handleKanbanDrop(dragged: BoardCard, targetProjectStatus: string, beforeId?: string | null) {
+    if (dragged.kind === "task") {
+      setOpenTask(dragged.id);
+      return;
+    }
+    const project = dragged.row;
+    if (!legalProjectMove(project.status, targetProjectStatus, me) && project.status !== targetProjectStatus) {
+      toast("Энэ шилжилт зөвшөөрөгдөөгүй.");
+      return;
+    }
+
+    // Same-column reorder — optimistic within 100ms, then persist.
+    if (project.status === targetProjectStatus) {
+      const column = sortProjects(
+        rows.filter((row) => row.status === targetProjectStatus && !row.archived),
+        "board",
+      ).filter((row) => row.id !== project.id);
+      const insertAt = beforeId ? Math.max(0, column.findIndex((row) => row.id === beforeId)) : column.length;
+      const at = beforeId && insertAt < 0 ? column.length : insertAt;
+      column.splice(at, 0, project);
+      await persistColumnOrder(targetProjectStatus, column);
+      return;
+    }
+
+    const kind = projectMoveKind(project.status, targetProjectStatus);
+    if (kind === "overlay") {
+      openProject(project.id);
+      return;
+    }
+
+    const snapshot = rows;
+    const maxOrder = Math.max(
+      -1,
+      ...rows.filter((row) => row.status === targetProjectStatus).map((row) => row.board_order ?? 0),
+    );
+    // Optimistic status move — no remount / full-page loading flash.
+    setRows((current) =>
+      current.map((row) =>
+        row.id === project.id
+          ? { ...row, status: targetProjectStatus, board_order: maxOrder + 1 }
+          : row,
+      ),
+    );
+    try {
+      await runProjectAction(project.id, "request-completion");
+      const column = sortProjects(
+        snapshot
+          .map((row) =>
+            row.id === project.id
+              ? { ...row, status: targetProjectStatus, board_order: maxOrder + 1 }
+              : row,
+          )
+          .filter((row) => row.status === targetProjectStatus && !row.archived),
+        "board",
+      );
+      await persistColumnOrder(targetProjectStatus, column);
+      await load({ quiet: true });
+    } catch (error) {
+      setRows(snapshot);
+      catchError(error, toast);
     }
   }
 
   useEffect(() => { load(); }, []);
   useEffect(() => {
-    if (view !== "calendar") return;
+    if (view !== "calendar" && view !== "kanban") return;
     listTasks().then((listed) => {
       setTasks(listed.map((row) => ({
         id: row.id,
@@ -330,6 +459,10 @@ export function ProjectsPage() {
         due_date: row.due_date,
         status: row.status,
         projectId: row.project.id || "",
+        brand: row.project.brand,
+        assignee: { id: row.assignee.id, name: row.assignee.name },
+        projectStatus: row.project.status,
+        projectArchived: row.project.archived,
       })));
     }).catch(() => setTasks([]));
   }, [view, rows]);
@@ -365,6 +498,14 @@ export function ProjectsPage() {
     [scoped, sortKey],
   );
 
+  const boardAssignees = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of tasks) {
+      if (row.assignee?.id) map.set(row.assignee.id, row.assignee.name);
+    }
+    return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [tasks]);
+
   const completedRows = useMemo(() => {
     // Ignore statusFilter so the completed toggle/section always has the full completed set.
     const needle = query.trim().toLowerCase();
@@ -386,6 +527,38 @@ export function ProjectsPage() {
     if (showCompleted && view !== "list") return [...activeRows, ...completedRows];
     return activeRows;
   }, [statusFilter, completedRows, scoped, showCompleted, view, activeRows, sortKey]);
+
+  const boardCards = useMemo(() => {
+    const cards: BoardCard[] = [];
+    if (boardKind !== "tasks") {
+      for (const row of visible) {
+        cards.push({ kind: "project", id: row.id, status: row.status, row });
+      }
+    }
+    if (boardKind !== "projects") {
+      const needle = query.trim().toLowerCase();
+      for (const task of tasks) {
+        if (task.projectArchived) continue;
+        if (!matches(task.brand || "")) continue;
+        if (employeeFilter && task.assignee?.id !== employeeFilter) continue;
+        if (needle && ![task.title, task.brand, task.assignee?.name].join(" ").toLowerCase().includes(needle)) continue;
+        cards.push({
+          kind: "task",
+          id: task.id,
+          status: task.status,
+          title: task.title,
+          due_date: task.due_date,
+          brand: task.brand || "",
+          assignee: task.assignee || { name: "—" },
+          projectId: task.projectId,
+          projectStatus: task.projectStatus,
+          projectArchived: task.projectArchived,
+        });
+      }
+    }
+    return cards;
+  }, [boardKind, visible, tasks, matches, employeeFilter, query]);
+
   const ganttDays = monthLength(ganttYear, ganttMonth);
   const today = new Date();
   const todayInGantt = today.getFullYear() === ganttYear && today.getMonth() === ganttMonth;
@@ -473,6 +646,37 @@ export function ProjectsPage() {
           <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
           Архивласан
         </label>
+        {view === "kanban" && (
+          <>
+            <div className="mementos-view-toggle" role="group" aria-label="Самбарын шүүлт">
+              {([
+                ["all", "Бүгд"],
+                ["projects", "Төслүүд"],
+                ["tasks", "Ажлууд"],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={boardKind === id ? "active" : undefined}
+                  aria-pressed={boardKind === id}
+                  onClick={() => setBoardKind(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <select
+              value={employeeFilter}
+              onChange={(event) => setEmployeeFilter(event.target.value)}
+              aria-label="Ажилтан шүүх"
+            >
+              <option value="">Бүх ажилтан</option>
+              {boardAssignees.map((person) => (
+                <option key={person.id} value={person.id}>{person.name}</option>
+              ))}
+            </select>
+          </>
+        )}
       </div>
 
       {conflicts.length > 0 && (
@@ -485,7 +689,10 @@ export function ProjectsPage() {
 
       {loading && <div className="card" role="status">{mn.toast.loading}</div>}
       {loadError && <div className="card" role="alert">{loadError}</div>}
-      {!loading && !loadError && visible.length === 0 && (
+      {!loading && !loadError && visible.length === 0 && view !== "kanban" && (
+        <div className="card empty">{mn.empty.projects}</div>
+      )}
+      {!loading && !loadError && view === "kanban" && boardCards.length === 0 && (
         <div className="card empty">{mn.empty.projects}</div>
       )}
 
@@ -544,65 +751,132 @@ export function ProjectsPage() {
         </>
       )}
 
-      {!loading && !loadError && visible.length > 0 && view === "kanban" && (
-        <div className="mementos-project-kanban">
-          {(visible.some((row) => row.status === "done") ? [...KANBAN_COLUMNS, "done"] : KANBAN_COLUMNS).map((status) => {
-            const column = visible.filter((row) => row.status === status);
+      {!loading && !loadError && view === "kanban" && boardCards.length > 0 && (
+        <div className="mementos-project-kanban" data-board="unified">
+          {LIFECYCLE_COLUMNS.map((column) => {
+            const projectStatusKey = column.project;
+            const taskStatusKey = column.task;
+            const columnCards = boardCards.filter((card) =>
+              card.kind === "project" ? card.status === projectStatusKey : card.status === taskStatusKey,
+            );
+            const allowDrop = Boolean(
+              boardDrag?.kind === "project"
+              && (boardDrag.status === projectStatusKey || legalProjectMove(boardDrag.status, projectStatusKey, me)),
+            );
             return (
-              <section key={status} className={`mementos-project-column${dropColumn === status ? " is-drop" : ""}`}
+              <section
+                key={column.key}
+                className={`mementos-project-column${dropColumn === projectStatusKey ? " is-drop" : ""}`}
+                style={{ borderTop: `3px solid ${lifecycleColor(projectStatusKey)}` }}
                 onDragOver={(event) => {
-                  if (!boardDrag || !legalProjectMove(boardDrag.status, status, me)) return;
+                  if (!allowDrop) return;
                   event.preventDefault();
-                  setDropColumn(status);
+                  setDropColumn(projectStatusKey);
                 }}
-                onDragLeave={() => setDropColumn((current) => current === status ? null : current)}
+                onDragLeave={() => setDropColumn((current) => current === projectStatusKey ? null : current)}
                 onDrop={(event) => {
                   if (!boardDrag) return;
                   event.preventDefault();
                   const dragged = boardDrag;
                   setBoardDrag(null);
                   setDropColumn(null);
-                  if (!legalProjectMove(dragged.status, status, me)) {
-                    toast("Энэ шилжилт зөвшөөрөгдөөгүй.");
-                    return;
-                  }
-                  openProject(dragged.id);
-                }}>
+                  void handleKanbanDrop(dragged, projectStatusKey);
+                }}
+              >
                 <header>
-                  <strong>{projectStatus[status]}</strong>
-                  <span className="muted">{column.length}</span>
+                  <strong style={{ color: lifecycleColor(projectStatusKey) }}>
+                    {LIFECYCLE_LABEL[column.key] || projectStatus[projectStatusKey]}
+                  </strong>
+                  <span className="muted">{columnCards.length}</span>
                 </header>
                 <div className="mementos-project-column-body">
-                  {column.map((row) => (
-                    <article key={row.id} className="mementos-project-card compact" title={row.name}
-                      draggable={PROJECT_MOVES[row.status]?.some((target) => legalProjectMove(row.status, target, me)) ?? false}
-                      onDragStart={(event) => {
-                        event.dataTransfer.setData("text/plain", row.id);
-                        setBoardDrag(row);
-                      }}
-                      onDragEnd={() => { setBoardDrag(null); setDropColumn(null); }}>
-                      <button type="button" className="linkish" aria-label={row.name} onClick={() => openProject(row.id)}>
-                        <strong title={row.name}>{row.name}</strong>
-                      </button>
-                      <p className="muted" title={row.brand.name}>{row.brand.name}</p>
-                      <p className="muted date-one-line">{formatYyMmDd(row.due_date)} · {row.progress}%</p>
-                      <select aria-label={`${row.name} төлөв`} value="" onChange={(event) => {
-                        const target = event.target.value;
-                        if (!target) return;
-                        if (!legalProjectMove(row.status, target, me)) {
-                          toast("Энэ шилжилт зөвшөөрөгдөөгүй.");
-                          return;
+                  {columnCards.map((card) => {
+                    if (card.kind === "task") {
+                      const accent = lifecycleColorForKind(card.status, "task");
+                      return (
+                        <article
+                          key={`task-${card.id}`}
+                          className="mementos-project-card compact is-task"
+                          title={card.title}
+                          style={{ borderLeft: `3px solid ${accent}` }}
+                          draggable
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData("text/plain", card.id);
+                            setBoardDrag(card);
+                          }}
+                          onDragEnd={() => { setBoardDrag(null); setDropColumn(null); }}
+                        >
+                          <button type="button" className="linkish" aria-label={card.title} onClick={() => setOpenTask(card.id)}>
+                            <strong title={card.title}>{card.title}</strong>
+                          </button>
+                          <Status value={card.status} map={taskStatus} />
+                          <p className="muted" title={card.brand}>{card.brand} · {card.assignee.name}</p>
+                          <p className="muted date-one-line">{formatYyMmDd(card.due_date)}</p>
+                        </article>
+                      );
+                    }
+                    const row = card.row;
+                    const accent = lifecycleColorForKind(row.status, "project");
+                    return (
+                      <article
+                        key={`project-${row.id}`}
+                        className="mementos-project-card compact is-project"
+                        title={row.name}
+                        style={{ borderLeft: `3px solid ${accent}` }}
+                        draggable={
+                          (PROJECT_MOVES[row.status]?.some((target) => legalProjectMove(row.status, target, me)) ?? false)
+                          || canUpdateSchedule(me)
                         }
-                        openProject(row.id);
-                      }}>
-                        <option value="">Шилжүүлэх</option>
-                        {(PROJECT_MOVES[row.status] || []).filter((target) => legalProjectMove(row.status, target, me)).map((target) => (
-                          <option key={target} value={target}>{projectStatus[target]}</option>
-                        ))}
-                      </select>
-                    </article>
-                  ))}
-                  {column.length === 0 && <p className="muted empty">Хоосон</p>}
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData("text/plain", row.id);
+                          setBoardDrag(card);
+                        }}
+                        onDragEnd={() => { setBoardDrag(null); setDropColumn(null); }}
+                        onDragOver={(event) => {
+                          if (!boardDrag || boardDrag.kind !== "project" || boardDrag.id === row.id) return;
+                          if (boardDrag.status !== projectStatusKey && !legalProjectMove(boardDrag.status, projectStatusKey, me)) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                        }}
+                        onDrop={(event) => {
+                          if (!boardDrag || boardDrag.kind !== "project" || boardDrag.id === row.id) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          const dragged = boardDrag;
+                          setBoardDrag(null);
+                          setDropColumn(null);
+                          void handleKanbanDrop(dragged, projectStatusKey, row.id);
+                        }}
+                      >
+                        <button type="button" className="linkish" aria-label={row.name} onClick={() => openProject(row.id)}>
+                          <strong title={row.name}>{row.name}</strong>
+                        </button>
+                        <Status value={row.status} map={projectStatus} />
+                        <p className="muted" title={row.brand.name}>{row.brand.name}</p>
+                        <p className="muted date-one-line">{formatYyMmDd(row.due_date)} · {row.progress}%</p>
+                        <div className="mementos-status-bar" style={{ color: accent }} aria-hidden="true">
+                          <i style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
+                        </div>
+                        <select
+                          aria-label={`${row.name} төлөв`}
+                          value=""
+                          onChange={(event) => {
+                            const target = event.target.value;
+                            if (!target) return;
+                            void handleKanbanDrop(card, target);
+                          }}
+                        >
+                          <option value="">Шилжүүлэх</option>
+                          {(PROJECT_MOVES[row.status] || [])
+                            .filter((target) => legalProjectMove(row.status, target, me))
+                            .map((target) => (
+                              <option key={target} value={target}>{projectStatus[target]}</option>
+                            ))}
+                        </select>
+                      </article>
+                    );
+                  })}
+                  {columnCards.length === 0 && <p className="muted empty">Хоосон</p>}
                 </div>
               </section>
             );
@@ -709,8 +983,8 @@ export function ProjectsPage() {
       {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={() => { void load(); }} />}
 
       {overlayId && (
-        <WorkspaceOverlay title="Төсөл" onClose={closeProject}>
-          <ProjectDetailPage projectId={overlayId} embedded closeGuard={closeGuard} />
+        <WorkspaceOverlay title="Төсөл" onClose={() => { closeProject(); void load({ quiet: true }); }}>
+          <ProjectDetailPage projectId={overlayId} embedded closeGuard={closeGuard} onChange={() => { void load({ quiet: true }); }} />
         </WorkspaceOverlay>
       )}
 
@@ -728,10 +1002,12 @@ export function ProjectDetailPage({
   projectId,
   embedded = false,
   closeGuard,
+  onChange,
 }: {
   projectId?: string;
   embedded?: boolean;
   closeGuard?: { current: () => boolean };
+  onChange?: () => void;
 } = {}) {
   const route = useParams();
   const id = projectId || route.id;
@@ -792,7 +1068,7 @@ export function ProjectDetailPage({
   if (!project) return <div className="page" role="status">{mn.toast.loading}</div>;
 
   async function act(
-    action: "start" | "approve" | "request-completion" | "request-revisions" | "complete" | "archive",
+    action: "start" | "approve" | "request-completion" | "request-revisions" | "complete" | "archive" | "reopen",
     payload: Record<string, unknown> = {},
   ) {
     if (!project) return;
@@ -800,6 +1076,7 @@ export function ProjectDetailPage({
       await runProjectAction(project.id, action, payload);
       toast(mn.toast.saved);
       await load();
+      onChange?.();
     } catch (error) {
       catchError(error, toast);
     }
@@ -826,6 +1103,7 @@ export function ProjectDetailPage({
       toast(mn.toast.saved);
       setApprovalOpen(false);
       await load();
+      onChange?.();
     } catch (error) {
       catchError(error, toast);
     } finally {
@@ -843,7 +1121,8 @@ export function ProjectDetailPage({
     try {
       await updateProjectSchedule(project.id, start, due, scope, { start: project.start_date || null, due: project.due_date || null });
       toast(mn.toast.saved);
-      load();
+      await load();
+      onChange?.();
     } catch (error) { catchError(error, toast); }
   }
 
@@ -975,23 +1254,48 @@ export function ProjectDetailPage({
                       label="Төслийн илгээлт"
                     />
                   )}
+                  {(canApproveProject(me) || canUpdateSchedule(me)) && (project.status === "review" || project.status === "in_progress") && (
+                    <button
+                      className="btn ghost"
+                      onClick={() => {
+                        const reason = window.prompt("Засварын шалтгаан") || "";
+                        if (!reason.trim()) return;
+                        const doneTasks = (project.tasks || []).filter((task) => task.status === "done" || task.status === "in_review");
+                        const selected = doneTasks.length
+                          ? window.prompt(
+                            `Засварт буцаах ажлуудын ID (таслалаар). Хоосон = зөвхөн төсөл.\n${doneTasks.map((task) => `${task.id.slice(0, 8)}… ${task.title}`).join("\n")}`,
+                            doneTasks.filter((task) => task.status === "in_review").map((task) => task.id).join(","),
+                          )
+                          : "";
+                        const taskIds = (selected || "")
+                          .split(/[\s,]+/)
+                          .map((value) => value.trim())
+                          .filter(Boolean)
+                          .map((partial) => doneTasks.find((task) => task.id === partial || task.id.startsWith(partial))?.id)
+                          .filter((id): id is string => Boolean(id));
+                        act("request-revisions", { reason, task_ids: taskIds.length ? taskIds : undefined });
+                      }}
+                    >
+                      {projectsI18n.lifecycle.requestRevisions}
+                    </button>
+                  )}
                   {canApproveProject(me) && project.status === "review" && (
+                    <button className="btn pine" onClick={() => act("complete")}>{projectsI18n.lifecycle.approveCompletion}</button>
+                  )}
+                  {canApproveProject(me) && project.status === "done" && !project.archived ? (
                     <>
                       <button
                         className="btn ghost"
                         onClick={() => {
-                          const reason = window.prompt("Засварын шалтгаан") || "";
+                          const reason = window.prompt("Дахин нээх шалтгаан") || "";
                           if (!reason.trim()) return;
-                          act("request-revisions", { reason });
+                          act("reopen", { reason });
                         }}
                       >
-                        {projectsI18n.lifecycle.requestRevisions}
+                        Дахин нээх
                       </button>
-                      <button className="btn pine" onClick={() => act("complete")}>{projectsI18n.lifecycle.approveCompletion}</button>
+                      <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button>
                     </>
-                  )}
-                  {(me?.role === "super_admin" || me?.role === "ceo") && project.status === "done" && !project.archived ? (
-                    <button className="btn ghost" onClick={() => act("archive")}>{mn.action.archive}</button>
                   ) : null}
                 </div>
                 {project.approval_feedback && (
