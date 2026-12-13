@@ -90,7 +90,7 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     await side.getByRole("link", { name: "Configuration" }).click();
     const settings = page.locator("main, .main-content").last();
     await expect(settings.locator('input[name="name"]')).toBeDisabled();
-    await settings.locator(".mementos-theme-grid").getByRole("radio", { name: "Dark" }).click();
+    await settings.locator(".mementos-theme-grid").getByRole("radio", { name: "Midnight" }).click();
     await page.locator(".top").getByRole("button", { name: "Монгол" }).click();
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", "mn");
