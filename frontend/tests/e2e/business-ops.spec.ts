@@ -300,9 +300,11 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     expect(await excluded.json()).toEqual([]);
     const excludedManager = await restGet(request, token, `projects?id=eq.${SEED.restrictedProjectId}&select=id`);
     expect(await excludedManager.json()).toEqual([]);
-    const head = ceo.page.getByRole("dialog", { name: "Төсөл" }).locator(".page-head").first();
-    await expect(head.locator("h1")).toContainText(projectName, { timeout: 20_000 });
-    await expect(head).toContainText("Хүлээгдэж буй");
+    // Overlay detail uses WorkDocument (.wd-title / .wd-status), not legacy .page-head.
+    const overlay = ceo.page.getByRole("dialog", { name: "Төсөл" });
+    const head = overlay.locator(".wd-heading").first();
+    await expect(head.locator(".wd-title")).toContainText(projectName, { timeout: 20_000 });
+    await expect(head.locator(".wd-status")).toContainText("Хүлээгдэж буй");
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
     const card = ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName });
@@ -315,14 +317,14 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
       : 40;
     await card.dragTo(activeColumn, { targetPosition: { x: 40, y: dropY } });
     await expect(ceo.page).toHaveURL(new RegExp(`/projects\\?project=${projectId}$`));
-    await expect(ceo.page.getByRole("dialog", { name: "Төсөл" })).toBeVisible();
-    await expect(head).toContainText("Хүлээгдэж буй");
+    await expect(overlay).toBeVisible();
+    await expect(head.locator(".wd-status")).toContainText("Хүлээгдэж буй");
 
     const returnNote = "Revise the intake before activation";
     ceo.page.once("dialog", (prompt) => prompt.accept(returnNote));
     await ceo.page.getByRole("button", { name: /^(Request revision|Засвар хүсэх|Засварт буцаах)$/ }).click();
     await expect(ceo.page.getByText(returnNote, { exact: false })).toBeVisible();
-    await expect(head).toContainText("Хүлээгдэж буй");
+    await expect(head.locator(".wd-status")).toContainText("Хүлээгдэж буй");
     await manager.page.goto(`/projects/${projectId}`);
     await expect(manager.page.getByText(returnNote, { exact: false })).toBeVisible();
     await manager.page.getByRole("button", { name: "Тайлбар байхгүй.", exact: true }).click();
@@ -338,7 +340,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await approve.click();
     const approvalOverlay = ceo.page.getByRole("dialog", { name: new RegExp(`Төсөл батлах · ${projectName}`) });
     await approvalOverlay.getByRole("button", { name: "Төсөл батлах", exact: true }).click();
-    await expect(head).toContainText("Идэвхтэй", { timeout: 20_000 });
+    await expect(head.locator(".wd-status")).toContainText("Идэвхтэй", { timeout: 20_000 });
     await expect(approve).toHaveCount(0);
 
     // Authorized read proves the persisted lifecycle status, not just the UI.
