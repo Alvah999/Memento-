@@ -1094,7 +1094,7 @@ export function ProjectDetailPage({
   }
 
   return (
-    <div className={embedded ? "page embedded wd-document" : "page"}>
+    <div className={embedded ? "page embedded op-project-detail" : "page"}>
       <div className="mementos-project-links">
         {embedded ? null : <Link to="/projects">{mn.action.back} · {mn.nav.projects}</Link>}
         <Link to={`/files?projectId=${encodeURIComponent(project.id)}&project=${encodeURIComponent(project.name)}`}>{mn.nav.materials}</Link>
@@ -1107,8 +1107,8 @@ export function ProjectDetailPage({
         <ProjectDocument
           locale="mn"
           context={project.brand.name}
-          title={<span className="mfp-typed-title"><WorkTypeIcon kind="project"/><InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
-            save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} /></span>}
+          title={<InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
+            save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} />}
           status={<Status value={project.status} map={projectStatus} />}
           dates={<>
             <InlineField type="date" label={mn.field.start} value={project.start_date || ""}
@@ -1127,13 +1127,14 @@ export function ProjectDetailPage({
           description={<InlineField type="textarea" label={mn.field.description} value={project.description || ""}
             enabled={canEditProperties} save={(value, previous) => editField("description", value, previous)}
             onError={(error) => catchError(error, toast)}>{project.description || "Тайлбар байхгүй."}</InlineField>}
-          onAddTask={canAddTaskInDetail ? () => setCreateTaskFromDetail(project.id) : undefined}
+          taskRows={tab === "overview" && !project.limited && (project.tasks || []).length > 0 ? <ul className="op-task-list">{(project.tasks || []).map(task => <li key={task.id}><button type="button" className="linkish op-task-title" onClick={() => setOpenTask(task.id)}>{task.title}</button><span className="op-task-person">{task.assignee.name}</span><span className="op-task-due">{formatYyMmDd(task.due_date)}</span><Status value={task.status} /></li>)}</ul> : undefined}
+          onAddTask={tab === "overview" && canAddTaskInDetail ? () => setCreateTaskFromDetail(project.id) : undefined}
         />
       ) : (
       <div className="page-head">
         <div>
           <p className="muted">{project.brand.name}</p>
-          <h1 className="mfp-typed-title"><WorkTypeIcon kind="project"/><InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
+          <h1 className="mfp-typed-title"><WorkTypeIcon kind="project" size={22}/><InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
             save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} /></h1>
         </div>
         <Status value={project.status} map={projectStatus} />
@@ -1159,8 +1160,8 @@ export function ProjectDetailPage({
         <>
           {tab === "overview" && (
             <>
-              <section className="kpis">
-                <article className="card kpi"><span className="muted">{mn.label.progress}</span><b>{project.progress}%</b></article>
+              {(!embedded || project.finance) && <section className="kpis">
+                {!embedded && <><article className="card kpi"><span className="muted">{mn.label.progress}</span><b>{project.progress}%</b></article>
                 <article className="card kpi">
                   <span className="muted">{mn.field.start}</span>
                   <b style={{ fontSize: 18 }}><InlineField type="date" label={mn.field.start} value={project.start_date || ""}
@@ -1169,15 +1170,15 @@ export function ProjectDetailPage({
                   <span className="muted"><InlineField type="date" label={mn.field.due} value={project.due_date || ""}
                     enabled={canEditProperties} save={(value, previous) => editDate("due", value, previous)}
                     onError={(error) => catchError(error, toast)} /></span>
-                </article>
+                </article></>}
                 {project.finance && <article className="card kpi"><span className="muted">{mn.label.receivable}</span><b style={{ fontSize: 28 }}>{mnt(project.finance.receivable)}</b><span className="muted">{payLabel[project.finance.payment_status]}</span></article>}
                 {project.finance && <article className="card kpi"><span className="muted">{mn.label.profit}</span><b style={{ fontSize: 28 }}>{mnt(project.finance.profit)}</b><span className="muted">{mnt(project.finance.expense)}</span></article>}
-              </section>
-              <article className="card">
-                <h2>Тойм</h2>
+              </section>}
+              <article className="card op-project-actions">
+                {!embedded && <><h2>Тойм</h2>
                 <div><InlineField type="textarea" label={mn.field.description} value={project.description || ""}
                   enabled={canEditProperties} save={(value, previous) => editField("description", value, previous)}
-                  onError={(error) => catchError(error, toast)}>{project.description || "Тайлбар байхгүй."}</InlineField></div>
+                  onError={(error) => catchError(error, toast)}>{project.description || "Тайлбар байхгүй."}</InlineField></div></>}
                 <div className="toolbar" style={{ marginTop: 12 }}>
                   {canApproveProject(me) && project.status === "planned" && !project.archived && (
                     <>
@@ -1290,7 +1291,7 @@ export function ProjectDetailPage({
 
           {tab === "tasks" && (
             <article className="card">
-              <h2>{mn.nav.tasks}</h2>
+              <div className="op-section-head"><h2>{mn.nav.tasks}</h2>{embedded && canAddTaskInDetail && <button className="btn ghost" type="button" onClick={() => setCreateTaskFromDetail(project.id)}>+ {mn.action.addTask}</button>}</div>
               <table>
                 <tbody>
                   {(project.tasks || []).map((task) => (

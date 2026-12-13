@@ -14,8 +14,8 @@ export type DashboardRequest = { id: string; title: string } & (
 );
 
 const copy = {
-  mn: { work: "Миний ажил", projects: "Төслүүд", requests: "Хүсэлтүүд", noWork: "Ажил байхгүй.", noProjects: "Төсөл байхгүй.", noRequests: "Хүлээгдэж буй хүсэлт байхгүй.", loading: "Ачаалж байна…", urgent: "Яаралтай", watch: "Анхаарах", normal: "Хэвийн", undated: "Хугацаа байхгүй", today: "Өнөөдөр" },
-  en: { work: "My work", projects: "Projects", requests: "Requests", noWork: "No work.", noProjects: "No projects.", noRequests: "No pending requests.", loading: "Loading…", urgent: "Urgent", watch: "Attention", normal: "Normal", undated: "No deadline", today: "Today" },
+  mn: { work: "Миний ажил", projects: "Төслүүд", tasks: "Даалгавар", requests: "Хүсэлтүүд", noWork: "Ажил байхгүй.", noProjects: "Төсөл байхгүй.", noTasks: "Даалгавар байхгүй.", noRequests: "Хүлээгдэж буй хүсэлт байхгүй.", loading: "Ачаалж байна…", urgent: "Яаралтай", watch: "Анхаарах", normal: "Хэвийн", undated: "Хугацаа байхгүй", today: "Өнөөдөр" },
+  en: { work: "My work", projects: "Projects", tasks: "Tasks", requests: "Requests", noWork: "No work.", noProjects: "No projects.", noTasks: "No tasks.", noRequests: "No pending requests.", loading: "Loading…", urgent: "Urgent", watch: "Attention", normal: "Normal", undated: "No deadline", today: "Today" },
 };
 
 export type DashboardFinalProps = {
@@ -91,6 +91,26 @@ export function DashboardFinal(props: DashboardFinalProps) {
                       <span className="mdf-name mfp-typed-title"><WorkTypeIcon kind="project"/><span>{project.name}</span></span>
                       <span className="mdf-percent">{progress === null ? "—" : Math.round(progress) + "%"}</span>
                       {progress !== null && <progress max={100} value={progress} aria-label={project.name} />}
+                    </button>
+                  </li>;
+                })}</ul>}
+            </div>
+          </section>
+          <section className="mdf-section" aria-labelledby="mdf-tasks">
+            <h2 id="mdf-tasks">{t.tasks}</h2>
+            <div className="mdf-surface">
+              {loading && !work.length ? <p className="mdf-empty">{t.loading}</p> :
+              !work.length ? <p className="mdf-empty">{t.noTasks}</p> :
+                <ul className="mdf-list">{work.map(task => {
+                  const { urgency, days } = deadlineInfo(task.due_date, currentDay);
+                  const date = days === null ? "—" : formatYyMmDd(task.due_date!);
+                  return <li key={task.id}>
+                    <button type="button" className="mdf-row" onClick={() => onOpenTask(task.id)}
+                      aria-label={[task.title, task.project?.name, t[urgency], date].filter(Boolean).join(" · ")}
+                      data-urgency={urgency}>
+                      <WorkTypeIcon kind="task"/>
+                      <span className="mdf-name" title={task.project?.name}>{task.title}</span>
+                      <time className="mdf-date" dateTime={days === null ? undefined : task.due_date!} title={t[urgency]}>{date}</time>
                     </button>
                   </li>;
                 })}</ul>}

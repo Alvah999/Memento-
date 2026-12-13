@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEventHandler, type ReactNode } from "react";
-import { CalendarDays, ChevronDown, Plus, Search, Users, Wallet, Repeat, Flag, Layers } from "lucide-react";
+import { Folder, CircleCheck, CalendarDays, ChevronDown, Plus, Search, Users, Wallet, Repeat, Flag, Layers } from "lucide-react";
 import { toggleSelection, assignmentSelection } from "./overlayIntent";
 import "./work-document.css";
 
@@ -89,12 +89,12 @@ export function DocumentTasks({children,onAdd,locale="mn",disabled=false}:{child
 }
 
 /** Presentation shell only: mount inside existing WorkspaceOverlay/Modal, never create another dialog. */
-export function WorkDocument({context,title,status,properties,progress,description,tasks,attachments,optional,footer,error,saveStatus}:{
- context?:ReactNode;title:ReactNode;status?:ReactNode;properties:ReactNode;progress?:ReactNode;description?:ReactNode;tasks?:ReactNode;attachments?:ReactNode;optional?:ReactNode;footer?:ReactNode;error?:string|null;saveStatus?:ReactNode;
+export function WorkDocument({kind,context,title,status,properties,progress,description,tasks,attachments,optional,footer,error,saveStatus}:{
+ kind?:"project"|"task";context?:ReactNode;title:ReactNode;status?:ReactNode;properties:ReactNode;progress?:ReactNode;description?:ReactNode;tasks?:ReactNode;attachments?:ReactNode;optional?:ReactNode;footer?:ReactNode;error?:string|null;saveStatus?:ReactNode;
 }){
- return <div className="wd-document">
+ return <div className="wd-document op-document" data-overlay-kind={kind}>
   {context&&<div className="wd-context">{context}</div>}
-  <header className="wd-heading"><div className="wd-title">{title}</div>{status&&<div className="wd-status">{status}</div>}</header>
+  <header className="wd-heading"><div className="wd-title">{kind&&<span className="op-type-mark" aria-hidden="true">{kind==="project"?<Folder size={22}/>:<CircleCheck size={22}/>}</span>}<div className="op-title-content">{title}</div></div>{status&&<div className="wd-status">{status}</div>}</header>
   {error&&<p role="alert" className="wd-error">{error}</p>}
   <div className="wd-properties">{properties}</div>
   {progress&&<div className="wd-progress">{progress}</div>}
@@ -122,7 +122,7 @@ export function TaskComposerDocument({projectId,projectName,title,onTitle,people
    <input type="hidden" name="project_id" value={projectId}/>
    <input type="hidden" name="primary_assignee_id" value={assignment.primary}/>
    {assignment.collaborators.map(id=><input key={id} type="hidden" name="collaborator_ids" value={id}/>)}
-   <WorkDocument context={projectName}
+   <WorkDocument kind="task" context={projectName}
      title={<DocumentTitleInput value={title} onChange={onTitle} disabled={busy} locale={locale} placeholder={locale==="mn"?"Даалгаврын нэр…":"Task name…"}/>}
      properties={<>
        <PropertyRow icon={<Users size={16}/>} label={t.people}><DocumentAssignees people={people} value={selectedIds} onChange={onSelectedIds} disabled={busy||!canAssign} locale={locale}/></PropertyRow>
@@ -147,7 +147,7 @@ export function ProjectDocument({context,title,status,brand,manager,dates,budget
 }){
  const l=locale==="mn"?{brand:"Брэнд",manager:"Менежер",dates:"Хугацаа",budget:"Төсөв",team:"Баг",progress:"Гүйцэтгэл"}:{brand:"Brand",manager:"Manager",dates:"Dates",budget:"Budget",team:"Team",progress:"Progress"};
  const pct=typeof progress==="number"&&Number.isFinite(progress)?Math.max(0,Math.min(100,progress)):null;
- return <WorkDocument context={context} title={title} status={status}
+ return <WorkDocument kind="project" context={context} title={title} status={status}
   properties={<>
    {brand&&<PropertyRow icon={<Layers size={16}/>} label={l.brand}>{brand}</PropertyRow>}
    {manager&&<PropertyRow icon={<Users size={16}/>} label={l.manager}>{manager}</PropertyRow>}
@@ -166,7 +166,7 @@ export function TaskDetailDocument({context,title,status,people,dates,recurrence
  attachments?:ReactNode;optional?:ReactNode;footer?:ReactNode;saveStatus?:ReactNode;error?:string|null;locale?:Locale;
 }){
  const l=locale==="mn"?{people:"Гүйцэтгэгч",dates:"Хугацаа",repeat:"Давталт",priority:"Ач холбогдол"}:{people:"Assignees",dates:"Dates",repeat:"Recurrence",priority:"Priority"};
- return <WorkDocument context={context} title={title} status={status}
+ return <WorkDocument kind="task" context={context} title={title} status={status}
    properties={<><PropertyRow icon={<Users size={16}/>} label={l.people}>{people}</PropertyRow>
     <PropertyRow icon={<CalendarDays size={16}/>} label={l.dates}>{dates}</PropertyRow>
     {recurrence&&<PropertyRow icon={<Repeat size={16}/>} label={l.repeat}>{recurrence}</PropertyRow>}
