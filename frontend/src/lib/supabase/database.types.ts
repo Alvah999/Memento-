@@ -75,6 +75,9 @@ export type Database = {
           due_date: string | null;
           primary_assignee_id: string | null;
           archived: boolean;
+          requires_deliverable?: boolean;
+          board_order?: number;
+          recurrence_rule_id?: string | null;
         };
         Insert: Record<string, unknown>;
         Update: Record<string, unknown>;

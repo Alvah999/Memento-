@@ -20,6 +20,7 @@ import {
   reorderProjects,
   runProjectAction,
   submitProjectCompletion,
+  submitTaskReview,
   updateProjectSchedule,
   type AttachmentListRow,
 } from "../lib/data";
@@ -387,6 +388,17 @@ export function ProjectsPage() {
 
   async function handleKanbanDrop(dragged: BoardCard, targetProjectStatus: string, beforeId?: string | null) {
     if (dragged.kind === "task") {
+      // Shared assignees may drag Active/Upgrading → Reviewing without extra form input.
+      if (targetProjectStatus === "review" && ["in_progress", "revision"].includes(dragged.status)) {
+        try {
+          await submitTaskReview(dragged.id, "", []);
+          setTasks((current) => current.map((row) => row.id === dragged.id ? { ...row, status: "in_review" } : row));
+        } catch (error) {
+          catchError(error, toast);
+          setOpenTask(dragged.id);
+        }
+        return;
+      }
       setOpenTask(dragged.id);
       return;
     }

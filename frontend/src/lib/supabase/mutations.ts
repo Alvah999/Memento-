@@ -91,10 +91,11 @@ export async function supabaseCreateTask(input: {
   collaboratorIds?: string[];
   checklist?: { title: string; required: boolean }[];
   requiresDeliverable?: boolean;
+  recurrence?: string;
 }): Promise<{ id: string }> {
   // The hierarchy RPC is the Batch 06.5 superset; the flat rpc_create_task has
   // no collaborator/checklist/deliverable arguments.
-  return rpc("rpc_create_task_in_hierarchy", {
+  const created = await rpc<{ id: string }>("rpc_create_task_in_hierarchy", {
     p_project_id: input.projectId,
     p_parent_id: input.parentId || null,
     p_title: input.title,
@@ -107,6 +108,46 @@ export async function supabaseCreateTask(input: {
     p_collaborator_ids: input.collaboratorIds?.length ? input.collaboratorIds : null,
     p_checklist: input.checklist?.length ? input.checklist : null,
     p_requires_deliverable: Boolean(input.requiresDeliverable),
+  });
+  const frequency = (input.recurrence || "none").toLowerCase();
+  if (frequency !== "none" && created?.id) {
+    await rpc("rpc_set_task_recurrence", {
+      p_task_id: created.id,
+      p_frequency: frequency,
+      p_interval: 1,
+      p_ends_on: null,
+    });
+  }
+  return created;
+}
+
+export async function supabaseArchiveTask(taskId: string): Promise<void> {
+  await rpc("rpc_task_archive", { p_task_id: taskId });
+}
+
+export async function supabaseProposeTaskDeadline(
+  taskId: string,
+  dueDate: string,
+  startDate?: string | null,
+  note = "",
+): Promise<void> {
+  await rpc("rpc_propose_task_deadline", {
+    p_task_id: taskId,
+    p_due_date: dueDate,
+    p_start_date: startDate || null,
+    p_note: note,
+  });
+}
+
+export async function supabaseDecideTaskDeadline(
+  proposalId: string,
+  action: "accept" | "reject",
+  note = "",
+): Promise<void> {
+  await rpc("rpc_decide_task_deadline", {
+    p_proposal_id: proposalId,
+    p_action: action,
+    p_note: note,
   });
 }
 

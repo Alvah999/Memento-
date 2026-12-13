@@ -1,6 +1,6 @@
 # Batch 06.7 plan — Projects, Tasks, Dashboard only
 
-Status: **local implementation complete — owner UI verification.** No production, Singapore, `main` merge, deploy or domain changes. See `docs/BATCH_06_7_ACCEPTANCE.md`.
+Status: **local implementation complete (Kanban + Add Task) — owner UI verification.** No production, Singapore, `main` merge, deploy or domain changes. See `docs/BATCH_06_7_ACCEPTANCE.md`.
 
 ## Scope (narrowed)
 
@@ -12,6 +12,7 @@ In scope: **Projects, Tasks, Dashboard** only.
 4. Approved Dashboard UI/UX improvements.
 5. Fix attendance RPC **only if** it breaks Dashboard.
 6. Verify Manager → CEO → Employee → Manager on **real local** DB records.
+7. Add Task: create/assign overlay, shared assignees, deadline proposals, recurrence, overdue daily notify.
 
 **Deferred:** unrelated Attendance, Finance, KPI, Equipment, Settings work.
 

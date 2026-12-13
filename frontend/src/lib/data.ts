@@ -61,7 +61,10 @@ import {
   supabaseCreateAttachmentMeta,
   supabaseCreateBrand,
   supabaseCreateExternalLink,
+  supabaseArchiveTask,
   supabaseCreateTask,
+  supabaseDecideTaskDeadline,
+  supabaseProposeTaskDeadline,
   supabaseReassignTask,
   supabaseDeleteCalendarEvent,
   supabaseEditProjectOccurrence,
@@ -666,10 +669,47 @@ export async function createTask(input: Record<string, unknown>): Promise<void> 
       collaboratorIds,
       checklist,
       requiresDeliverable: Boolean(input.requires_deliverable),
+      recurrence: String(input.recurrence || "none"),
     });
     return;
   }
   await api("/tasks/", { method: "POST", body: input });
+}
+
+export async function archiveTask(taskId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseArchiveTask(taskId);
+    return;
+  }
+  await api(`/tasks/${taskId}/archive/`, { method: "POST", body: {} });
+}
+
+export async function proposeTaskDeadline(
+  taskId: string,
+  dueDate: string,
+  startDate?: string | null,
+  note = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseProposeTaskDeadline(taskId, dueDate, startDate, note);
+    return;
+  }
+  await api(`/tasks/${taskId}/propose-deadline/`, {
+    method: "POST",
+    body: { due_date: dueDate, start_date: startDate, note },
+  });
+}
+
+export async function decideTaskDeadline(
+  proposalId: string,
+  action: "accept" | "reject",
+  note = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDecideTaskDeadline(proposalId, action, note);
+    return;
+  }
+  await api(`/task-deadline-proposals/${proposalId}/${action}/`, { method: "POST", body: { note } });
 }
 
 export async function patchTaskTitle(taskId: string, title: string): Promise<void> {

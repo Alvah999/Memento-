@@ -20,8 +20,10 @@ import {
   patchTaskField,
   reassignTask,
   setTaskDependency,
+  archiveTask,
   decideApproval,
   listApprovals,
+  proposeTaskDeadline,
   startTask,
   submitTaskReview,
   toggleChecklistItem,
@@ -38,7 +40,8 @@ import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../com
 import { ResourceScheduleBoard } from "../components/ResourceScheduleBoard";
 import { InlineField } from "../components/InlineField";
 import { MyTasksPanel } from "../components/MyTasksPanel";
-import { Field, Modal, Status } from "../ui";
+import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
+import { Field, Status } from "../ui";
 import { lifecycleColor } from "../lib/statusPalette";
 
 type Task = {
@@ -61,6 +64,7 @@ type Task = {
   dependencyOptions?: { id: string; title: string }[];
   revisionReason?: string | null;
   can_edit: boolean;
+  archived?: boolean;
   collaborators?: { id: string; name: string }[];
   requires_deliverable?: boolean;
   assignmentHistory?: {
@@ -94,7 +98,11 @@ export function TasksPage() {
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string; brand?: { name: string } }[]>([]);
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
+  const [createProjectId, setCreateProjectId] = useState("");
   const [draggingTask, setDraggingTask] = useState<Task | null>(null);
+  const canCreateTask = Boolean(me && (canAssignTasks(me) || me.role === "employee" || me.role === "ceo" || me.role === "manager" || me.role === "super_admin"));
+  const employeeSelfOnly = me?.role === "employee";
   const [roster, setRoster] = useState<{ id: string; name: string; position?: string }[]>([]);
   const selected = params.get("task");
   const assigneeFilter = params.get("assignee") || "";
@@ -180,12 +188,18 @@ export function TasksPage() {
     setParams(next);
   }
 
+  function isSharedAssignee(row: Task) {
+    if (!me) return false;
+    if (row.assignee.id === me.id) return true;
+    return (row.collaborators || []).some((person) => person.id === me.id);
+  }
+
   function canDragTask(row: Task) {
     if (row.project.archived) return false;
     if (canDecideApprovals(me) && row.status === "in_review") return true;
     return ["in_progress", "revision"].includes(row.project.status || "")
       && ["todo", "revision", "in_progress"].includes(row.status)
-      && (me?.id === row.assignee.id || canAssignTasks(me));
+      && (isSharedAssignee(row) || canAssignTasks(me));
   }
 
   function canDropTask(row: Task, target: string) {
@@ -195,7 +209,7 @@ export function TasksPage() {
     return ["in_progress", "revision"].includes(row.project.status || "")
       && !row.project.archived
       && ["todo", "revision", "in_progress"].includes(row.status)
-      && (me?.id === row.assignee.id || canAssignTasks(me))
+      && (isSharedAssignee(row) || canAssignTasks(me))
       && (
         (target === "in_progress" && ["todo", "revision"].includes(row.status))
         || (target === "in_review" && ["in_progress", "revision"].includes(row.status))
@@ -204,7 +218,12 @@ export function TasksPage() {
 
   async function dropTask(row: Task, target: string) {
     if (target === "in_review") {
-      setParams({ task: row.id });
+      if (row.requires_deliverable) {
+        setParams({ task: row.id });
+        return;
+      }
+      await submitTaskReview(row.id, "", []);
+      await load();
       return;
     }
     if (target === "done" || target === "revision") {
@@ -227,11 +246,46 @@ export function TasksPage() {
     await load();
   }
 
+  async function openCreate() {
+    const listed = (await listProjects()).filter((row) => matches(row.brand.name) && !row.archived && row.status !== "done");
+    setProjects(listed);
+    const first = listed[0];
+    setCreateProjectId(first?.id || "");
+    if (first) {
+      try {
+        const detail = await getProjectDetail(first.id);
+        const members = detail.members || [];
+        setPeople(members);
+        setSelectedPeople(employeeSelfOnly && me ? [me.id] : members[0] ? [members[0].id] : []);
+      } catch {
+        setPeople([]);
+        setSelectedPeople(employeeSelfOnly && me ? [me.id] : []);
+      }
+    } else {
+      setPeople([]);
+      setSelectedPeople([]);
+    }
+    setOpen(true);
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const assignee = employeeSelfOnly && me ? me.id : (selectedPeople[0] || String(form.get("primary_assignee_id") || ""));
+    const collaborators = selectedPeople.filter((id) => id !== assignee);
     try {
-      await createTask(Object.fromEntries(form.entries()));
+      await createTask({
+        project_id: String(form.get("project_id") || createProjectId),
+        title: String(form.get("title") || ""),
+        primary_assignee_id: assignee,
+        collaborator_ids: collaborators,
+        start_date: String(form.get("start_date") || "") || null,
+        due_date: String(form.get("due_date") || ""),
+        priority: String(form.get("priority") || "medium"),
+        description: String(form.get("description") || ""),
+        recurrence: String(form.get("recurrence") || "none"),
+        estimated_hours: String(form.get("estimated_hours") || "0"),
+      });
       setOpen(false);
       toast(mn.toast.saved);
       load();
@@ -248,21 +302,7 @@ export function TasksPage() {
               {item === "table" ? mn.label.table : item === "kanban" ? mn.label.board : mn.label.gantt}
             </button>
           ))}
-          {canAssignTasks(me) && <button className="btn copper" onClick={async () => {
-            const listed = (await listProjects()).filter((row) => matches(row.brand.name));
-            setProjects(listed);
-            if (listed[0]) {
-              try {
-                const detail = await getProjectDetail(listed[0].id);
-                setPeople(detail.members || []);
-              } catch {
-                setPeople([]);
-              }
-            } else {
-              setPeople([]);
-            }
-            setOpen(true);
-          }}>{mn.action.addTask}</button>}
+          {canCreateTask && <button className="btn copper" onClick={() => { void openCreate().catch((error) => catchError(error, toast)); }}>{mn.action.addTask}</button>}
         </div>
       </div>
       {conflicts.length > 0 && (
@@ -332,10 +372,6 @@ export function TasksPage() {
                 const dragged = draggingTask;
                 const id = dragged.id;
                 setDraggingTask(null);
-                if (status === "in_review") {
-                  setParams({ task: id });
-                  return;
-                }
                 const snapshot = rows;
                 setRows((current) => current.map((row) => row.id === id ? { ...row, status } : row));
                 try {
@@ -358,7 +394,9 @@ export function TasksPage() {
                   onDragEnd={() => setDraggingTask(null)}>
                   <b>{row.title}</b>
                   <span className="muted">{row.project.brand} · {row.assignee.name}</span>
-                  <span>{formatYyMmDd(row.due_date)} · {priorityLabel[row.priority]} · {remainingLabel(row.due_date, today)}</span>
+                  <span className={row.overdue ? "overdue-flag" : undefined} style={row.overdue ? { color: "#DC2626" } : undefined}>
+                    {formatYyMmDd(row.due_date)}{row.overdue ? " · Хоцорсон" : ` · ${remainingLabel(row.due_date, today)}`} · {priorityLabel[row.priority]}
+                  </span>
                 </button>
               ))}
             </section>
@@ -393,22 +431,80 @@ export function TasksPage() {
       )}
       {selected && <TaskDrawer key={selected} id={selected} onClose={() => setParams({})} onChange={load} />}
       {open && (
-        <Modal title={mn.action.addTask} onClose={() => setOpen(false)}>
+        <WorkspaceOverlay title={mn.action.addTask} onClose={() => setOpen(false)}>
           <form onSubmit={create} style={{ display: "grid", gap: 10 }}>
+            <h2>{mn.action.addTask}</h2>
             <Field label={mn.field.project}>
-              <select name="project_id" required onChange={async (event) => {
-                const detail = await getProjectDetail(event.target.value);
-                setPeople(detail.members || []);
-              }}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+              <select
+                name="project_id"
+                required
+                value={createProjectId}
+                onChange={async (event) => {
+                  const id = event.target.value;
+                  setCreateProjectId(id);
+                  const detail = await getProjectDetail(id);
+                  const members = detail.members || [];
+                  setPeople(members);
+                  setSelectedPeople(employeeSelfOnly && me ? [me.id] : members[0] ? [members[0].id] : []);
+                }}
+              >
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
             </Field>
             <Field label={mn.field.name}><input name="title" required /></Field>
-            <Field label={mn.field.assignee}><select name="primary_assignee_id" required>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></Field>
-            <Field label={mn.field.due}><input name="due_date" type="date" required /></Field>
-            <Field label={mn.field.priority}><select name="priority"><option value="medium">{priorityLabel.medium}</option><option value="low">{priorityLabel.low}</option><option value="high">{priorityLabel.high}</option><option value="urgent">{priorityLabel.urgent}</option></select></Field>
+            <Field label="Ажилтнууд">
+              <div className="mementos-widget-list" style={{ maxHeight: 160, overflow: "auto" }}>
+                {people.map((person) => {
+                  const checked = selectedPeople.includes(person.id);
+                  const locked = employeeSelfOnly && me?.id === person.id;
+                  const disabled = employeeSelfOnly && me?.id !== person.id;
+                  return (
+                    <label key={person.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={checked || locked}
+                        disabled={disabled}
+                        onChange={(event) => {
+                          if (employeeSelfOnly) return;
+                          setSelectedPeople((current) =>
+                            event.target.checked
+                              ? Array.from(new Set([...current, person.id]))
+                              : current.filter((id) => id !== person.id),
+                          );
+                        }}
+                      />
+                      <span>{person.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </Field>
+            <div className="toolbar">
+              <Field label={mn.field.start}><input name="start_date" type="date" /></Field>
+              <Field label={mn.field.due}><input name="due_date" type="date" required /></Field>
+            </div>
+            <Field label={mn.field.priority}>
+              <select name="priority">
+                <option value="medium">{priorityLabel.medium}</option>
+                <option value="low">{priorityLabel.low}</option>
+                <option value="high">{priorityLabel.high}</option>
+                <option value="urgent">{priorityLabel.urgent}</option>
+              </select>
+            </Field>
+            <Field label={mn.field.description}><textarea name="description" rows={3} /></Field>
+            <Field label="Давталт">
+              <select name="recurrence" defaultValue="none" disabled={employeeSelfOnly}>
+                <option value="none">Байхгүй</option>
+                <option value="daily">Өдөр бүр</option>
+                <option value="weekly">Долоо хоног бүр</option>
+                <option value="monthly">Сар бүр</option>
+              </select>
+            </Field>
             <Field label="Цаг"><input name="estimated_hours" type="number" min="0" step="0.5" defaultValue="4" /></Field>
-            <button className="btn" type="submit">{mn.action.save}</button>
+            <p className="muted">Хавсралтыг үүсгэсний дараа нээлттэй картаас нэмнэ.</p>
+            <button className="btn" type="submit" disabled={!selectedPeople.length}>{mn.action.save}</button>
           </form>
-        </Modal>
+        </WorkspaceOverlay>
       )}
     </div>
   );
@@ -505,9 +601,18 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
 
   async function editDate(field: "start" | "due", value: string, previous: string) {
     if (!task) return;
-    const next = { start: task.start_date, due: task.due_date, [field]: value };
-    const expected = { start: task.start_date || null, due: task.due_date || null, [field]: previous || null };
-    await patchTaskDates(task.id, next.start || null, next.due, expected);
+    if (canUpdateSchedule(me) && me?.role === "manager") {
+      const next = { start: task.start_date, due: task.due_date, [field]: value };
+      const expected = { start: task.start_date || null, due: task.due_date || null, [field]: previous || null };
+      await patchTaskDates(task.id, next.start || null, next.due, expected);
+      await load();
+      return;
+    }
+    // CEO / Employee propose; Manager confirms via RPC.
+    const due = field === "due" ? value : (task.due_date || value);
+    const start = field === "start" ? value : task.start_date;
+    await proposeTaskDeadline(task.id, due, start || null);
+    toast(mn.toast.saved);
     await load();
   }
 
@@ -556,10 +661,26 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
             options={Object.entries(priorityLabel).map(([value, label]) => ({ value, label }))}
             save={(value, previous) => editField("priority", value, previous)}
             onError={(error) => catchError(error, toast)}>{priorityLabel[task.priority]}</InlineField>
-          <InlineField type="date" label={mn.field.start} value={task.start_date || ""} enabled={canUpdateSchedule(me)}
+          <InlineField type="date" label={mn.field.start} value={task.start_date || ""}
+            enabled={canUpdateSchedule(me) || Boolean(me && (task.assignee.id === me.id || collaborators.some((row) => row.id === me.id)))}
             save={(value, previous) => editDate("start", value, previous)} onError={(error) => catchError(error, toast)} />
-          <InlineField type="date" label={mn.field.due} value={task.due_date || ""} enabled={canUpdateSchedule(me)}
+          <InlineField type="date" label={mn.field.due} value={task.due_date || ""}
+            enabled={canUpdateSchedule(me) || Boolean(me && (task.assignee.id === me.id || collaborators.some((row) => row.id === me.id)))}
             save={(value, previous) => editDate("due", value, previous)} onError={(error) => catchError(error, toast)} />
+          {task.overdue && <span className="overdue-flag" style={{ color: "#DC2626" }}>Хоцорсон</span>}
+          {canAssignTasks(me) && me?.role !== "employee" && !task.archived && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                void archiveTask(task.id)
+                  .then(() => { toast(mn.toast.saved); onClose(); onChange(); })
+                  .catch((error) => catchError(error, toast));
+              }}
+            >
+              Архивлах
+            </button>
+          )}
         </div>
         {(task.description || task.can_edit) && <div><InlineField type="textarea" label={mn.field.description}
           value={task.description || ""} enabled={task.can_edit} save={(value, previous) => editField("description", value, previous)}

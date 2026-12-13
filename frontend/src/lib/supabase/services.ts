@@ -304,7 +304,9 @@ export type TaskListRow = {
   priority?: string;
   status: string;
   overdue: boolean;
+  requires_deliverable?: boolean;
   assignee: { name: string; id?: string };
+  collaborators?: { id: string; name: string }[];
   project: { brand: string; id?: string; name?: string; status?: string; archived?: boolean };
 };
 
@@ -415,7 +417,7 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   let query = client
     .from("tasks")
     .select(
-      "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, projects(id, name, status, archived, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name)",
+      "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, requires_deliverable, projects(id, name, status, archived, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name), task_contributors(user_id, profiles:user_id(id, first_name, last_name))",
     )
     .eq("archived", false)
     .order("due_date", { ascending: true });
@@ -434,6 +436,9 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
       | { id?: string; name?: string; status?: string; archived?: boolean; brands?: { name?: string } | null }
       | null;
     const profile = row.profiles as { id?: string; first_name?: string; last_name?: string } | null;
+    const contributors = (row.task_contributors as
+      | { user_id?: string; profiles?: { id?: string; first_name?: string; last_name?: string } | null }[]
+      | null) || [];
     const due = (row.due_date as string | null) || "";
     const start = (row.start_date as string | null) || null;
     const status = String(row.status);
@@ -445,10 +450,15 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
       priority: String(row.priority || "medium"),
       status,
       overdue: isOverdue(due || null, status),
+      requires_deliverable: Boolean(row.requires_deliverable),
       assignee: {
         name: personName(profile),
         id: profile?.id || (row.primary_assignee_id ? String(row.primary_assignee_id) : undefined),
       },
+      collaborators: contributors.map((entry) => ({
+        id: entry.profiles?.id || String(entry.user_id || ""),
+        name: personName(entry.profiles),
+      })).filter((entry) => entry.id),
       project: {
         id: project?.id,
         name: project?.name,
