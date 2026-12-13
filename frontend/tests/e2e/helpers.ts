@@ -135,10 +135,14 @@ export function totp(secret: string, now = Date.now()): string {
  */
 export async function signInWithMfa(page: Page, email: string): Promise<void> {
   await page.goto("/login");
-  // Living Door intro may cover the form until Skip.
+  // Living Door intro may cover the form until Skip — never block sign-in on the intro.
   const skip = page.getByRole("button", { name: /^(Алгасах|Skip)$/ });
-  if (await skip.isVisible().catch(() => false)) {
-    await skip.click();
+  try {
+    if (await skip.isVisible({ timeout: 1_500 })) {
+      await skip.click({ timeout: 3_000, force: true });
+    }
+  } catch {
+    /* Intro already dismissed or not shown. */
   }
   await page.locator("#gk-email").waitFor({ state: "visible", timeout: 30_000 });
   await page.locator("#gk-email").fill(email);
@@ -156,7 +160,7 @@ export async function signInWithMfa(page: Page, email: string): Promise<void> {
       );
     }
     await page.waitForURL((url) => url.pathname === "/", { timeout: 20_000 });
-    await expect(page.locator("aside.side")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("aside.side, nav.bottom-navigation").first()).toBeVisible({ timeout: 20_000 });
     return;
   }
 
@@ -168,10 +172,11 @@ export async function signInWithMfa(page: Page, email: string): Promise<void> {
   }
 
   await dialog.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
-  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.getByRole("button", { name: /^(Confirm|Батлах)$/ }).click({ timeout: 15_000 });
 
   await page.waitForURL((url) => url.pathname === "/", { timeout: 20_000 });
-  await expect(page.locator("aside.side")).toBeVisible({ timeout: 20_000 });
+  // Desktop: sidebar; mobile shell may only expose bottom nav until drawer opens.
+  await expect(page.locator("aside.side, nav.bottom-navigation").first()).toBeVisible({ timeout: 20_000 });
 }
 
 /** Visit every staff route and prove the shell and page heading render. */
