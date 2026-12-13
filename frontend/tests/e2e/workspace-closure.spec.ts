@@ -94,7 +94,7 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     await page.locator(".top").getByRole("button", { name: "Монгол" }).click();
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", "mn");
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
     await page.screenshot({ path: test.info().outputPath("configuration-dark-mn.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".top .menu-btn").click();

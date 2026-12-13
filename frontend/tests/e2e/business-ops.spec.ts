@@ -281,7 +281,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     ceo = await openStaffPage(browser, USERS.ceo);
     Object.assign(ceoObserved, observe(ceo.page));
     await ceo.page.goto("/projects");
-    await ceo.page.locator('input[aria-label="Нэрээр хайх"]').fill(projectName);
+    await ceo.page.locator(".mwr-search input").fill(projectName);
     const link = ceo.page.locator("button.wf-project-open").filter({ hasText: projectName });
     await expect(link).toBeVisible({ timeout: 20_000 });
     await link.click();
