@@ -4,6 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import {
   cleanupMfa,
@@ -15,7 +16,10 @@ import {
   USERS,
 } from "./helpers";
 
-const SHOT_DIR = path.resolve(__dirname, "../../../docs/batch67-shots");
+const SHOT_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../docs/batch67-shots",
+);
 
 async function shot(page: Page, name: string) {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
