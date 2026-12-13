@@ -370,6 +370,17 @@ function Shell() {
   }, [location.pathname]);
 
   useEffect(() => {
+    if (!moreOpen && !drawerOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMoreOpen(false);
+      setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [moreOpen, drawerOpen]);
+
+  useEffect(() => {
     const query = q.trim();
     if (query.length < 2) return;
     let active = true;
