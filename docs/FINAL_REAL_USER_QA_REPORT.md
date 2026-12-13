@@ -2,11 +2,14 @@
 
 **Date:** 2026-12-13 (final completion pass)  
 **Branch:** `integration/master-system`  
+**Final SHA (approval):** `61f23a653974f2c84a65349e34943dc369f40cc2`  
 **Environment:** Local Vite `:5173` + Supabase `mementos-baseline-win` `:54321`  
 **Evidence:** `docs/qa-final-shots/` (`qa-retest-results.json`, `qa-module-smoke.json`, `qa-deep-results.json`, `retest-*`, `mod-*`, `deep-*`)  
 **DB backup (local only, not committed):** `docs/qa-final-shots/mementos_pre_cleanup_20261213.dump`  
 **Synthetic password:** `MementoE2E_local_2026!` (fixtures only)  
-**CI fix (this pass):** `parity_rpc_smoke` updated for `rpc_project_request_revisions(uuid,text,uuid[])`; `phase4_attendance_smoke` expects Batch 06.7 Super Admin review inheritance. Local SQL suite PASS. Official Playwright CLI still hangs on this Windows host — standalone Chromium probes used (16/16 deep PASS).
+**GitHub CI:** success — https://github.com/Alvah999/Memento-/actions/runs/49089542116  
+**Supabase CI:** success — https://github.com/Alvah999/Memento-/actions/runs/49089542127  
+**CI fix:** `parity_rpc_smoke` → `rpc_project_request_revisions(uuid,text,uuid[])`; `phase4_attendance_smoke` SA review inheritance. Official Playwright CLI still hangs on this Windows host — standalone Chromium probes 16/16 PASS.
 
 ---
 

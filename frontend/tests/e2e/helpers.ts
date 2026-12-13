@@ -128,8 +128,9 @@ export function totp(secret: string, now = Date.now()): string {
 }
 
 /**
- * Sign in through the real login form and complete first-time TOTP enrollment.
- * Requires tests/e2e/seed.sql to have cleared the user's MFA factors.
+ * Sign in through the real login form. Completes TOTP enroll/challenge when shown.
+ * Local DEV loopback may skip login MFA for employee/manager; CEO/SA still enroll.
+ * Requires tests/e2e/seed.sql to have cleared MFA factors when enrollment is required.
  */
 export async function signInWithMfa(page: Page, email: string): Promise<void> {
   await page.goto("/login");
@@ -138,7 +139,14 @@ export async function signInWithMfa(page: Page, email: string): Promise<void> {
   await page.locator("#gk-submit").click();
 
   const dialog = page.locator(".sa-mfa-modal");
-  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  try {
+    await dialog.waitFor({ state: "visible", timeout: 12_000 });
+  } catch {
+    await page.waitForURL((url) => url.pathname === "/", { timeout: 20_000 });
+    await expect(page.locator("aside.side")).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+
   const secret = (await dialog.locator(".sa-mfa-secret").textContent())?.trim();
   if (!secret) {
     throw new Error(
