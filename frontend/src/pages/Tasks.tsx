@@ -45,6 +45,8 @@ import { TaskCreateOverlay } from "../components/TaskCreateOverlay";
 import { DocumentAssignees, TaskDetailDocument } from "../components/WorkDocument";
 import { WorkCardContent, WorkColumnHeading } from "../components/WorkViewBits";
 import { workStatus } from "../components/workModel";
+import { WorkspaceFilterBar } from "../components/WorkspaceFilters";
+import { defaultWorkspaceFilters, type WorkspaceFilters as WorkFilters } from "../components/WorkspaceFilterModel";
 import { Field, Status } from "../ui";
 import { lifecycleColor } from "../lib/statusPalette";
 
@@ -100,6 +102,7 @@ export function TasksPage() {
   const [rows, setRows] = useState<Task[]>([]);
   const [view, setView] = useState<"table" | "kanban" | "gantt">("kanban");
   const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<WorkFilters>(defaultWorkspaceFilters);
   const [open, setOpen] = useState(false);
   const [createProjectPrefill, setCreateProjectPrefill] = useState<string | undefined>();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -298,15 +301,17 @@ export function TasksPage() {
           ))}
         </div>
       )}
-      <div className="toolbar">
-        <input placeholder={mn.nav.search} aria-label={mn.nav.search} value={search} onChange={(event) => setSearch(event.target.value)} />
-        <Field label="Ажилтан">
-          <select value={assigneeFilter} onChange={(event) => changeAssignee(event.target.value)}>
-            <option value="">Бүгд</option>
-            {assigneeOptions.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-          </select>
-        </Field>
-      </div>
+      <WorkspaceFilterBar
+        value={{ ...filters, query: search, employee: assigneeFilter, kind: filters.kind === "all" ? "task" : filters.kind }}
+        onChange={(next) => {
+          setFilters(next);
+          setSearch(next.query);
+          changeAssignee(next.employee);
+        }}
+        brands={[]}
+        employees={assigneeOptions}
+        locale={locale === "en" ? "en" : "mn"}
+      />
       {me && <MyTasksPanel title="Миний ажил" rows={myTasks} today={today} onOpen={openTaskOverlay} />}
       {canAssignTasks(me) && employeeLoads.length > 0 && (
         <section className="card">

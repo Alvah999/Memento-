@@ -29,10 +29,12 @@ export const empty = {
 } as const;
 
 export const theme = {
-  white: "Цагаан",
-  pink: "Ягаан",
-  dark: "Бараан",
-  purple: "Нил ягаан",
+  classic: "Сонгодог",
+  midnight: "Шөнийн",
+  lavender: "Лаванд",
+  sage: "Ногоон",
+  warm_sand: "Элсэн",
+  ocean: "Далай",
   system: "Систем",
   light: "Цайвар",
   language: "Хэл",

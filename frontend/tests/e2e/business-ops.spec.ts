@@ -281,7 +281,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     ceo = await openStaffPage(browser, USERS.ceo);
     Object.assign(ceoObserved, observe(ceo.page));
     await ceo.page.goto("/projects");
-    await ceo.page.locator('input[aria-label="Төсөл хайх"]').fill(projectName);
+    await ceo.page.locator(".mwr-search input").fill(projectName);
     const link = ceo.page.locator("button.wf-project-open").filter({ hasText: projectName });
     await expect(link).toBeVisible({ timeout: 20_000 });
     await link.click();
@@ -385,7 +385,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
     await manager.page.reload();
     await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
-    await timeline.getByRole("button", { name: projectName }).click();
+    await timeline.locator("button.mwr-name-button").click();
     await manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true }).click();
     await expect(manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true })).toHaveCount(0);
     await ceo.page.reload();
@@ -408,7 +408,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     }).toEqual({ status: "done", start_date: isoDay(-1), due_date: isoDay(15) });
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
-    await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
+    await ceo.page.locator(".mwr-filterbar").getByLabel(/Төлөв|Status/).selectOption("finished");
     await expect(ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName })).toBeVisible();
     await ceo.page.getByRole("button", { name: "Жагсаалт" }).click();
     // List open control accessible name includes status/task count — match by class + text.
@@ -418,9 +418,10 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.getByRole("button", { name: "Архивлах", exact: true }).click();
     await expect(ceo.page.getByRole("button", { name: "Архивлах", exact: true })).toHaveCount(0);
     await ceo.page.goto("/projects");
-    await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
+    await ceo.page.locator(".mwr-filterbar").getByLabel(/Төлөв|Status/).selectOption("finished");
     await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toHaveCount(0);
-    await ceo.page.getByLabel("Архивласан").check();
+    await ceo.page.locator(".mwr-filterbar").getByRole("button", { name: /Шүүлтүүр|Filters/ }).click();
+    await ceo.page.locator(".mwr-filter-panel .mwr-check").filter({ hasText: /Архивласан|Archived/ }).locator("input").check();
     await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toBeVisible({ timeout: 20_000 });
 
     expectCleanNetwork(ceoObserved);
@@ -831,9 +832,11 @@ test("manager edits equipment metadata and persists reservation drag, resize and
     await page.mouse.up();
     const movedDay = new Date(base.getTime() + 86_400_000).toISOString().slice(0, 10);
     await expect(bar).toHaveAttribute("data-schedule-start", movedDay);
-    await bar.locator('[data-date-edge="due"]').press("ArrowRight");
+    const dueHandle = bar.locator('[data-date-edge="due"]');
+    await dueHandle.focus();
+    await dueHandle.press("ArrowRight");
     const resizedEnd = new Date(base.getTime() + 4 * 86_400_000).toISOString().slice(0, 10);
-    await expect(bar).toHaveAttribute("data-schedule-due", resizedEnd);
+    await expect(bar).toHaveAttribute("data-schedule-due", resizedEnd, { timeout: 20_000 });
     await page.reload();
     await timeline.locator('input[type="date"]').fill(day);
     await expect(bar).toHaveAttribute("data-schedule-start", movedDay);

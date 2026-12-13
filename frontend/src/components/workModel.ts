@@ -1,7 +1,7 @@
 export type WorkStatus = "pending"|"active"|"reviewing"|"upgrading"|"finished";
 export type WorkPerson = {id:string;name:string;avatarUrl?:string|null};
-export type WorkProject = {id:string;name:string;status:string;progress?:number|null;brand?:string;due?:string|null;archived?:boolean};
-export type WorkTask = {id:string;projectId:string;title:string;status:string;due?:string|null;people?:readonly WorkPerson[];overdue?:boolean;archived?:boolean};
+export type WorkProject = {id:string;name:string;status:string;progress?:number|null;brand?:string;due?:string|null;archived?:boolean;overdue?:boolean;soon?:boolean;taskCount?:number};
+export type WorkTask = {id:string;projectId:string;title:string;status:string;due?:string|null;people?:readonly WorkPerson[];overdue?:boolean;soon?:boolean;archived?:boolean};
 export const WORK_COLUMNS: readonly WorkStatus[] = ["pending","active","reviewing","upgrading","finished"];
 const aliases:Record<string,WorkStatus> = { planned:"pending",todo:"pending",pending:"pending",in_progress:"active",active:"active",review:"reviewing",in_review:"reviewing",reviewing:"reviewing",revision:"upgrading",upgrading:"upgrading",done:"finished",finished:"finished" };
 export function workStatus(status:string):WorkStatus|undefined { return aliases[status]; }

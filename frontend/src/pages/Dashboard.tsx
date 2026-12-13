@@ -106,6 +106,9 @@ export function DashboardPage() {
           id: row.id,
           name: row.name,
           progress: typeof row.progress === "number" ? row.progress : null,
+          due_date: row.due_date ?? null,
+          status: row.status,
+          archived: row.archived,
         }))}
         requests={pendingDashboardRequests}
         onOpenTask={setOpenTask}

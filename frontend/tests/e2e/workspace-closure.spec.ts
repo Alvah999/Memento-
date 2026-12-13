@@ -90,11 +90,11 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     await side.getByRole("link", { name: "Configuration" }).click();
     const settings = page.locator("main, .main-content").last();
     await expect(settings.locator('input[name="name"]')).toBeDisabled();
-    await settings.locator(".mementos-theme-grid").getByRole("radio", { name: "Dark" }).click();
+    await settings.locator(".mementos-theme-grid").getByRole("radio", { name: "Midnight" }).click();
     await page.locator(".top").getByRole("button", { name: "Монгол" }).click();
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", "mn");
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
     await page.screenshot({ path: test.info().outputPath("configuration-dark-mn.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".top .menu-btn").click();

@@ -9,23 +9,25 @@ import {
 } from "./lib/designTokens";
 import { useT } from "./lib/i18n";
 
-/** Persisted surface theme — White / Pink / Purple / Dark (+ System). */
+/** Persisted surface theme — Classic / Lavender / Sage / Warm Sand / Ocean / Midnight (+ System). */
 export type MementosTheme = ThemePreviewId | "system";
 
 /** @deprecated Prefer MementosTheme — kept for callers that still pass light/dark. */
 export type ColorMode = "light" | "dark" | "system";
 
-const SURFACE_ORDER: ThemePreviewId[] = ["white", "pink", "purple", "dark"];
+const SURFACE_ORDER: ThemePreviewId[] = ["classic", "lavender", "sage", "warm_sand", "ocean", "midnight"];
 const STORAGE_KEY = "mementos.appearance.theme";
 const ACCENT_KEY = "mementos.appearance.accentId";
 const LEGACY_ACCENT_KEY = "mementos.appearance.accent";
 
 const LEGACY_THEME_MAP: Record<string, MementosTheme> = {
-  light: "purple",
-  pure_white: "white",
-  midnight: "dark",
-  lavender: "purple",
-  memento_light: "purple",
+  white: "classic",
+  pink: "warm_sand",
+  purple: "lavender",
+  dark: "midnight",
+  light: "lavender",
+  pure_white: "classic",
+  memento_light: "lavender",
 };
 
 type AppearanceValue = {
@@ -45,18 +47,18 @@ type AppearanceValue = {
 const Ctx = createContext<AppearanceValue | null>(null);
 
 function normalizeTheme(stored: string | null): MementosTheme {
-  if (!stored) return "purple";
+  if (!stored) return "lavender";
   const migrated = LEGACY_THEME_MAP[stored] ?? stored;
   if (migrated === "system") return "system";
   if (SURFACE_ORDER.includes(migrated as ThemePreviewId)) return migrated as ThemePreviewId;
-  return "purple";
+  return "lavender";
 }
 
 function savedTheme(): MementosTheme {
   try {
     return normalizeTheme(localStorage.getItem(STORAGE_KEY));
   } catch {
-    return "purple";
+    return "lavender";
   }
 }
 
@@ -80,14 +82,14 @@ function savedAccentId(): AccentColorId {
 export function resolveTheme(theme: MementosTheme): ThemePreviewId {
   if (theme !== "system") return theme;
   if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-    return "dark";
+    return "midnight";
   }
-  return "purple";
+  return "lavender";
 }
 
 function themeToMode(theme: MementosTheme, resolved: ThemePreviewId): ColorMode {
   if (theme === "system") return "system";
-  return resolved === "dark" ? "dark" : "light";
+  return THEME_PREVIEWS[resolved].isDark ? "dark" : "light";
 }
 
 function applyResolved(resolvedTheme: ThemePreviewId) {
@@ -125,18 +127,23 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   function setTheme(next: MementosTheme | ColorMode) {
     if (next === "light") {
-      setThemeState("purple");
+      setThemeState("lavender");
       return;
     }
-    if (next === "dark" || next === "system") {
-      setThemeState(next);
+    if (next === "dark") {
+      setThemeState("midnight");
+      return;
+    }
+    if (next === "system") {
+      setThemeState("system");
       return;
     }
     setThemeState(normalizeTheme(next));
   }
 
   function setMode(next: ColorMode) {
-    if (next === "light") setThemeState("purple");
+    if (next === "light") setThemeState("lavender");
+    else if (next === "dark") setThemeState("midnight");
     else setThemeState(next);
   }
 
@@ -178,14 +185,19 @@ export function useAppearance() {
   return value;
 }
 
-const THEME_LABEL_KEYS: Record<ThemePreviewId, "theme.white" | "theme.pink" | "theme.purple" | "theme.dark"> = {
-  white: "theme.white",
-  pink: "theme.pink",
-  purple: "theme.purple",
-  dark: "theme.dark",
+const THEME_LABEL_KEYS: Record<
+  ThemePreviewId,
+  "theme.classic" | "theme.midnight" | "theme.lavender" | "theme.sage" | "theme.warm_sand" | "theme.ocean"
+> = {
+  classic: "theme.classic",
+  midnight: "theme.midnight",
+  lavender: "theme.lavender",
+  sage: "theme.sage",
+  warm_sand: "theme.warm_sand",
+  ocean: "theme.ocean",
 };
 
-/** Compact header control + comfortable Settings cards for White/Pink/Purple/Dark. */
+/** Compact header control + comfortable Settings cards for surface themes. */
 export function AppearanceSwitcher({ size = "compact" }: { size?: "compact" | "comfortable" }) {
   const { theme, setTheme, resolvedTheme } = useAppearance();
   const t = useT();

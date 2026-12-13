@@ -16,17 +16,19 @@
       (function () {
         try {
           var root = document.documentElement;
-          var raw = localStorage.getItem("mementos.appearance.theme") || "purple";
-          var map = { light: "purple", pure_white: "white", midnight: "dark", lavender: "purple", memento_light: "purple" };
+          var raw = localStorage.getItem("mementos.appearance.theme") || "lavender";
+          var map = {
+            white: "classic", pink: "warm_sand", purple: "lavender", dark: "midnight",
+            light: "lavender", pure_white: "classic", memento_light: "lavender"
+          };
           var theme = map[raw] || raw;
-          var resolved = "purple";
-          if (theme === "white" || theme === "pink" || theme === "purple" || theme === "dark") resolved = theme;
+          var surfaces = ["classic", "lavender", "sage", "warm_sand", "ocean", "midnight"];
+          var resolved = "lavender";
+          if (surfaces.indexOf(theme) >= 0) resolved = theme;
           else if (theme === "system") {
-            resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "purple";
-          } else if (theme === "dark") {
-            resolved = "dark";
+            resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "midnight" : "lavender";
           }
-          var dark = resolved === "dark";
+          var dark = resolved === "midnight";
           root.dataset.mementosTheme = resolved;
           root.dataset.theme = resolved;
           root.classList.toggle("dark", dark);

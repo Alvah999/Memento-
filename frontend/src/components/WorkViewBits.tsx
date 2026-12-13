@@ -30,8 +30,8 @@ export function WorkPeople({people=[],locale="mn"}:{people?:readonly WorkPerson[
     })}{unique.length>3&&<span key="overflow" className="wf-avatar" aria-hidden="true">+{unique.length-3}</span>}
   </span>;
 }
-export function WorkDate({date,overdue=false,locale="mn"}:{date?:string|null;overdue?:boolean;locale?:WorkLocale}) {
-  return <span className="wf-date" data-overdue={overdue||undefined} title={overdue?(locale==="mn"?"Хоцорсон":"Overdue"):undefined}>
+export function WorkDate({date,overdue=false,soon=false,locale="mn"}:{date?:string|null;overdue?:boolean;soon?:boolean;locale?:WorkLocale}) {
+  return <span className="wf-date" data-overdue={overdue||undefined} data-soon={!overdue&&soon||undefined} title={overdue?(locale==="mn"?"Хоцорсон":"Overdue"):undefined}>
     {date?formatYyMmDd(date):"—"}{overdue&&<span className="wf-sr"> · {locale==="mn"?"Хоцорсон":"Overdue"}</span>}
   </span>;
 }
@@ -43,14 +43,15 @@ export function WorkProgress({value,locale="mn"}:{value?:number|null;locale?:Wor
   </span>;
 }
 /** Use inside EXISTING draggable card root. Keep all root handlers and controls. */
-export function WorkCardContent({title,context,date,people,progress,overdue,locale="mn"}:{
-  title:string;context?:string;date?:string|null;people?:readonly WorkPerson[];progress?:number|null;overdue?:boolean;locale?:WorkLocale;
+export function WorkCardContent({title,context,date,people,progress,overdue,soon,taskCount,locale="mn"}:{
+  title:string;context?:string;date?:string|null;people?:readonly WorkPerson[];progress?:number|null;overdue?:boolean;soon?:boolean;taskCount?:number;locale?:WorkLocale;
 }) {
   return <span className="wf-card-content">
     <strong className="wf-title">{title}</strong>
     {context&&<span className="wf-context" title={context}>{context}</span>}
+    {taskCount!==undefined&&<span className="wf-context">{taskCount} {locale==="mn"?"даалгавар":"tasks"}</span>}
     {progress!==undefined&&<WorkProgress value={progress} locale={locale}/>}
-    <span className="wf-card-footer">{people!==undefined&&<WorkPeople people={people} locale={locale}/>}<WorkDate date={date} overdue={overdue} locale={locale}/></span>
+    <span className="wf-card-footer">{people!==undefined&&<WorkPeople people={people} locale={locale}/>}<WorkDate date={date} overdue={overdue} soon={soon} locale={locale}/></span>
   </span>;
 }
 /** Put inside existing TimelineRangeBar; never replace resize handles/geometry. */
