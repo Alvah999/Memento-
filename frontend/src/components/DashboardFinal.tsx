@@ -6,7 +6,7 @@ import "./dashboard-final.css";
 
 type Locale = "mn" | "en";
 export type DashboardTask = DeadlineTask & { title: string; project?: { name?: string } };
-export type DashboardProject = { id: string; name: string; progress?: number | null };
+export type DashboardProject = { id: string; name: string; progress?: number | null; due_date?: string | null; status?: string; archived?: boolean };
 /** Each request must be a real, authorized pending record with an existing open action. */
 export type DashboardRequest = { id: string; title: string } & (
   { onOpen: () => void; href?: never } | { href: string; onOpen?: never }
@@ -48,9 +48,11 @@ export function DashboardFinal(props: DashboardFinalProps) {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", update); };
   }, [today, getToday]);
   const work = orderedMyWork(tasks, currentDay);
+  const activeProjects = projects.filter(p => !p.archived && !["done","finished","published"].includes(p.status ?? ""));
+  const myWork = [...work.map(row => ({kind:"task" as const,id:row.id,title:row.title,due:row.due_date})), ...activeProjects.map(row => ({kind:"project" as const,id:row.id,title:row.name,due:row.due_date}))].sort((a,b) => (a.due||"9999-12-31").localeCompare(b.due||"9999-12-31"));
   return (
-    <div className="page mementos-dashboard-final" aria-busy={Boolean(loading)}>
-      <header className="mdf-greeting"><h1>{greeting}</h1></header>
+    <div className="page mementos-dashboard-final mwr-dashboard" aria-busy={Boolean(loading)}>
+      <header className="mdf-greeting"><h1>{greeting}</h1><time dateTime={currentDay}>{formatYyMmDd(currentDay)}</time></header>
       {error && <p role="alert" className="mdf-error">{error}</p>}
       {loading && <p role="status" className="mdf-muted">{t.loading}</p>}
       {!error && (
@@ -58,18 +60,18 @@ export function DashboardFinal(props: DashboardFinalProps) {
           <section className="mdf-section" aria-labelledby="mdf-work">
             <h2 id="mdf-work">{t.work}</h2>
             <div className="mdf-surface">
-              {loading && !work.length ? <p className="mdf-empty">{t.loading}</p> :
-              !work.length ? <p className="mdf-empty">{t.noWork}</p> :
-                <ul className="mdf-list">{work.map(task => {
-                  const { urgency, days } = deadlineInfo(task.due_date, currentDay);
-                  const date = days === null ? "—" : formatYyMmDd(task.due_date!);
-                  return <li key={task.id}>
-                    <button type="button" className="mdf-row" onClick={() => onOpenTask(task.id)}
-                      aria-label={[task.title, task.project?.name, t[urgency], date].filter(Boolean).join(" · ")}
+              {loading && !myWork.length ? <p className="mdf-empty">{t.loading}</p> :
+              !myWork.length ? <p className="mdf-empty">{t.noWork}</p> :
+                <ul className="mdf-list">{myWork.map(task => {
+                  const { urgency, days } = deadlineInfo(task.due, currentDay);
+                  const date = days === null ? "—" : formatYyMmDd(task.due!);
+                  return <li key={task.kind+":"+task.id}>
+                    <button type="button" className="mdf-row" onClick={() => task.kind==="project"?onOpenProject(task.id):onOpenTask(task.id)}
+                      aria-label={[task.title, t[urgency], date].filter(Boolean).join(" · ")}
                       data-urgency={urgency}>
-                      <span className="mdf-dot" aria-hidden="true" />
-                      <span className="mdf-name" title={task.project?.name}>{task.title}</span>
-                      <time className="mdf-date" dateTime={days === null ? undefined : task.due_date!} title={t[urgency]}>{date}</time>
+                      <span className="mdf-dot" data-kind={task.kind} aria-hidden="true" />
+                      <span className="mdf-name" >{task.title}</span>
+                      <time className="mdf-date" dateTime={days === null ? undefined : task.due!} title={t[urgency]}>{date}</time>
                     </button>
                   </li>;
                 })}</ul>}
@@ -96,7 +98,7 @@ export function DashboardFinal(props: DashboardFinalProps) {
         </>
       )}
       <section className="mdf-section" aria-labelledby="mdf-requests">
-        <h2 id="mdf-requests">{t.requests}{requests.length > 0 && <span className="mdf-count">{requests.length}</span>}</h2>
+        <h2 id="mdf-requests">{locale==="mn"?"Хүлээгдэж буй хүсэлт":"Pending requests"}{requests.length > 0 && <span className="mdf-count">{requests.length}</span>}</h2>
         <div className="mdf-surface">
           {requestsError && <p role="alert" className="mdf-error">{requestsError}</p>}
           {requestsLoading && <p role="status" className="mdf-empty">{t.loading}</p>}

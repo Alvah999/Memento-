@@ -1,10 +1,8 @@
 /** Centralized visual tokens — theme surfaces + accent interactive colors. */
 
-import { applyLifecycleStatusTokens } from "./statusPalette";
-
 export type AccentColorId = "lavender" | "iris" | "sage" | "amber" | "rose" | "slate";
 
-export type ThemePreviewId = "white" | "pink" | "dark" | "purple";
+export type ThemePreviewId = "classic" | "midnight" | "lavender" | "sage" | "warm_sand" | "ocean";
 
 export type AccentPalette = {
   id: AccentColorId;
@@ -92,32 +90,46 @@ export const THEME_PREVIEWS: Record<
   ThemePreviewId,
   { label: string; previewBg: string; previewSurface: string; previewBorder: string; isDark: boolean }
 > = {
-  white: {
-    label: "White",
+  classic: {
+    label: "Classic",
     previewBg: "#F4F4F6",
     previewSurface: "#FFFFFF",
     previewBorder: "#E6E6EC",
     isDark: false,
   },
-  pink: {
-    label: "Pink",
-    previewBg: "#F8EDEE",
-    previewSurface: "#FFF8F9",
-    previewBorder: "#EFD8DC",
-    isDark: false,
-  },
-  dark: {
-    label: "Dark",
+  midnight: {
+    label: "Midnight",
     previewBg: "#0B0C12",
     previewSurface: "#131520",
     previewBorder: "#23273A",
     isDark: true,
   },
-  purple: {
-    label: "Purple",
+  lavender: {
+    label: "Lavender",
     previewBg: "#F8F6FC",
     previewSurface: "#FFFFFF",
     previewBorder: "#E9E3F0",
+    isDark: false,
+  },
+  sage: {
+    label: "Sage",
+    previewBg: "#EEF4F0",
+    previewSurface: "#FAFCFB",
+    previewBorder: "#C5D9CC",
+    isDark: false,
+  },
+  warm_sand: {
+    label: "Warm Sand",
+    previewBg: "#F5F0E8",
+    previewSurface: "#FFFCF7",
+    previewBorder: "#DDD2C2",
+    isDark: false,
+  },
+  ocean: {
+    label: "Ocean",
+    previewBg: "#EEF3F8",
+    previewSurface: "#FAFCFE",
+    previewBorder: "#C5D5E3",
     isDark: false,
   },
 };

@@ -584,7 +584,7 @@ function Shell() {
         </div>
       </aside>
 
-      <section className="main main-content">
+      <section className="main main-content mwr-shell">
         <header className="top">
           <button
             className="btn ghost menu-btn"

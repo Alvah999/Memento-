@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { CalendarDays, Columns3, GanttChart, List, Search } from "lucide-react";
+import { CalendarDays, Columns3, GanttChart, List } from "lucide-react";
 import { mnt } from "../api";
 import { useBrand } from "../brand";
 import {
@@ -16,7 +16,6 @@ import {
   listProjects,
   listTasks,
   removeProjectMember,
-  patchTaskDates,
   reorderProjects,
   runProjectAction,
   submitProjectCompletion,
@@ -46,14 +45,25 @@ import { ExpandableWorkList } from "../components/ExpandableWorkList";
 import { addProjectTask } from "../components/overlayIntent";
 import { TaskCreateOverlay } from "../components/TaskCreateOverlay";
 import { ProjectDocument } from "../components/WorkDocument";
-import { WorkCalendarLabel, WorkCardContent, WorkColumnHeading, WorkTimelineLabel } from "../components/WorkViewBits";
+import { WorkCardContent, WorkColumnHeading } from "../components/WorkViewBits";
 import { workStatus } from "../components/workModel";
-import { shiftRange, TimelineRangeBar, type Schedule } from "../components/TimelineRangeBar";
+import { type Schedule } from "../components/TimelineRangeBar";
 import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
+import { WorkspaceFilterBar } from "../components/WorkspaceFilters";
+import {
+  defaultWorkspaceFilters,
+  filterWorkspace,
+  statusKey,
+  type WorkspaceFilters as WorkFilters,
+  type WorkspaceFilterRow,
+} from "../components/WorkspaceFilterModel";
+import { WorkspaceGantt, type GanttRow } from "../components/WorkspaceGantt";
+import { WorkspaceMoveMenu } from "../components/WorkspaceMoveMenu";
+import { WorkspaceCalendar } from "../components/WorkspaceCalendar";
+import { CalendarPage } from "./Calendar";
 import { TaskDrawer } from "./Tasks";
 import { projects as projectsI18n } from "../lib/i18n/mn/projects";
 import { formatYyMmDd } from "../lib/displayDate";
-import { clipToMonth, monthLength, projectMilestones, readableInk, taskCoversDay } from "../lib/calendarOccupancy";
 import type { Me } from "../api";
 
 type Project = {
@@ -80,7 +90,6 @@ type ProjectView = "list" | "kanban" | "timeline" | "calendar";
 type DetailTab = "overview" | "tasks" | "timeline" | "materials" | "members" | "approvals" | "activity" | "chat";
 
 const VIEW_KEY = "mementos.projects.view";
-const ACTIVE_STATUSES = new Set(["planned", "in_progress", "review", "revision"]);
 const LIFECYCLE_LABEL: Record<string, string> = {
   pending: "Хүлээгдэж буй",
   active: "Идэвхтэй",
@@ -190,143 +199,6 @@ function barStyle(row: Project, min: number, max: number) {
   return { left: `${left}%`, width: `${Math.min(100 - left, width)}%` };
 }
 
-function ProjectCalendarView({
-  rows,
-  tasks,
-  canSchedule,
-  onOpen,
-  onOpenTask,
-  onMoveProject,
-  onMoveTask,
-}: {
-  rows: Project[];
-  tasks: { id: string; title: string; start_date?: string | null; due_date?: string | null; status: string; projectId: string }[];
-  canSchedule: boolean;
-  onOpen: (id: string) => void;
-  onOpenTask: (id: string) => void;
-  onMoveProject?: (row: Project, dates: Schedule) => void;
-  onMoveTask?: (taskId: string, dates: Schedule, previous: Schedule) => void;
-}) {
-  const [cursor, setCursor] = useState(() => new Date());
-  const [dragging, setDragging] = useState<{ kind: "project" | "task"; id: string; day: string; milestone?: "start" | "finish" } | null>(null);
-  const year = cursor.getFullYear();
-  const month = cursor.getMonth();
-  const first = new Date(year, month, 1);
-  const start = new Date(first);
-  start.setDate(1 - first.getDay());
-  const colorOf = (projectId: string) => rows.find((row) => row.id === projectId)?.brand.color || "#5b3cc4";
-  const cells = Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(start);
-    date.setDate(start.getDate() + index);
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    const marks = rows.flatMap((row) => projectMilestones(row.start_date, row.due_date, key).map((milestone) => ({ row, milestone })));
-    const spans = tasks.filter((task) => taskCoversDay(task.start_date, task.due_date, key));
-    return { date, key, inMonth: date.getMonth() === month, marks, spans };
-  });
-
-  return (
-    <div className="project-calendar">
-      <div className="project-calendar-toolbar">
-        <button type="button" className="btn ghost" aria-label="Өмнөх сар" onClick={() => setCursor(new Date(year, month - 1, 1))}>←</button>
-        <strong className="date-one-line">{year}.{String(month + 1).padStart(2, "0")}</strong>
-        <button type="button" className="btn ghost" aria-label="Дараах сар" onClick={() => setCursor(new Date(year, month + 1, 1))}>→</button>
-      </div>
-      <div className="cal project-cal-grid">
-        {["Ня", "Да", "Мя", "Лх", "Пү", "Ба", "Бя"].map((day) => (
-          <strong key={day} className="muted">{day}</strong>
-        ))}
-        {cells.map((cell) => (
-          <div key={cell.key} className="day" data-calendar-day={cell.key} style={{ opacity: cell.inMonth ? 1 : 0.45 }}
-            onDragOver={(event) => { if (dragging) event.preventDefault(); }}
-            onDrop={(event) => {
-              if (!dragging) return;
-              event.preventDefault();
-              if (dragging.kind === "project" && dragging.milestone) {
-                const project = rows.find((row) => row.id === dragging.id);
-                if (project?.start_date && project.due_date) {
-                  const next = dragging.milestone === "start"
-                    ? { start: cell.key, due: project.due_date }
-                    : { start: project.start_date, due: cell.key };
-                  onMoveProject?.(project, next);
-                }
-              } else if (dragging.kind === "task") {
-                const task = tasks.find((row) => row.id === dragging.id);
-                const taskStart = task?.start_date || task?.due_date;
-                const taskDue = task?.due_date || task?.start_date;
-                if (task && taskStart && taskDue) {
-                  const days = Math.round((dayMs(cell.key) - dayMs(dragging.day)) / 86400000);
-                  onMoveTask?.(task.id, shiftRange({ start: taskStart, due: taskDue }, "move", days), { start: taskStart, due: taskDue });
-                }
-              }
-              setDragging(null);
-            }}>
-            <b>{cell.date.getDate()}</b>
-            <ul>
-              {cell.marks.map(({ row, milestone }) => {
-                const color = row.brand.color || "#5b3cc4";
-                const movable = Boolean(onMoveProject && !row.archived && row.status !== "done");
-                return (
-                  <li key={`${row.id}-${milestone}`}>
-                    <button
-                      type="button"
-                      className="cal-chip"
-                      data-calendar-kind="project"
-                      data-milestone={milestone}
-                      data-calendar-title={row.name}
-                      aria-label={`${row.name} · ${milestone === "start" ? "эхлэл" : "төгсгөл"}`}
-                      draggable={movable}
-                      style={{ background: color, color: readableInk(color) }}
-                      data-work-status={workStatus(row.status)}
-                      data-work-kind="project"
-                      onClick={() => onOpen(row.id)}
-                      onDragStart={(event) => {
-                        if (!movable) return;
-                        event.dataTransfer.setData("text/plain", row.id);
-                        setDragging({ kind: "project", id: row.id, day: cell.key, milestone });
-                      }}
-                      onDragEnd={() => setDragging(null)}
-                    >
-                      <WorkCalendarLabel title={row.name} milestone={milestone === "start" ? "start" : "finish"} />
-                    </button>
-                  </li>
-                );
-              })}
-              {cell.spans.map((task) => {
-                const color = colorOf(task.projectId);
-                const movable = canSchedule && task.status !== "done";
-                return (
-                  <li key={task.id}>
-                    <button
-                      type="button"
-                      className="cal-chip is-task"
-                      data-calendar-kind="task"
-                      data-calendar-title={task.title}
-                      aria-label={task.title}
-                      draggable={movable}
-                      style={{ background: color, color: readableInk(color) }}
-                      data-work-status={workStatus(task.status)}
-                      data-work-kind="task"
-                      onClick={() => onOpenTask(task.id)}
-                      onDragStart={(event) => {
-                        if (!movable) return;
-                        event.dataTransfer.setData("text/plain", task.id);
-                        setDragging({ kind: "task", id: task.id, day: cell.key });
-                      }}
-                      onDragEnd={() => setDragging(null)}
-                    >
-                      <WorkCalendarLabel title={task.title} />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function ProjectsPage() {
   const { me, toast } = useApp();
   const t = useT();
@@ -351,23 +223,16 @@ export function ProjectsPage() {
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const [conflicts, setConflicts] = useState<{ kind: string; left: { title: string }; right: { title: string } }[]>([]);
   const [view, setView] = useState<ProjectView>(savedView);
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [filters, setFilters] = useState<WorkFilters>(defaultWorkspaceFilters);
   const [boardKind, setBoardKind] = useState<"all" | "projects" | "tasks">("all");
-  const [employeeFilter, setEmployeeFilter] = useState("");
-  const [boardBrand, setBoardBrand] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
-  const [showCompleted, setShowCompleted] = useState(false);
   const [boardDrag, setBoardDrag] = useState<BoardCard | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [sortKey, setSortKey] = useState<"due_date" | "name" | "status">("due_date");
   const [dropColumn, setDropColumn] = useState<string | null>(null);
   const [openTask, setOpenTask] = useState<string | null>(null);
   const [createTaskProjectId, setCreateTaskProjectId] = useState<string | null>(null);
-  const [ganttYear, setGanttYear] = useState(() => new Date().getFullYear());
-  const [ganttMonth, setGanttMonth] = useState(() => new Date().getMonth());
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [brandOptions, setBrandOptions] = useState<{ id: string; name: string }[]>([]);
   const { locale } = useLocale();
   const closeGuard = useRef<() => boolean>(() => true);
   const boardDragMoved = useRef(false);
@@ -535,22 +400,6 @@ export function ProjectsPage() {
     try { localStorage.setItem(VIEW_KEY, next); } catch { /* Private session. */ }
   }
 
-  const scoped = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return rows.filter((row) => {
-      if (!matches(row.brand.name)) return false;
-      if (!showArchived && row.archived) return false;
-      if (statusFilter !== "all" && row.status !== statusFilter) return false;
-      if (!needle) return true;
-      return [row.name, row.brand.name, row.manager?.name || ""].join(" ").toLowerCase().includes(needle);
-    });
-  }, [rows, matches, query, statusFilter, showArchived]);
-
-  const activeRows = useMemo(
-    () => sortProjects(scoped.filter((row) => ACTIVE_STATUSES.has(row.status)), sortKey),
-    [scoped, sortKey],
-  );
-
   const boardAssignees = useMemo(() => {
     const map = new Map<string, string>();
     for (const row of tasks) {
@@ -559,52 +408,97 @@ export function ProjectsPage() {
     return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [tasks]);
 
-  const completedRows = useMemo(() => {
-    // Ignore statusFilter so the completed toggle/section always has the full completed set.
-    const needle = query.trim().toLowerCase();
-    const list = rows.filter((row) => {
-      if (row.status !== "done") return false;
-      if (!matches(row.brand.name)) return false;
-      if (!showArchived && row.archived) return false;
-      if (!needle) return true;
-      return [row.name, row.brand.name, row.manager?.name || ""].join(" ").toLowerCase().includes(needle);
-    });
-    return [...list].sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
-  }, [rows, matches, query, showArchived]);
-
-  // Status=done uses the completed set; otherwise main views stay on active lifecycle rows.
-  // showCompleted only adds completed into non-list views; list keeps a separate section.
-  const visible = useMemo(() => {
-    if (statusFilter === "done") return completedRows;
-    if (statusFilter !== "all") return sortProjects(scoped, sortKey);
-    if (showCompleted && view !== "list") return [...activeRows, ...completedRows];
-    return activeRows;
-  }, [statusFilter, completedRows, scoped, showCompleted, view, activeRows, sortKey]);
-
-  const boardBrandOptions = useMemo(() => {
+  useEffect(() => {
     const map = new Map<string, string>();
-    for (const row of rows) if (row.brand?.name) map.set(row.brand.name, row.brand.name);
-    for (const task of tasks) if (task.brand) map.set(task.brand, task.brand);
-    return Array.from(map.keys()).sort((a, b) => a.localeCompare(b));
-  }, [rows, tasks]);
+    for (const row of rows) if (row.brand?.id) map.set(row.brand.id, row.brand.name);
+    setBrandOptions(Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)));
+  }, [rows]);
+
+  useEffect(() => {
+    if (filters.kind === "project") setBoardKind("projects");
+    else if (filters.kind === "task") setBoardKind("tasks");
+    else if (filters.kind === "all") setBoardKind("all");
+  }, [filters.kind]);
+
+  const filterRows = useMemo(() => {
+    const projectRows: WorkspaceFilterRow[] = rows
+      .filter((row) => matches(row.brand.name))
+      .map((row) => ({
+        id: row.id,
+        kind: "project" as const,
+        title: row.name,
+        status: row.status,
+        brand: row.brand.id,
+        employeeIds: [row.manager?.id].filter(Boolean) as string[],
+        start: row.start_date || null,
+        due: row.due_date || null,
+        created: null,
+        archived: row.archived,
+      }));
+    const taskRows: WorkspaceFilterRow[] = tasks
+      .filter((task) => matches(task.brand || ""))
+      .map((task) => ({
+        id: task.id,
+        kind: "task" as const,
+        title: task.title,
+        status: task.status,
+        brand: rows.find((row) => row.id === task.projectId)?.brand.id || "",
+        employeeIds: [
+          task.assignee?.id,
+          ...(task.collaborators || []).map((person) => person.id),
+        ].filter(Boolean) as string[],
+        projectId: task.projectId,
+        start: task.start_date || null,
+        due: task.due_date || null,
+        created: null,
+        archived: false,
+        parentArchived: task.projectArchived,
+      }));
+    return filterWorkspace([...projectRows, ...taskRows], filters, locale === "en" ? "en" : "mn");
+  }, [rows, tasks, matches, filters, locale]);
+
+  const visibleIds = useMemo(
+    () => new Set(filterRows.filter((row) => row.kind === "project").map((row) => row.id)),
+    [filterRows],
+  );
+  const visibleTaskIds = useMemo(
+    () => new Set(filterRows.filter((row) => row.kind === "task").map((row) => row.id)),
+    [filterRows],
+  );
+
+  const visible = useMemo(() => {
+    const list = rows.filter((row) => visibleIds.has(row.id));
+    const sortMap: Record<WorkFilters["sort"], "due_date" | "name" | "status"> = {
+      deadline: "due_date",
+      name: "name",
+      status: "status",
+      newest: "due_date",
+    };
+    return sortProjects(list, sortMap[filters.sort] || "due_date");
+  }, [rows, visibleIds, filters.sort]);
 
   const boardCards = useMemo(() => {
     const cards: BoardCard[] = [];
-    if (boardKind !== "tasks") {
+    const kind = filters.kind === "project" ? "projects" : filters.kind === "task" ? "tasks" : boardKind;
+    if (kind !== "tasks") {
       for (const row of visible) {
-        if (boardBrand && row.brand.name !== boardBrand) continue;
         cards.push({ kind: "project", id: row.id, status: row.status, row });
       }
     }
-    if (boardKind !== "projects") {
-      const needle = query.trim().toLowerCase();
+    if (kind !== "projects") {
       for (const task of tasks) {
-        if (task.projectArchived) continue;
+        if (!visibleTaskIds.has(task.id) && !visibleIds.has(task.projectId)) continue;
+        if (filters.kind === "task" && !visibleTaskIds.has(task.id)) continue;
+        if (task.projectArchived && !filters.archived) continue;
         if (!matches(task.brand || "")) continue;
-        if (boardBrand && task.brand !== boardBrand) continue;
-        if (employeeFilter && task.assignee?.id !== employeeFilter
-          && !(task.collaborators || []).some((person) => person.id === employeeFilter)) continue;
-        if (needle && ![task.title, task.brand, task.projectName, task.assignee?.name].join(" ").toLowerCase().includes(needle)) continue;
+        if (filters.employee && task.assignee?.id !== filters.employee
+          && !(task.collaborators || []).some((person) => person.id === filters.employee)) continue;
+        if (filters.query.trim()) {
+          const needle = filters.query.trim().toLowerCase();
+          if (![task.title, task.brand, task.projectName, task.assignee?.name].join(" ").toLowerCase().includes(needle)) continue;
+        }
+        if (filters.status !== "all" && statusKey(task.status) !== statusKey(filters.status)) continue;
+        if (!filters.completed && ["done", "finished", "published", "completed"].includes(task.status)) continue;
         cards.push({
           kind: "task",
           id: task.id,
@@ -622,11 +516,42 @@ export function ProjectsPage() {
       }
     }
     return cards;
-  }, [boardKind, visible, tasks, matches, employeeFilter, query, boardBrand]);
+  }, [boardKind, visible, tasks, matches, filters, visibleTaskIds, visibleIds]);
 
-  const ganttDays = monthLength(ganttYear, ganttMonth);
-  const today = new Date();
-  const todayInGantt = today.getFullYear() === ganttYear && today.getMonth() === ganttMonth;
+  const ganttRows = useMemo(() => {
+    const rowsOut: GanttRow[] = [];
+    for (const row of visible) {
+      rowsOut.push({
+        id: row.id,
+        kind: "project",
+        title: row.name,
+        status: row.status,
+        start: row.start_date,
+        due: row.due_date,
+        editable: canUpdateSchedule(me) && !row.archived && row.status !== "done",
+      });
+      for (const task of tasks) {
+        if (task.projectId !== row.id) continue;
+        if (!visibleTaskIds.has(task.id) && filters.kind === "task") continue;
+        rowsOut.push({
+          id: task.id,
+          kind: "task",
+          parentId: row.id,
+          title: task.title,
+          status: task.status,
+          start: task.start_date || task.due_date,
+          due: task.due_date || task.start_date,
+          editable: false,
+        });
+      }
+    }
+    return rowsOut;
+  }, [visible, tasks, visibleTaskIds, filters.kind, me]);
+
+  const todayKey = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }, []);
 
   async function schedule(row: Project, next: Schedule, previous: Schedule) {
     try {
@@ -682,77 +607,32 @@ export function ProjectsPage() {
         </div>
       </div>
 
-      <div className="mementos-materials-toolbar" style={{ marginBottom: 14 }}>
-        <label className="mementos-search-field">
-          <Search size={16} aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Төсөл, брэнд, менежер хайх"
-            aria-label="Төсөл хайх"
-          />
-        </label>
-        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Төлөв шүүх">
-          <option value="all">Бүх төлөв</option>
-          {Object.entries(projectStatus).map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
+      <WorkspaceFilterBar
+        value={filters}
+        onChange={setFilters}
+        brands={brandOptions}
+        employees={boardAssignees}
+        locale={locale === "en" ? "en" : "mn"}
+      />
+      {view === "kanban" && filters.kind === "all" && (
+        <div className="mementos-view-toggle" role="group" aria-label="Самбарын шүүлт" style={{ marginBottom: 10 }}>
+          {([
+            ["all", "Бүгд"],
+            ["projects", "Төслүүд"],
+            ["tasks", "Ажлууд"],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={boardKind === id ? "active" : undefined}
+              aria-pressed={boardKind === id}
+              onClick={() => setBoardKind(id)}
+            >
+              {label}
+            </button>
           ))}
-        </select>
-        <select value={sortKey} onChange={(event) => setSortKey(event.target.value as typeof sortKey)} aria-label="Эрэмбэлэх">
-          <option value="due_date">Хугацаагаар</option>
-          <option value="name">Нэрээр</option>
-          <option value="status">Төлөвөөр</option>
-        </select>
-        <label className="mementos-check">
-          <input type="checkbox" checked={showCompleted} onChange={(event) => setShowCompleted(event.target.checked)} />
-          {projectsI18n.showCompleted}
-        </label>
-        <label className="mementos-check">
-          <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
-          Архивласан
-        </label>
-        {view === "kanban" && (
-          <>
-            <div className="mementos-view-toggle" role="group" aria-label="Самбарын шүүлт">
-              {([
-                ["all", "Бүгд"],
-                ["projects", "Төслүүд"],
-                ["tasks", "Ажлууд"],
-              ] as const).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={boardKind === id ? "active" : undefined}
-                  aria-pressed={boardKind === id}
-                  onClick={() => setBoardKind(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <select
-              value={boardBrand}
-              onChange={(event) => setBoardBrand(event.target.value)}
-              aria-label="Брэнд шүүх"
-            >
-              <option value="">Бүх брэнд</option>
-              {boardBrandOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-            <select
-              value={employeeFilter}
-              onChange={(event) => setEmployeeFilter(event.target.value)}
-              aria-label="Ажилтан шүүх"
-            >
-              <option value="">Бүх ажилтан</option>
-              {boardAssignees.map((person) => (
-                <option key={person.id} value={person.id}>{person.name}</option>
-              ))}
-            </select>
-          </>
-        )}
-      </div>
+        </div>
+      )}
 
       {conflicts.length > 0 && (
         <div className="conflict-banner" role="status">
@@ -773,29 +653,44 @@ export function ProjectsPage() {
 
       {!loading && !loadError && visible.length > 0 && view === "list" && (
         <ExpandableWorkList
-          projects={visible.map((row) => ({
-            id: row.id,
-            name: row.name,
-            status: row.status,
-            progress: typeof row.progress === "number" ? row.progress : null,
-            brand: row.brand.name,
-            due: row.due_date,
-            archived: row.archived,
-          }))}
+          projects={visible.map((row) => {
+            const today = toZonedDateTimeInput(new Date().toISOString()).day;
+            const due = row.due_date;
+            const done = row.status === "done";
+            const overdue = Boolean(due && !done && due < today);
+            const soon = Boolean(due && !done && !overdue && due <= today);
+            const nested = tasks.filter((task) => task.projectId === row.id && !task.projectArchived);
+            return {
+              id: row.id,
+              name: row.name,
+              status: row.status,
+              progress: typeof row.progress === "number" ? row.progress : null,
+              brand: row.brand.name,
+              due,
+              archived: row.archived,
+              overdue,
+              soon,
+              taskCount: nested.length,
+            };
+          })}
           tasks={tasks
             .filter((task) => visible.some((row) => row.id === task.projectId) && !task.projectArchived)
-            .map((task) => ({
+            .map((task) => {
+              const today = toZonedDateTimeInput(new Date().toISOString()).day;
+              const overdue = Boolean(task.due_date && task.status !== "done" && task.due_date < today);
+              return {
               id: task.id,
               projectId: task.projectId,
               title: task.title,
               status: task.status,
               due: task.due_date,
-              overdue: Boolean(task.due_date && task.status !== "done" && task.due_date < toZonedDateTimeInput(new Date().toISOString()).day),
+              overdue,
+              soon: Boolean(task.due_date && task.status !== "done" && !overdue && task.due_date <= today),
               people: [
                 ...(task.assignee?.id ? [{ id: task.assignee.id, name: task.assignee.name }] : []),
                 ...((task.collaborators || []).map((person) => ({ id: person.id, name: person.name }))),
               ],
-            }))}
+            };})}
           expanded={expanded}
           onToggle={toggleExpanded}
           onOpenProject={openProject}
@@ -953,26 +848,21 @@ export function ProjectsPage() {
                             context={row.brand.name}
                             date={row.due_date}
                             progress={row.progress}
+                            overdue={Boolean(row.due_date && row.status !== "done" && row.due_date < todayKey)}
+                            soon={Boolean(row.due_date && row.status !== "done" && row.due_date >= todayKey && row.due_date <= todayKey)}
+                            taskCount={tasks.filter((task) => task.projectId === row.id).length}
                             people={[{ id: row.manager.id, name: row.manager.name }]}
                             locale={locale === "en" ? "en" : "mn"}
                           />
                         </button>
-                        <select
-                          aria-label={`${row.name} төлөв`}
-                          value=""
-                          onChange={(event) => {
-                            const target = event.target.value;
-                            if (!target) return;
-                            void handleKanbanDrop(card, target);
-                          }}
-                        >
-                          <option value="">Шилжүүлэх</option>
-                          {(PROJECT_MOVES[row.status] || [])
+                        <WorkspaceMoveMenu
+                          title={row.name}
+                          locale={locale === "en" ? "en" : "mn"}
+                          options={(PROJECT_MOVES[row.status] || [])
                             .filter((target) => legalProjectMove(row.status, target, me))
-                            .map((target) => (
-                              <option key={target} value={target}>{projectStatus[target]}</option>
-                            ))}
-                        </select>
+                            .map((target) => ({ value: target, label: projectStatus[target] }))}
+                          onMove={(target) => handleKanbanDrop(card, target)}
+                        />
                       </article>
                     );
                   })}
@@ -984,102 +874,29 @@ export function ProjectsPage() {
         </div>
       )}
 
-      {!loading && !loadError && visible.length > 0 && view === "timeline" && (
-        <div className="card mementos-gantt-scroll">
-          <div className="toolbar">
-            <label>Жил
-              <select aria-label="Гантт жил" value={ganttYear} onChange={(event) => setGanttYear(Number(event.target.value))}>
-                {Array.from({ length: 9 }, (_, index) => 2024 + index).map((year) => (
-                  <option key={year} value={year}>{year}</option>
-                ))}
-              </select>
-            </label>
-            <label>Сар
-              <select aria-label="Гантт сар" value={ganttMonth} onChange={(event) => setGanttMonth(Number(event.target.value))}>
-                {Array.from({ length: 12 }, (_, month) => (
-                  <option key={month} value={month}>{month + 1}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="mementos-gantt-month">
-            <div className="mementos-gantt-scale">
-              <div className="mementos-gantt-scale-spacer" />
-              <div className="mementos-gantt-scale-track" style={{ gridTemplateColumns: `repeat(${ganttDays}, minmax(28px, 1fr))` }}>
-                {Array.from({ length: ganttDays }, (_, index) => (
-                  <span key={index + 1} className={todayInGantt && today.getDate() === index + 1 ? "is-today" : undefined}>{index + 1}</span>
-                ))}
-              </div>
-            </div>
-            {visible.map((row) => {
-              const clip = row.start_date && row.due_date ? clipToMonth({ start: row.start_date, due: row.due_date }, ganttYear, ganttMonth) : null;
-              return (
-                <div key={row.id} className="mementos-timeline-row">
-                  <div className="mementos-timeline-label">
-                    <button type="button" className="linkish" aria-label={row.name} title={row.name} onClick={() => openProject(row.id)}>{row.name}</button>
-                    <span className="muted date-one-line">{formatYyMmDd(row.start_date)} → {formatYyMmDd(row.due_date)}</span>
-                    <Status value={row.status} map={projectStatus} />
-                  </div>
-                  <div className="mementos-timeline-track" title={`${row.name}: ${formatYyMmDd(row.start_date)} – ${formatYyMmDd(row.due_date)}`}>
-                    {todayInGantt && <span className="gantt-today" style={{ left: `${((today.getDate() - 0.5) / ganttDays) * 100}%` }} />}
-                    {clip && (
-                      <TimelineRangeBar dates={{ start: row.start_date, due: row.due_date }}
-                        days={ganttDays}
-                        enabled={canUpdateSchedule(me) && !row.archived && row.status !== "done"}
-                        position={(dates) => {
-                          const next = clipToMonth(dates, ganttYear, ganttMonth);
-                          return next ? { left: `${next.left}%`, width: `${next.width}%` } : { display: "none" };
-                        }}
-                        onSave={(dates, previous) => schedule(row, dates, previous)}
-                        data-work-status={workStatus(row.status)}
-                        data-work-kind="project">
-                        <WorkTimelineLabel title={row.name} />
-                        <span className="mementos-timeline-bar-meta">{row.progress}%</span>
-                      </TimelineRangeBar>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {!loading && !loadError && showCompleted && statusFilter !== "done" && completedRows.length > 0 && view === "list" && (
-        <section className="card" style={{ marginTop: 16 }}>
-          <h2>{projectsI18n.completed}</h2>
-          <ul className="mementos-widget-list">
-            {completedRows.map((row) => (
-              <li key={row.id}>
-                <button type="button" className="linkish" aria-label={row.name} onClick={() => openProject(row.id)}><strong>{row.name}</strong></button>
-                <span>{formatYyMmDd(row.start_date)} – {formatYyMmDd(row.due_date)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {!loading && !loadError && visible.length > 0 && view === "calendar" && (
-        <ProjectCalendarView
-          rows={visible}
-          tasks={tasks.filter((task) => visible.some((row) => row.id === task.projectId))}
-          canSchedule={canUpdateSchedule(me)}
-          onOpen={openProject}
-          onOpenTask={setOpenTask}
-          onMoveProject={canUpdateSchedule(me) ? (row, next) => {
-            if (next.start > next.due) {
-              toast("Эхлэх өдөр дуусахаас өмнө байна.");
-              return;
-            }
-            void schedule(row, next, { start: row.start_date, due: row.due_date });
-          } : undefined}
-          onMoveTask={canUpdateSchedule(me) ? (taskId, next, previous) => {
-            void patchTaskDates(taskId, next.start, next.due, previous).then(() => {
-              toast(mn.toast.saved);
-              return load();
-            }).catch((error) => catchError(error, toast));
-          } : undefined}
+      {!loading && !loadError && ganttRows.length > 0 && view === "timeline" && (
+        <WorkspaceGantt
+          rows={ganttRows}
+          today={todayKey}
+          locale={locale === "en" ? "en" : "mn"}
+          onOpen={(row) => {
+            if (row.kind === "project") openProject(row.id);
+            else setOpenTask(row.id);
+          }}
+          onSave={async (row, next, previous) => {
+            if (row.kind !== "project") return;
+            const project = rows.find((item) => item.id === row.id);
+            if (!project) return;
+            await schedule(project, next, previous);
+          }}
+          onError={(error) => catchError(error, toast)}
         />
+      )}
+
+      {!loading && !loadError && view === "calendar" && (
+        <WorkspaceCalendar>
+          <CalendarPage embedded />
+        </WorkspaceCalendar>
       )}
 
       {openTask && <TaskDrawer key={openTask} id={openTask} onClose={() => setOpenTask(null)} onChange={() => { void load(); }} />}
@@ -1293,7 +1110,11 @@ export function ProjectDetailPage({
               enabled={canEditProperties} save={(value, previous) => editDate("due", value, previous)}
               onError={(error) => catchError(error, toast)} />
           </>}
-          budget={project.finance && !project.limited ? <span>{mnt(project.finance.receivable)} · {payLabel[project.finance.payment_status]}</span> : undefined}
+          budget={
+            approvalSummary?.project?.proposed_budget != null && !project.limited
+              ? <span>{mnt(Number(approvalSummary.project.proposed_budget))}</span>
+              : (!project.limited ? <span className="muted">—</span> : undefined)
+          }
           progress={typeof project.progress === "number" ? project.progress : null}
           description={<InlineField type="textarea" label={mn.field.description} value={project.description || ""}
             enabled={canEditProperties} save={(value, previous) => editField("description", value, previous)}

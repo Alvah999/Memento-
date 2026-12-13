@@ -5,7 +5,7 @@ export const settings = {
   notifications: "Мэдэгдэл",
   organization: "Байгууллага",
   orgReadOnly: "Зөвхөн удирдлага засна.",
-  colorModeHint: "Цагаан, Ягаан, Нил ягаан, Бараан загвар болон өргөлтийн өнгө энэ төхөөрөмжид хадгалагдана.",
+  colorModeHint: "Сонгодог, Лаванд, Ногоон, Элсэн, Далай, Шөнийн загвар болон өргөлтийн өнгө энэ төхөөрөмжид хадгалагдана.",
   passwordTitle: "Нууц үг",
   passwordCurrent: "Одоогийн",
   passwordNew: "Шинэ",

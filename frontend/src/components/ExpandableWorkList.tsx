@@ -20,10 +20,12 @@ export function ExpandableWorkList(props:Props) {
       <WorkStatusDot status={task.status} locale={locale}/>
       <span className="wf-list-name">{task.title}</span>
       <WorkPeople people={task.people} locale={locale}/>
-      <WorkDate date={task.due} overdue={task.overdue} locale={locale}/>
+      <span className="wf-list-task-status">{statusLabel(task.status,locale)}</span>
+      <WorkDate date={task.due} overdue={task.overdue} soon={task.soon} locale={locale}/>
     </button>{taskActions?.(task)}
   </li>;
-  return <div className="wf-expandable-list">
+  return <div className="wf-expandable-list mwr-list">
+    <div className="mwr-list-head" aria-hidden="true"><span/><span>{locale==="mn"?"Төслийн нэр":"Project"}</span><span>{locale==="mn"?"Хугацаа":"Deadline"}</span><span>{locale==="mn"?"Төлөв":"Status"}</span><span>{locale==="mn"?"Явц":"Progress"}</span><span/></div>
     {!projects.length&&!showUngrouped&&<p className="wf-empty">{c.noProjects}</p>}
     {projects.map((project,index)=>{
       const items=groups.get(project.id)??[];
@@ -37,8 +39,9 @@ export function ExpandableWorkList(props:Props) {
           <button type="button" className="wf-project-open" onClick={()=>onOpenProject(project.id)}>
             <WorkStatusDot status={project.status} locale={locale}/>
             <span className="wf-list-name">{project.name}</span>
-            <span className="wf-task-count" aria-label={items.length+" "+c.tasks}>{items.length}</span>
+            <span className="wf-task-count" aria-label={items.length+" "+c.tasks}>{project.taskCount??items.length}</span>
           </button>
+          <WorkDate date={project.due} overdue={project.overdue} soon={project.soon} locale={locale}/>
           <span className="wf-list-status">{statusLabel(project.status,locale)}</span>
           <WorkProgress value={project.progress} locale={locale}/>
           {projectActions?.(project)}

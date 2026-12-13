@@ -29,10 +29,12 @@ export const empty = {
 } as const;
 
 export const theme = {
-  white: "White",
-  pink: "Pink",
-  dark: "Dark",
-  purple: "Purple",
+  classic: "Classic",
+  midnight: "Midnight",
+  lavender: "Lavender",
+  sage: "Sage",
+  warm_sand: "Warm Sand",
+  ocean: "Ocean",
   system: "System",
   light: "Light",
   language: "Language",

@@ -19,7 +19,7 @@ import { parseRecurrenceForm, RecurrenceFields } from "../components/RecurrenceF
 import { Field, Modal } from "../ui";
 import { localWallToIso, toZonedDateTimeInput } from "../lib/timezone";
 import { shiftDay, shiftRange } from "../components/TimelineRangeBar";
-import { projectMilestones, readableInk, taskCoversDay } from "../lib/calendarOccupancy";
+import { projectMilestones, taskCoversDay } from "../lib/calendarOccupancy";
 import { WorkspaceOverlay } from "../components/WorkspaceOverlay";
 import { ProjectDetailPage } from "./Projects";
 import { TaskDrawer } from "./Tasks";
@@ -72,7 +72,7 @@ function chipsOnDay(items: Item[], key: string): Chip[] {
   return chips;
 }
 
-export function CalendarPage() {
+export function CalendarPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { me, toast } = useApp();
   const { matches, isAll } = useBrand();
   const [items, setItems] = useState<Item[]>([]);
@@ -313,12 +313,6 @@ export function CalendarPage() {
     };
   }
 
-  function chipColor(item: Chip): string | undefined {
-    if (item.kind !== "project" && item.kind !== "task") return undefined;
-    const projectId = item.kind === "project" ? item.id : item.project_id;
-    return projects.find((row) => row.id === projectId)?.brand.color || "#5b3cc4";
-  }
-
   const focusKey = dateKey(focusDate());
   const dayItems = useMemo(() => chipsOnDay(scopedItems, focusKey), [scopedItems, focusKey]);
   const weekCells = useMemo(() => {
@@ -346,10 +340,10 @@ export function CalendarPage() {
   const unscheduled = scopedTasks.filter((task) => !task.due_date && task.status !== "done");
 
   return (
-    <div className="page">
+    <div className={embedded ? "page embedded mwr-calendar-body" : "page"}>
       <div className="page-head">
         <div>
-          <h1>{view === "workload" ? mn.nav.workload : mn.nav.calendar}</h1>
+          {!embedded && <h1>{view === "workload" ? mn.nav.workload : mn.nav.calendar}</h1>}
           {view !== "workload" && (
             <p className="muted">{monthYearLabel(cursor)}</p>
           )}
@@ -401,12 +395,11 @@ export function CalendarPage() {
           {dayItems.length === 0 ? <p className="empty">Энэ өдөр бичлэг алга.</p> : (
             <ul className="mementos-widget-list">
               {dayItems.map((item) => {
-                const color = chipColor(item);
-                return (
+return (
                 <li key={`${item.kind}-${item.id}-${item.milestone}`} className={`kind-${item.kind}`}>
                   <button type="button" className={`linkish cal-chip${item.kind === "task" ? " is-task" : ""}`}
                     data-calendar-kind={item.kind} data-milestone={item.milestone} data-calendar-title={item.title}
-                    style={color ? { background: color, color: readableInk(color) } : undefined}
+                    
                     onClick={() => openItem(item)} {...dragItem(item, focusKey)}>
                     <strong>{item.label}</strong>
                   </button>
@@ -429,8 +422,7 @@ export function CalendarPage() {
             >
               <strong>{weekdaysShort[cell.date.getDay()]} · {cell.date.getDate()}</strong>
               <ul>{cell.items.slice(0, 4).map((item) => {
-                const color = chipColor(item);
-                return (
+return (
                 <li key={`${item.kind}-${item.id}-${item.milestone}`} title={item.label}>
                   <span
                     {...dragItem(item, cell.key)}
@@ -438,7 +430,7 @@ export function CalendarPage() {
                     data-calendar-kind={item.kind}
                     data-milestone={item.milestone}
                     data-calendar-title={item.title}
-                    style={color ? { background: color, color: readableInk(color) } : undefined}
+                    
                     role="link"
                     tabIndex={0}
                     onClick={(event) => { event.stopPropagation(); openItem(item); }}
@@ -471,8 +463,7 @@ export function CalendarPage() {
             <b>{cell.date.getDate()}</b>
             {holidays.find((holiday) => holiday.date === cell.key) && <div className="muted">{holidays.find((holiday) => holiday.date === cell.key)?.name}</div>}
             <ul>{cell.items.map((item) => {
-              const color = chipColor(item);
-              return (
+return (
               <li key={`${item.kind}-${item.id}-${item.milestone}`} className={`kind-${item.kind}`} title={item.label}>
                 <span
                   {...dragItem(item, cell.key)}
@@ -480,7 +471,7 @@ export function CalendarPage() {
                   data-calendar-kind={item.kind}
                   data-milestone={item.milestone}
                   data-calendar-title={item.title}
-                  style={color ? { background: color, color: readableInk(color) } : undefined}
+                  
                   role="link"
                   tabIndex={0}
                   onClick={(event) => { event.stopPropagation(); openItem(item); }}
