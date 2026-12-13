@@ -411,15 +411,17 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
     await expect(ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName })).toBeVisible();
     await ceo.page.getByRole("button", { name: "Жагсаалт" }).click();
-    await expect(ceo.page.getByRole("button", { name: projectName, exact: true }).first()).toBeVisible();
-    await ceo.page.getByRole("button", { name: projectName, exact: true }).first().click();
+    // List open control accessible name includes status/task count — match by class + text.
+    const doneRow = ceo.page.locator("button.wf-project-open").filter({ hasText: projectName });
+    await expect(doneRow).toBeVisible({ timeout: 20_000 });
+    await doneRow.click();
     await ceo.page.getByRole("button", { name: "Архивлах", exact: true }).click();
     await expect(ceo.page.getByRole("button", { name: "Архивлах", exact: true })).toHaveCount(0);
     await ceo.page.goto("/projects");
     await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
-    await expect(ceo.page.getByRole("button", { name: projectName, exact: true })).toHaveCount(0);
+    await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toHaveCount(0);
     await ceo.page.getByLabel("Архивласан").check();
-    await expect(ceo.page.getByRole("button", { name: projectName, exact: true }).first()).toBeVisible();
+    await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toBeVisible({ timeout: 20_000 });
 
     expectCleanNetwork(ceoObserved);
   } finally {
