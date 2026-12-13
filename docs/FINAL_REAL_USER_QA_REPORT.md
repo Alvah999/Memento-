@@ -2,10 +2,12 @@
 
 **Date:** 2026-12-13 (final completion pass)  
 **Branch:** `integration/master-system`  
+**Verified commit SHA:** `5263a1a0ebcd06f61a35344dc621998ed7b17c49` (pushed; matches `origin/integration/master-system`)  
 **Environment:** Local Vite `:5173` + Supabase `mementos-baseline-win` `:54321`  
 **Evidence:** `docs/qa-final-shots/` (`qa-retest-results.json`, `qa-module-smoke.json`, `qa-deep-results.json`, `retest-*`, `mod-*`, `deep-*`)  
 **DB backup (local only, not committed):** `docs/qa-final-shots/mementos_pre_cleanup_20261213.dump`  
-**Synthetic password:** `MementoE2E_local_2026!` (fixtures only)
+**Synthetic password:** `MementoE2E_local_2026!` (fixtures only)  
+**GitHub Actions:** CI **success** · Supabase CI **failure** (`Assert RPC grants + RLS`) — https://github.com/Alvah999/Memento-/actions/runs/49086097833
 
 ---
 
