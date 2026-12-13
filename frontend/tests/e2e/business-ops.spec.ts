@@ -329,7 +329,8 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await description.press("Control+Enter");
     await expect(manager.page.getByRole("button", { name: "Updated intake after CEO feedback", exact: true })).toBeVisible();
     await ceo.page.reload();
-    await expect(ceo.page.getByText("Updated intake after CEO feedback", { exact: true })).toBeVisible();
+    // Description renders in WorkDocument (.wd-block) and may also appear in activity; pin the document body.
+    await expect(ceo.page.locator(".wd-block").filter({ hasText: "Updated intake after CEO feedback" })).toBeVisible();
 
     const approve = ceo.page.getByRole("button", { name: "Төсөл батлах", exact: true });
     await expect(approve).toBeVisible({ timeout: 20_000 });
