@@ -308,15 +308,10 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
     const card = ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName });
-    // Columns share lifecycle labels with cards; pin the Active drop target by status attr.
-    const activeColumn = ceo.page.locator('.mementos-project-column[data-work-status="active"]');
-    await card.scrollIntoViewIfNeeded();
-    const cardBox = await card.boundingBox();
-    const columnBox = await activeColumn.boundingBox();
-    const dropY = cardBox && columnBox
-      ? Math.min(Math.max(Math.round(cardBox.y + cardBox.height / 2 - columnBox.y), 30), Math.max(columnBox.height - 30, 30))
-      : 40;
-    await card.dragTo(activeColumn, { targetPosition: { x: 40, y: dropY } });
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    // Still pending: CEO must revise/approve via overlay (drag-to-active is instant approve under AAL2).
+    await expect(card).toHaveAttribute("data-work-status", "pending");
+    await card.getByRole("button", { name: projectName, exact: true }).click();
     await expect(ceo.page).toHaveURL(new RegExp(`/projects\\?project=${projectId}$`));
     await expect(overlay).toBeVisible();
     await expect(head.locator(".wd-status")).toContainText("Хүлээгдэж буй");
