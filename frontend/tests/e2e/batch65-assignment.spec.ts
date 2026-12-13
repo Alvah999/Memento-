@@ -192,10 +192,11 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
     // Employee: execute from My Tasks without leaving the Dashboard.
     // -----------------------------------------------------------------------
     await employee.page.goto("/");
-    // DashboardFinal renders My work rows as button.mdf-row (not MyTasksPanel linkish).
-    const taskRow = employee.page.locator("button.mdf-row").filter({ hasText: briefTitle });
+    // Prefer the dedicated Tasks section; My work may also list the same deadline row.
+    const tasksSection = employee.page.locator('section[aria-labelledby="mdf-tasks"]');
+    const taskRow = tasksSection.locator("button.mdf-row").filter({ hasText: briefTitle });
     await expect(taskRow).toBeVisible({ timeout: 30_000 });
-    await expect(employee.page.locator("button.mdf-row").filter({ hasText: referencesTitle })).toBeVisible();
+    await expect(tasksSection.locator("button.mdf-row").filter({ hasText: referencesTitle })).toBeVisible();
     await taskRow.click();
 
     const drawer = employee.page.locator(`aside.drawer[aria-label="${briefTitle}"]`);
