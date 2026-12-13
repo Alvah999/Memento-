@@ -19,7 +19,19 @@ export function Status({ value, map }: { value: string; map?: Record<string, str
   );
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  wide,
+  footer,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  footer?: ReactNode;
+}) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
@@ -30,19 +42,20 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   return (
     <div className="modal-back" onMouseDown={onClose}>
       <div
-        className="modal"
+        className={`modal${wide ? " modal-wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="page-head">
+        <div className="modal-head page-head">
           <h2>{title}</h2>
-          <button className="btn ghost" type="button" onClick={onClose}>
-            Хаах
+          <button className="btn ghost modal-close" type="button" onClick={onClose} aria-label="Хаах">
+            ×
           </button>
         </div>
-        {children}
+        <div className="modal-body">{children}</div>
+        {footer ? <div className="modal-foot">{footer}</div> : null}
       </div>
     </div>
   );

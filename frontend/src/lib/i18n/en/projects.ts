@@ -8,6 +8,13 @@ export const projects = {
   members: "Team members",
   deadline: "Deadline",
   myWork: "My work",
+  draftSaved: "Draft saved",
+  reloadDraft: "Reload draft",
+  parentTask: "Parent task",
+  reorderTask: "Reorder · Hold Shift to nest",
+  moveUp: "Move up",
+  moveDown: "Move down",
+  removeTaskRow: "Remove row",
   views: {
     table: "Table",
     kanban: "Kanban",

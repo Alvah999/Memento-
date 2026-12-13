@@ -1,6 +1,10 @@
 /** Sidebar + chrome navigation labels (display only). */
 export const navigation = {
-  dashboard: "Хяналтын самбар",
+  equipment: "Төхөөрөмж",
+  projectWork: "Төсөл, даалгавар",
+  attendance: "Цагийн бүртгэл",
+  kpi: "Гүйцэтгэл",
+  dashboard: "Миний хуудас",
   projects: "Төслүүд",
   projectsShort: "Төслүүд",
   files: "Файлууд",
@@ -11,7 +15,7 @@ export const navigation = {
   calendar: "Календарь",
   calendarShort: "Календарь",
   team: "Багийн гишүүд",
-  people: "Багийн гишүүд",
+  people: "Ажилчид",
   teamMembers: "Багийн гишүүд",
   settings: "Тохиргоо",
   brands: "Брэндүүд",
@@ -35,4 +39,12 @@ export const navigation = {
   expand: "Цэс дэлгэх",
   collapse: "Цэс хураах",
   home: "Нүүр",
+  teamGroup: "Баг",
+  ops: "Үйл ажиллагаа",
+  configuration: "Тохиргоо",
+  trash: "Хогийн сав",
+  auditHistory: "Лог түүх",
+  searchEmpty: "Тохирох үр дүн алга.",
+  searchError: "Хайлт амжилтгүй боллоо. Хайлтаа өөрчлөөд дахин оролдоно уу.",
+  forbidden: "Энэ хуудсыг харах эрхгүй байна.",
 } as const;

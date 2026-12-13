@@ -3,7 +3,7 @@ name: Supabase CI
 # Isolated free-tier verification — GitHub-hosted Docker, never Seoul production.
 on:
   push:
-    branches: ["main", "feature/**", "cursor/**"]
+    branches: ["main", "integration/master-system", "feature/**", "cursor/**"]
     paths:
       - "supabase/**"
       - "frontend/src/lib/supabase/**"
@@ -26,7 +26,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install Supabase CLI
         run: npm install -g supabase@3.4.0
@@ -34,7 +34,7 @@ jobs:
       - name: Start local Supabase
         run: supabase start -x studio,imgproxy,logflare,vector,supavisor
 
-      - name: Reset DB (apply migrations 01–19 + seed)
+      - name: Reset DB (apply all migrations + seed)
         run: supabase db reset --yes
 
       - name: List applied migrations
@@ -52,6 +52,9 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/parity_rpc_smoke.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_smoke.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/auth_storage_role_smoke.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/batch3_workspace_smoke.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/phase4_attendance_smoke.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/cross_brand_isolation_smoke.sql
 
       - name: Auth + role synthetic verification
         run: |

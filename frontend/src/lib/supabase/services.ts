@@ -1,6 +1,6 @@
 import { ApiError, type Me } from "../../api";
 import { isPasswordPolicySatisfied, mapPasswordErrorMn } from "../passwordPolicy";
-import { getSupabase } from "./client";
+import { getSupabase, passwordVerificationClient } from "./client";
 import { mapSupabaseError } from "./errors";
 
 type Sb = ReturnType<typeof getSupabase>;
@@ -76,6 +76,20 @@ async function registrationGateMessage(): Promise<string> {
   return "Идэвхтэй бүртгэл алга.";
 }
 
+export async function supabaseRegistrationPending(): Promise<boolean> {
+  const { data, error } = await getSupabase().rpc("rpc_registration_status");
+  return !error && (data as { status?: string } | null)?.status === "pending";
+}
+
+export async function supabaseSignupMfaGate() {
+  const { data } = await getSupabase().auth.getSession();
+  if (!data.session?.user.email_confirmed_at || !(await supabaseRegistrationPending())) return null;
+  const { supabaseMfaStatus, supabaseMfaStartEnroll } = await import("./mfa");
+  const status = await supabaseMfaStatus();
+  if (status.enrolled || status.aal === "aal2") return null;
+  return { kind: "enroll" as const, status, enroll: await supabaseMfaStartEnroll() };
+}
+
 function mapAuthSignInError(error: { message?: string; code?: string; status?: number }): ApiError {
   const code = (error.code || "").toLowerCase();
   const message = error.message || "";
@@ -91,7 +105,11 @@ function mapAuthSignInError(error: { message?: string; code?: string; status?: n
   if (/too many requests|rate limit/i.test(message)) {
     return new ApiError(429, "Хэт олон оролдлого. Түр хүлээнэ үү.");
   }
-  return new ApiError(error.status && error.status >= 400 ? error.status : 400, message || "Нэвтэрч чадсангүй.");
+  // Auth service internals are not user copy: never surface raw unknown GoTrue text.
+  if (error.status && error.status >= 500) {
+    return new ApiError(500, "Серверт алдаа гарлаа. Дахин оролдоно уу.");
+  }
+  return new ApiError(error.status && error.status >= 400 ? error.status : 400, "Нэвтэрч чадсангүй.");
 }
 
 /** Trim + normalize before Auth API — empty email triggers validation_failed. */
@@ -125,6 +143,9 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
   }
   try {
     const me = await supabaseMe();
+    if (me.permissions.client) {
+      throw new ApiError(403, "Workspace access is restricted to staff.", "workspace_client_excluded");
+    }
     // Session MFA for all roles: enroll once / challenge to aal2 before workspace.
     const { ensureSessionMfa } = await import("./mfa");
     await ensureSessionMfa(me);
@@ -136,6 +157,12 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
       // Keep the password session so Login can complete enroll/challenge.
       throw error;
     }
+    if (error instanceof ApiError && error.code === "workspace_client_excluded") {
+      await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
+      throw error;
+    }
+    const signupGate = await supabaseSignupMfaGate().catch(() => null);
+    if (signupGate) throw new MfaSessionPendingError(signupGate, undefined, true);
     const message = await registrationGateMessage();
     await recordLoginAttempt(normalizedEmail, false);
     await getSupabase().auth.signOut().catch(() => undefined);
@@ -197,6 +224,7 @@ export async function supabaseRegister(payload: {
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
     options: {
+      emailRedirectTo: typeof window !== "undefined" ? window.location.origin + "/login?mode=signup-mfa" : undefined,
       data: {
         first_name: payload.first_name.trim(),
         last_name: payload.last_name.trim(),
@@ -219,7 +247,6 @@ export async function supabaseRegister(payload: {
     const { data: reg, error: regError } = await getSupabase().rpc("rpc_submit_registration", {
       p_phone: (payload.phone || "").trim(),
     });
-    await getSupabase().auth.signOut().catch(() => undefined);
     if (regError) mapSupabaseError(regError);
     const message =
       (reg as { message?: string } | null)?.message ||
@@ -240,11 +267,17 @@ export async function supabaseChangePassword(currentPassword: string, newPasswor
   const { data: userData } = await client.auth.getUser();
   const email = userData.user?.email;
   if (!email) throw new ApiError(401, "Нэвтрээгүй байна.");
-  const { error: reauthError } = await client.auth.signInWithPassword({
+  const verifier = passwordVerificationClient();
+  const { error: reauthError } = await verifier.auth.signInWithPassword({
     email,
     password: currentPassword,
   });
-  if (reauthError) throw new ApiError(400, "Одоогийн нууц үг буруу.");
+  if (reauthError) {
+    if (reauthError.code === "invalid_credentials") throw new ApiError(400, "Одоогийн нууц үг буруу.");
+    mapSupabaseError(reauthError);
+  }
+  const { error: closeError } = await verifier.auth.signOut({ scope: "local" });
+  if (closeError) mapSupabaseError(closeError);
   const { error } = await client.auth.updateUser({ password: newPassword });
   if (error) throw new ApiError(400, mapPasswordErrorMn(error));
 }
@@ -258,6 +291,7 @@ export type ProjectListRow = {
   start_date?: string | null;
   due_date?: string | null;
   progress?: number;
+  board_order?: number;
   brand: { id: string; name: string; color?: string };
   manager?: { name: string; id?: string };
 };
@@ -270,8 +304,10 @@ export type TaskListRow = {
   priority?: string;
   status: string;
   overdue: boolean;
+  requires_deliverable?: boolean;
   assignee: { name: string; id?: string };
-  project: { brand: string; id?: string; name?: string };
+  collaborators?: { id: string; name: string }[];
+  project: { brand: string; id?: string; name?: string; status?: string; archived?: boolean };
 };
 
 export type DashboardSummary = {
@@ -310,15 +346,18 @@ function personName(profile: { first_name?: string; last_name?: string } | null 
   return `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "—";
 }
 
-export async function supabaseListProjects(): Promise<ProjectListRow[]> {
+export async function supabaseListProjects(opts?: { includeArchived?: boolean }): Promise<ProjectListRow[]> {
   const client = getSupabase();
-  const { data, error } = await client
+  let query = client
     .from("projects")
     .select(
-      "id, name, status, priority, archived, start_date, due_date, brand_id, brands(id, name, color), primary_manager_id, manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name)",
+      "id, name, status, priority, archived, start_date, due_date, board_order, brand_id, brands(id, name, color), primary_manager_id, manager:profiles!projects_primary_manager_id_fkey(id, first_name, last_name)",
     )
-    .eq("archived", false)
-    .order("updated_at", { ascending: false });
+    .order("board_order", { ascending: true })
+    .order("due_date", { ascending: true })
+    .order("name", { ascending: true });
+  if (!opts?.includeArchived) query = query.eq("archived", false);
+  const { data, error } = await query;
   if (error) mapSupabaseError(error);
 
   const { data: taskRows, error: taskError } = await client
@@ -352,6 +391,7 @@ export async function supabaseListProjects(): Promise<ProjectListRow[]> {
       archived: Boolean(row.archived),
       start_date: (row.start_date as string | null) || null,
       due_date: (row.due_date as string | null) || null,
+      board_order: Number(row.board_order ?? 0),
       progress: progress && progress.total > 0 ? Math.round((progress.done * 100) / progress.total) : 0,
       brand,
       manager: {
@@ -362,7 +402,7 @@ export async function supabaseListProjects(): Promise<ProjectListRow[]> {
   });
 }
 
-export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string }): Promise<TaskListRow[]> {
+export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string; includeSubtasks?: boolean }): Promise<TaskListRow[]> {
   const client = getSupabase();
   let contributorIds: string[] = [];
   if (opts?.mine && opts.userId) {
@@ -377,11 +417,11 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   let query = client
     .from("tasks")
     .select(
-      "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, projects(id, name, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name)",
+      "id, title, status, priority, start_date, due_date, primary_assignee_id, parent_id, archived, requires_deliverable, projects(id, name, status, archived, brand_id, brands(name)), profiles:primary_assignee_id(id, first_name, last_name), task_contributors(user_id, profiles:user_id(id, first_name, last_name))",
     )
-    .is("parent_id", null)
     .eq("archived", false)
     .order("due_date", { ascending: true });
+  if (!opts?.includeSubtasks) query = query.is("parent_id", null);
 
   if (opts?.mine && opts.userId) {
     const parts = [`primary_assignee_id.eq.${opts.userId}`];
@@ -393,9 +433,12 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
   if (error) mapSupabaseError(error);
   return ((data || []) as Record<string, unknown>[]).map((row) => {
     const project = row.projects as
-      | { id?: string; name?: string; brands?: { name?: string } | null }
+      | { id?: string; name?: string; status?: string; archived?: boolean; brands?: { name?: string } | null }
       | null;
     const profile = row.profiles as { id?: string; first_name?: string; last_name?: string } | null;
+    const contributors = (row.task_contributors as
+      | { user_id?: string; profiles?: { id?: string; first_name?: string; last_name?: string } | null }[]
+      | null) || [];
     const due = (row.due_date as string | null) || "";
     const start = (row.start_date as string | null) || null;
     const status = String(row.status);
@@ -407,14 +450,21 @@ export async function supabaseListTasks(opts?: { mine?: boolean; userId?: string
       priority: String(row.priority || "medium"),
       status,
       overdue: isOverdue(due || null, status),
+      requires_deliverable: Boolean(row.requires_deliverable),
       assignee: {
         name: personName(profile),
         id: profile?.id || (row.primary_assignee_id ? String(row.primary_assignee_id) : undefined),
       },
+      collaborators: contributors.map((entry) => ({
+        id: entry.profiles?.id || String(entry.user_id || ""),
+        name: personName(entry.profiles),
+      })).filter((entry) => entry.id),
       project: {
         id: project?.id,
         name: project?.name,
         brand: project?.brands?.name || "",
+        status: project?.status,
+        archived: project?.archived,
       },
     };
   });

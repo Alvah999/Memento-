@@ -1,0 +1,22 @@
+/* Local licensed Nunito font: no network dependency. */
+@font-face {
+  font-family: "Mementos Nunito";
+  src: url("./fonts/Nunito_400Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mementos Nunito";
+  src: url("./fonts/Nunito_700Bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+:root {
+  --font-ui: "Mementos Nunito", "Noto Sans", "Inter", system-ui, sans-serif;
+}
+.mementos-dashboard-final :is(h1, h2, button),
+.mementos-work-final :is(h1, h2, button, .wf-title, .wf-list-name) {
+  font-family: var(--font-ui);
+}

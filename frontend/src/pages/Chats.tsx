@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useBrand } from "../brand";
 import {
   downloadAttachment,
@@ -11,29 +12,49 @@ import {
   type ChatMessage,
 } from "../lib/data";
 import { catchError, useApp } from "../App";
+import { useT } from "../lib/i18n";
 import { dataBackend } from "../lib/supabase/client";
 import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
 
 export function ChatsPage() {
   const { toast } = useApp();
+  const t = useT();
   const { matches } = useBrand();
+  const [params, setParams] = useSearchParams();
+  const requestedChat = params.get("chat");
+  const requestedProject = params.get("project");
   const [chats, setChats] = useState<ChatListRow[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [readOnly, setReadOnly] = useState(false);
+  const [readOnly, setReadOnly] = useState(true);
   const [body, setBody] = useState("");
   const [files, setFiles] = useState<DeliverableRef[]>([]);
   const [uploadsBusy, setUploadsBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [chatsLoading, setChatsLoading] = useState(true);
+  const [chatsError, setChatsError] = useState("");
   const visible = useMemo(() => chats.filter((row) => matches(row.project.brand)), [chats, matches]);
 
   async function loadChats() {
     setChats(await listChats());
   }
   useEffect(() => {
-    loadChats().catch((error) => catchError(error, toast));
+    let cancelled = false;
+    listChats()
+      .then((rows) => { if (!cancelled) setChats(rows); })
+      .catch((error: unknown) => {
+        if (!cancelled) setChatsError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => { if (!cancelled) setChatsLoading(false); });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
+    if (requestedChat || requestedProject) {
+      const requested = visible.find((row) => row.id === requestedChat || row.project.id === requestedProject);
+      setCurrent(requested?.id ?? null);
+      return;
+    }
     if (visible.some((row) => row.id === current)) return;
     const next = visible[0]?.id || null;
     setCurrent(next);
@@ -43,9 +64,11 @@ export function ChatsPage() {
       setBody("");
       setFiles([]);
     }
-  }, [visible, current]);
+  }, [visible, current, requestedChat, requestedProject]);
 
   useEffect(() => {
+    setMessages([]);
+    setReadOnly(true);
     setBody("");
     setFiles([]);
     setUploadsBusy(false);
@@ -65,9 +88,11 @@ export function ChatsPage() {
       setMessages(data.messages);
       setReadOnly(data.read_only);
       const newest = data.messages[data.messages.length - 1]?.id ?? "";
-      if (newest === markedThrough) return;
+      if (!newest || newest === markedThrough || document.hidden) return;
+      await markChatRead(current!, newest);
+      if (stop) return;
       markedThrough = newest;
-      await markChatRead(current!).catch(() => undefined);
+      setChats((rows) => rows.map((row) => row.id === current ? { ...row, unread: 0 } : row));
     }
     pull().catch((error) => catchError(error, toast));
     const unsubscribe = subscribeChatMessages(current, () => {
@@ -106,16 +131,19 @@ export function ChatsPage() {
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!current || uploadsBusy || (!body.trim() && files.length === 0)) return;
+    if (!current || sending || uploadsBusy || (!body.trim() && files.length === 0)) return;
+    setSending(true);
     try {
       await sendChatMessage(current, body, deliverableIds(files));
       setBody("");
       setFiles([]);
       const data = await listChatMessages(current);
       setMessages(data.messages);
-      loadChats();
+      await loadChats();
     } catch (error) {
       catchError(error, toast);
+    } finally {
+      setSending(false);
     }
   }
 
@@ -135,7 +163,8 @@ export function ChatsPage() {
               role="option"
               aria-selected={current === chat.id}
               className={`mementos-chat-list-item${current === chat.id ? " active" : ""}`}
-              onClick={() => setCurrent(chat.id)}
+              disabled={sending}
+              onClick={() => setParams({ chat: chat.id }, { replace: true })}
             >
               <strong>{chat.project.name}</strong>
               <span className="muted" style={{ fontSize: 11 }}>
@@ -143,7 +172,9 @@ export function ChatsPage() {
               </span>
             </button>
           ))}
-          {visible.length === 0 && <p className="empty" style={{ padding: 16 }}>Чат алга</p>}
+          {chatsLoading && <p className="empty" role="status" style={{ padding: 16 }}>{t("toast.loading")}</p>}
+          {chatsError && <p className="mementos-form-error" role="alert">{chatsError}</p>}
+          {!chatsLoading && !chatsError && visible.length === 0 && <p className="empty" style={{ padding: 16 }}>Чат алга</p>}
         </div>
         <div className="mementos-chat-pane">
           <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border-hairline)" }}>
@@ -194,13 +225,13 @@ export function ChatsPage() {
             <input
               value={body}
               onChange={(event) => setBody(event.target.value)}
-              disabled={readOnly || !current || uploadsBusy}
+              disabled={readOnly || !current || uploadsBusy || sending}
               placeholder={readOnly ? "Зөвхөн унших" : "Мессеж бичих…"}
               aria-label="Мессеж"
             />
             <button
               className="btn"
-              disabled={readOnly || !current || uploadsBusy || (!body.trim() && files.length === 0)}
+              disabled={readOnly || !current || uploadsBusy || sending || (!body.trim() && files.length === 0)}
             >
               Илгээх
             </button>

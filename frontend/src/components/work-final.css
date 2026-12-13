@@ -1,0 +1,90 @@
+/* Scope only to Projects/Tasks/Calendar and their existing overlays.
+   Status applies to appearance only. Keep the app's existing drag geometry and handlers. */
+.mementos-work-final { min-width:0; font-family:var(--font-ui); --wf-color:var(--text-secondary); }
+.mementos-work-final [data-work-status="pending"]{--wf-color:#64748B}
+.mementos-work-final [data-work-status="active"]{--wf-color:#2563EB}
+.mementos-work-final [data-work-status="reviewing"]{--wf-color:#D97706}
+.mementos-work-final [data-work-status="upgrading"]{--wf-color:#9333EA}
+.mementos-work-final [data-work-status="finished"]{--wf-color:#16A34A}
+.mementos-work-final :is(h1,h2,h3,button,input,select,textarea){font-family:inherit}
+.mementos-work-final :is(button,a,select,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mementos-work-final .wf-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.mementos-work-final .wf-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--wf-color)}
+.mementos-work-final .wf-title,.mementos-work-final .wf-list-name{font-weight:700;overflow-wrap:anywhere;min-width:0}
+.mementos-work-final .wf-date,.mementos-work-final .wf-context,.mementos-work-final .wf-task-count,.mementos-work-final .wf-no-person{font-size:12px;color:var(--text-secondary)}
+.mementos-work-final .wf-date{white-space:nowrap;font-variant-numeric:tabular-nums}
+.mementos-work-final .wf-date[data-overdue="true"]{color:var(--status-danger);font-weight:700}
+.mementos-work-final .wf-people{display:inline-flex;align-items:center;flex:none;padding-left:3px}
+.mementos-work-final .wf-avatar{width:23px;height:23px;display:grid;place-items:center;border:1px solid var(--bg-surface);margin-left:-3px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:700}
+.mementos-work-final .wf-progress{display:flex;min-width:0;gap:7px;align-items:center;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mementos-work-final .wf-progress progress{appearance:none;flex:1;min-width:24px;width:100%;height:4px;border:0;border-radius:99px;overflow:hidden;background:var(--bg-surface-subtle);accent-color:var(--wf-color)}
+.mementos-work-final .wf-progress progress::-webkit-progress-bar{background:var(--bg-surface-subtle)}
+.mementos-work-final .wf-progress progress::-webkit-progress-value{background:var(--wf-color);border-radius:99px}
+.mementos-work-final .wf-progress progress::-moz-progress-bar{background:var(--wf-color);border-radius:99px}
+.mementos-work-final .wf-expandable-list{background:var(--bg-surface);border:1px solid var(--border-hairline);border-radius:18px;padding:4px 12px;min-width:0}
+.mementos-work-final .wf-list-project+.wf-list-project{border-top:1px solid var(--border-hairline)}
+.mementos-work-final .wf-project-line{display:grid;grid-template-columns:32px minmax(0,1fr) auto minmax(70px,110px);align-items:center;gap:10px;min-height:56px}
+.mementos-work-final .wf-expand,.mementos-work-final .wf-project-open,.mementos-work-final .wf-list-task-open,.mementos-work-final .wf-add-task{color:var(--text-primary);border:0;background:transparent;font:inherit;min-width:0;text-align:left;border-radius:8px}
+.mementos-work-final .wf-expand{display:grid;place-items:center;width:32px;height:40px;font-size:23px;color:var(--text-secondary)}
+.mementos-work-final .wf-project-open,.mementos-work-final .wf-list-task-open{display:flex;gap:9px;align-items:center;padding:9px 3px;min-height:44px}
+.mementos-work-final :is(.wf-expand,.wf-project-open,.wf-list-task-open,.wf-add-task):hover{background:var(--bg-surface-hover)}
+.mementos-work-final .wf-list-status{font-size:11px;font-weight:700;color:var(--text-secondary);white-space:nowrap}
+.mementos-work-final .wf-task-nest{margin:0 0 8px 31px;padding:4px 10px;background:var(--bg-surface-subtle);border-radius:12px}
+.mementos-work-final .wf-list{padding:0;margin:0;list-style:none}
+.mementos-work-final .wf-list-task{display:flex;align-items:center;min-width:0}
+.mementos-work-final .wf-list-task+.wf-list-task{border-top:1px solid var(--border-hairline)}
+.mementos-work-final .wf-list-task-open{flex:1}
+.mementos-work-final .wf-list-task-open .wf-list-name{flex:1;font-size:13px}
+.mementos-work-final .wf-list-task-open .wf-dot{width:7px;height:7px}
+.mementos-work-final .wf-add-task{font-size:13px;color:var(--accent);font-weight:700;padding:9px;min-height:40px}
+.mementos-work-final .wf-empty{font-size:13px;color:var(--text-secondary);margin:0;padding:12px 8px}
+
+/* Kanban: existing columns, valid drop states, and card roots. */
+.mementos-work-final :is(.mementos-project-kanban,.kanban){overflow-x:auto;max-width:100%;gap:10px;align-items:start}
+.mementos-work-final :is(.mementos-project-column,.kanban>.col){min-width:0;background:var(--bg-surface);border:1px solid var(--border-hairline);border-radius:16px;padding:9px}
+.mementos-work-final .wf-column-heading{display:flex;justify-content:space-between;align-items:center;padding:9px;border-radius:10px;background:color-mix(in srgb,var(--wf-color) 14%,var(--bg-surface));font-size:13px;gap:6px;color:var(--text-primary)}
+.mementos-work-final .wf-column-heading>span{font-size:12px;color:var(--text-secondary)}
+.mementos-work-final :is(.mementos-project-column-body,.kanban>.col){gap:8px}
+.mementos-work-final :is(.mementos-project-column,.kanban>.col)[data-work-drop="valid"],.mementos-work-final .mementos-project-column.is-drop{outline:2px solid var(--accent);outline-offset:-2px}
+.mementos-work-final [data-work-card]{border-radius:12px;padding:10px;text-align:left;min-width:0;transition:box-shadow var(--motion-fast,100ms),opacity var(--motion-fast,100ms)}
+.mementos-work-final [data-work-card][data-work-kind="project"]{--wf-card-fg:#FFFFFF;background:color-mix(in srgb,var(--wf-color) 76%,#000);color:var(--wf-card-fg);border:1px solid transparent}
+.mementos-work-final [data-work-card][data-work-kind="task"]{background:color-mix(in srgb,var(--wf-color) 15%,var(--bg-surface));color:var(--text-primary);border:1px solid color-mix(in srgb,var(--wf-color) 24%,var(--border-hairline))}
+.mementos-work-final [data-work-card][data-work-kind="project"] :is(.wf-date,.wf-context,.wf-progress,.wf-title,.linkish,.muted){color:inherit}
+.mementos-work-final [data-work-card][data-work-kind="project"] .wf-progress progress{--wf-color:#FFFFFF;background:#FFFFFF45}
+.mementos-work-final [data-work-card][data-work-kind="project"] .wf-progress progress::-webkit-progress-bar{background:#FFFFFF45}
+.mementos-work-final [data-work-card][data-work-dragging="true"]{opacity:.65}
+.mementos-work-final .wf-card-content{display:grid;gap:7px;min-width:0}
+.mementos-work-final .wf-card-footer{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.mementos-work-final .wf-context{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Gantt: do not change position/width, pointer calculations or resize handles. */
+.mementos-work-final :is(.mementos-gantt-scroll,.schedule-scroll){max-width:100%;overflow:auto;scrollbar-width:thin}
+.mementos-work-final :is(.mementos-gantt-scale,.schedule-timeline-head,.schedule-month-row,.schedule-resource,.schedule-corner,.schedule-track){background:var(--bg-surface);color:var(--text-primary);border-color:var(--border-hairline)}
+.mementos-work-final .mementos-gantt-scale-track span{font-size:11px;font-variant-numeric:tabular-nums}
+.mementos-work-final .mementos-gantt-scale-track span.is-today{background:var(--accent-soft);color:var(--accent);font-weight:700;border-radius:7px}
+.mementos-work-final :is(.mementos-timeline-bar,.schedule-card)[data-work-kind="project"]{background:color-mix(in srgb,var(--wf-color) 76%,#000);color:white;border-radius:8px}
+.mementos-work-final :is(.mementos-timeline-bar,.schedule-card)[data-work-kind="task"]{background:color-mix(in srgb,var(--wf-color) 20%,var(--bg-surface));color:var(--text-primary);border:1px solid color-mix(in srgb,var(--wf-color) 35%,var(--border-hairline));border-radius:8px}
+.mementos-work-final .wf-bar-label{font-weight:700;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mementos-work-final :is(.timeline-date-handle,.schedule-resize):focus-visible{outline:2px solid var(--accent)}
+
+/* Calendar: preserve existing grid, milestones and drag handlers. */
+.mementos-work-final .project-calendar{max-width:100%;overflow-x:auto}
+.mementos-work-final :is(.project-cal-grid,.cal) .day{border-color:var(--border-hairline);background:var(--bg-surface)}
+.mementos-work-final .cal-chip[data-work-kind="project"]{background:color-mix(in srgb,var(--wf-color) 76%,#000);color:white;font-weight:700;border-radius:6px}
+.mementos-work-final .cal-chip[data-work-kind="task"]{background:color-mix(in srgb,var(--wf-color) 15%,var(--bg-surface));color:var(--text-primary);border-radius:6px}
+.mementos-work-final .wf-cal-label{display:flex;align-items:center;gap:3px;min-width:0;font-size:11px}
+.mementos-work-final .wf-ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mementos-work-final .wf-marker{flex:none}
+.mementos-work-final .schedule-drop-target{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:650px){
+ .mementos-work-final .wf-expandable-list{padding:3px 8px}
+ .mementos-work-final .wf-project-line{grid-template-columns:28px minmax(0,1fr) minmax(60px,82px);gap:5px}
+ .mementos-work-final .wf-list-status{grid-column:2;grid-row:2;margin-bottom:5px}
+ .mementos-work-final .wf-task-nest{margin-left:12px;padding:3px 6px}
+ .mementos-work-final .wf-list-task-open{gap:6px;flex-wrap:wrap}
+ .mementos-work-final :is(.mementos-project-kanban,.kanban){grid-template-columns:repeat(5,minmax(230px,78vw))}
+}
+@media(prefers-reduced-motion:reduce){.mementos-work-final [data-work-card]{transition:none}}
+/* Keep existing authorized move menus readable on saturated project cards. */
+.mementos-work-final [data-work-card][data-work-kind="project"] :is(select,input){background:var(--bg-surface);color:var(--text-primary);border-color:var(--border-hairline)}
+.mementos-work-final .wf-project-line>.wf-actions{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px;padding-bottom:6px}

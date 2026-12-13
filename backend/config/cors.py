@@ -37,7 +37,7 @@ class SimpleCorsMiddleware:
         if origin and is_allowed_spa_origin(origin):
             response["Access-Control-Allow-Origin"] = origin
             response["Access-Control-Allow-Credentials"] = "true"
-            response["Access-Control-Allow-Headers"] = "Content-Type, X-CSRFToken, Accept"
+            response["Access-Control-Allow-Headers"] = "Content-Type, X-CSRFToken, Accept, Idempotency-Key"
             response["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
             response["Access-Control-Expose-Headers"] = "Content-Disposition"
             response["Access-Control-Max-Age"] = "600"

@@ -41,3 +41,20 @@ export function tryGetSupabase(): SupabaseClient<Database> | null {
     return null;
   }
 }
+
+export function passwordVerificationClient() {
+  if (!url || !anon) throw new Error("Supabase is not configured.");
+  return createClient<Database>(url, anon, {
+    auth: { storageKey: "mementos.password-verification", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
+
+export function materialUploadStorage(signal?: AbortSignal) {
+  const shared = getSupabase();
+  if (!signal || !url || !anon) return shared.storage.from("materials");
+  // The storage SDK's upload options omit AbortSignal. Scope fetch cancellation to this transfer.
+  return createClient<Database>(url, anon, {
+    accessToken: async () => (await shared.auth.getSession()).data.session?.access_token ?? null,
+    global: { fetch: (input, init) => globalThis.fetch(input, { ...init, signal }) },
+  }).storage.from("materials");
+}

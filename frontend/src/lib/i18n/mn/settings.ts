@@ -12,4 +12,5 @@ export const settings = {
   passwordConfirm: "Давтах",
   passwordChange: "Солих",
   passwordChanged: "Нууц үг солигдлоо.",
+  retry: "Дахин оролдох",
 } as const;

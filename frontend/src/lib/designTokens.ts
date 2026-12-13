@@ -1,5 +1,7 @@
 /** Centralized visual tokens — theme surfaces + accent interactive colors. */
 
+import { applyLifecycleStatusTokens } from "./statusPalette";
+
 export type AccentColorId = "lavender" | "iris" | "sage" | "amber" | "rose" | "slate";
 
 export type ThemePreviewId = "white" | "pink" | "dark" | "purple";
@@ -126,6 +128,11 @@ export const STATUS_COLORS = {
   warning: "#D97706",
   danger: "#DC2626",
   info: "#2563EB",
+  pending: "#64748B",
+  active: "#2563EB",
+  reviewing: "#D97706",
+  upgrading: "#9333EA",
+  finished: "#16A34A",
   priorityUrgent: "#DC2626",
   priorityWatch: "#CA8A04",
   priorityNormal: "#16A34A",
@@ -164,11 +171,17 @@ export function applyAccentTokens(resolvedTheme: ThemePreviewId, accentId: Accen
   root.style.setProperty("--logo-mark", dark ? "#141414" : "#FFFFFF");
   root.style.setProperty("--logo-container-bg", `color-mix(in srgb, ${palette.accent} 15%, transparent)`);
 
-  /* Keep semantic status tokens stable */
-  root.style.setProperty("--status-success", STATUS_COLORS.success);
-  root.style.setProperty("--status-warning", STATUS_COLORS.warning);
+  /* Keep semantic status tokens stable (approved lifecycle palette). */
+  root.style.setProperty("--status-success", STATUS_COLORS.finished);
+  root.style.setProperty("--status-warning", STATUS_COLORS.reviewing);
   root.style.setProperty("--status-danger", STATUS_COLORS.danger);
-  root.style.setProperty("--status-info", STATUS_COLORS.info);
+  root.style.setProperty("--status-info", STATUS_COLORS.active);
+  root.style.setProperty("--status-pending", STATUS_COLORS.pending);
+  root.style.setProperty("--status-active", STATUS_COLORS.active);
+  root.style.setProperty("--status-reviewing", STATUS_COLORS.reviewing);
+  root.style.setProperty("--status-upgrading", STATUS_COLORS.upgrading);
+  root.style.setProperty("--status-finished", STATUS_COLORS.finished);
+  root.style.setProperty("--review", STATUS_COLORS.reviewing);
   root.style.setProperty("--priority-urgent", STATUS_COLORS.priorityUrgent);
   root.style.setProperty("--priority-watch", STATUS_COLORS.priorityWatch);
   root.style.setProperty("--priority-normal", STATUS_COLORS.priorityNormal);

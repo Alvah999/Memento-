@@ -2,6 +2,9 @@ import { ApiError } from "../../api";
 
 export function mapSupabaseError(error: { message?: string; code?: string } | null): never {
   const message = error?.message || "Алдаа гарлаа.";
+  if (message === "material_in_use" || message === "material_unavailable") {
+    throw new ApiError(422, "Материалын төлөв энэ үйлдлийг зөвшөөрөхгүй байна.", message);
+  }
   if (/read_only/i.test(message)) {
     throw new ApiError(422, "Дууссан төслийн чат зөвхөн уншина.");
   }
@@ -25,6 +28,54 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   }
   if (/not_member/i.test(message)) {
     throw new ApiError(422, "Хариуцагч төслийн гишүүн байх ёстой.", "not_member");
+  }
+  if (message === "edit_conflict") {
+    throw new ApiError(409, "Өгөгдөл өөрчлөгдсөн. Шинэ хувилбарыг ачаална уу.", message);
+  }
+  if (error?.code === "23P01") {
+    throw new ApiError(409, "Энэ хугацаанд сонгосон төхөөрөмж захиалгатай байна.", "equipment_overlap");
+  }
+  if (message === "schedule_conflict") {
+    throw new ApiError(422, "Төслийн хугацаанаас гарах даалгавар байна.", message);
+  }
+  if (message === "signup_authenticator_required") {
+    throw new ApiError(422, "Бүртгэлийг батлахаас өмнө хэрэглэгч баталгаажуулагчаа тохируулна.", message);
+  }
+  if (message === "invalid_subtask_parent") {
+    throw new ApiError(422, "Дэд ажлын үндсэн даалгавар буруу байна.", message);
+  }
+  if (message === "invalid_dependency") {
+    throw new ApiError(422, "Сонгосон урьдчилсан даалгавар буруу эсвэл давталт үүсгэж байна.", message);
+  }
+  if (message === "blocked_dependency") {
+    throw new ApiError(422, "Урьдчилсан даалгавруудыг эхэлж дуусгана уу.", message);
+  }
+  if (message === "open_tasks" || message === "pending_approval") {
+    throw new ApiError(422, "Дуусаагүй ажил эсвэл хүлээгдэж буй зөвшөөрөл байна.", message);
+  }
+  if (message === "attendance_request_required") {
+    throw new ApiError(422, "Энэ өдөрт зөвшөөрөгдсөн чөлөө эсвэл алсаас ажиллах хүсэлт байхгүй.");
+  }
+  if (message === "attendance_inactive") {
+    throw new ApiError(422, "Ирцийн бодлого идэвхгүй байна.");
+  }
+  if (message === "attendance_location_required") {
+    throw new ApiError(422, "Байршлын зөвшөөрөл шаардлагатай.");
+  }
+  if (message === "attendance_outside") {
+    throw new ApiError(422, "Ажлын байрны хүрээнээс гадуур байна.");
+  }
+  if (message === "invalid_state") {
+    throw new ApiError(422, "Одоогийн төлөвт энэ үйлдлийг хийх боломжгүй.");
+  }
+  if (message === "kpi_rules_incomplete") {
+    throw new ApiError(422, "KPI дүрмийн тохиргоо бүрэн бус байна.");
+  }
+  if (message === "location_retention_unavailable") {
+    throw new ApiError(422, "Байршлын хадгалалтын хугацааг энэ орчинд тохируулах боломжгүй.");
+  }
+  if (/duplicate key value violates unique constraint/i.test(message)) {
+    throw new ApiError(409, "Энэ огнооны бодлого аль хэдийн бүртгэгдсэн.");
   }
   if (/invalid_kind|invalid_amount|invalid_action|validation/i.test(message)) {
     throw new ApiError(422, "Өгөгдөл буруу.");
@@ -56,5 +107,11 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (/already_member|duplicate/i.test(message)) {
     throw new ApiError(409, "Энэ бүртгэл аль хэдийн гишүүн.");
   }
-  throw new ApiError(400, message);
+  // Unmapped Postgres/PostgREST text can name tables, columns, policies, or
+  // SQLSTATEs. Keep curated RAISE codes, but replace raw engine diagnostics.
+  const backendDetail =
+    /(row-level security|permission denied|syntax error|invalid input syntax|relation "[^"]*"|column "[^"]*"|function "[^"]*"|constraint "[^"]*"|violates |PGRST\d+|pg_|SQLSTATE)/i.test(
+      message,
+    );
+  throw new ApiError(400, backendDetail ? "Алдаа гарлаа." : message);
 }

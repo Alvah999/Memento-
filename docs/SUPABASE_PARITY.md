@@ -3,6 +3,12 @@
 Date: 2026-11-26 (Asia/Ulaanbaatar).  
 Default backend remains **`VITE_DATA_BACKEND=django`**. Seoul production is untouched. No paid branches.
 
+> **Status 2026-12-10:** Supabase Singapore (`rtlmuclxvwdmoziwnzri`) is the permanent
+> system of record and the only live backend; Django remains a local/admin fallback.
+> The "01–19" numbering below refers to the original parity batch — the repository now
+> holds 95 migrations. Batch-2/3 migrations stay local-only until explicitly approved
+> for Singapore.
+
 ## Blocker — local runtime
 
 | Requirement | This machine |
@@ -115,7 +121,7 @@ Phase 3 Mongolian UI unchanged. Finance remains out of the sidebar.
 
 1. Install Docker Desktop.
 2. `npx supabase start` then `npx supabase db reset`.
-3. Confirm migrations `01`–`19` apply cleanly.
+3. Confirm all migrations apply cleanly (`supabase db reset`).
 4. Seed synthetic users; create Auth users with **new** passwords (not Django hashes).
 5. Copy `.env.supabase.local.example` → `.env.local` with local URL + anon key only.
 6. Never set Vite keys to Seoul `njblvebphfsahfhsupfo`.

@@ -1,5 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from django.contrib.auth.hashers import identify_hasher
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -387,6 +389,77 @@ class RuleTests(TestCase):
             format="json",
         )
         self.assertEqual(task.status_code, 201)
+
+    def test_project_intake_rolls_back_invalid_hierarchy_and_replays_once(self):
+        today = timezone.localdate()
+        manager = self.as_user(self.manager)
+        root = {"key": "root", "title": "Root task", "assignee_id": str(self.employee.id), "due_date": today.isoformat()}
+        child = {**root, "key": "child", "title": "Subtask", "parent_key": "root"}
+        payload = {
+            "request_id": str(uuid4()), "brand_id": str(self.brand.id), "name": "Atomic intake",
+            "primary_manager_id": str(self.manager.id), "start_date": today.isoformat(), "due_date": today.isoformat(),
+        }
+        invalid = manager.post("/api/v1/projects/", {**payload, "tasks": [root, {**child, "parent_key": "missing"}]}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(Project.objects.filter(id=payload["request_id"]).exists())
+        valid = {**payload, "tasks": [root, child]}
+        first = manager.post("/api/v1/projects/", valid, format="json")
+        second = manager.post("/api/v1/projects/", valid, format="json")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(first.json()["id"], second.json()["id"])
+        tasks = Task.objects.filter(project_id=first.json()["id"])
+        self.assertEqual(tasks.count(), 2)
+        self.assertTrue(tasks.filter(parent__title="Root task", primary_assignee=self.employee).exists())
+        changed = manager.post("/api/v1/projects/", {**valid, "name": "Different"}, format="json")
+        self.assertEqual(changed.status_code, 409)
+
+    def test_project_intake_draft_scope_and_task_tree_conflict(self):
+        manager = self.as_user(self.manager)
+        employee = self.as_user(self.employee)
+        draft_url = "/api/v1/projects/draft/"
+        payload = {"payload": {"name": "Private draft"}, "version": 0}
+        self.assertEqual(manager.post(draft_url, payload, format="json").json(), {"version": 1})
+        self.assertEqual(manager.get(draft_url).json()["draft"]["payload"], payload["payload"])
+        self.assertEqual(manager.post(draft_url, payload, format="json").status_code, 409)
+        self.assertEqual(employee.get(draft_url).status_code, 403)
+        child = Task.objects.create(
+            project=self.project, parent=self.task, title="Saved child", due_date=self.task.due_date,
+            primary_assignee=self.employee, created_by=self.manager,
+        )
+        move = {"parent_id": None, "before_id": str(self.task.id), "previous_parent": str(self.task.id), "previous_order": 0}
+        url = f"/api/v1/tasks/{child.id}/tree/"
+        self.assertEqual(employee.post(url, move, format="json").status_code, 403)
+        self.assertEqual(manager.post(url, move, format="json").status_code, 200)
+        child.refresh_from_db()
+        self.assertIsNone(child.parent_id)
+        self.assertEqual(manager.post(url, move, format="json").status_code, 409)
+
+    def test_subtask_uses_the_parent_project_and_member_permissions(self):
+        other_project = Project.objects.create(
+            organization=self.org, brand=self.brand, name="Another project",
+            start_date=self.project.start_date, due_date=self.project.due_date,
+            primary_manager=self.manager, created_by=self.manager,
+        )
+        other_parent = Task.objects.create(
+            project=other_project, title="Another parent", created_by=self.manager,
+            due_date=self.task.due_date, primary_assignee=self.employee,
+        )
+        payload = {
+            "project_id": str(self.project.id),
+            "parent_id": str(self.task.id),
+            "title": "Child task",
+            "primary_assignee_id": str(self.employee.id),
+            "due_date": self.task.due_date.isoformat(),
+        }
+        manager = self.as_user(self.manager)
+        result = manager.post("/api/v1/tasks/", payload, format="json")
+        self.assertEqual(result.status_code, 201)
+        self.assertTrue(Task.objects.filter(id=result.json()["id"], parent=self.task, primary_assignee=self.employee).exists())
+        foreign = manager.post("/api/v1/tasks/", {**payload, "parent_id": str(other_parent.id)}, format="json")
+        self.assertEqual(foreign.status_code, 400)
+        denied = self.as_user(self.employee).post("/api/v1/tasks/", payload, format="json")
+        self.assertEqual(denied.status_code, 403)
 
     def test_manager_project_member_add_remove_and_reassign(self):
         BrandMember.objects.get_or_create(brand=self.brand, user=self.manager)
@@ -806,8 +879,9 @@ class RuleTests(TestCase):
         self.assertEqual(self.as_user(self.employee).get("/api/v1/reports/personal/").status_code, 200)
         self.assertEqual(self.as_user(self.manager).get("/api/v1/reports/finance/?format=xlsx").status_code, 200)
 
-    @override_settings(MEDIA_ROOT="backend/test-media")
     def test_identical_bytes_share_storage_without_sharing_access(self):
+        media_root = self.enterContext(TemporaryDirectory())
+        self.enterContext(override_settings(MEDIA_ROOT=media_root))
         payload = b"same-bytes-memento"
         first = self.as_user(self.manager).post(
             "/api/v1/attachments/upload/",

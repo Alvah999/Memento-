@@ -189,13 +189,41 @@ export async function supabaseMfaPrepareGate(): Promise<MfaGateNeed> {
 }
 
 /**
- * Session policy: every active role enrolls once and verifies AAL2 at auth time.
+ * Local-only: ordinary staff may enter the workspace at AAL1 when talking to a
+ * loopback Supabase URL under Vite DEV (or VITE_LOCAL_MFA_LOGIN=optional).
+ * CEO / Super Admin still require login AAL2. Privileged RPCs keep step-up via
+ * supabaseMfaPrepareGate / registerSessionMfaElevator regardless of this flag.
+ * Production must leave VITE_LOCAL_MFA_LOGIN unset or "required".
+ */
+export function isLocalMfaLoginOptional(): boolean {
+  const flag = String(import.meta.env.VITE_LOCAL_MFA_LOGIN || "").trim().toLowerCase();
+  if (flag === "required") return false;
+  if (flag === "optional") return true;
+  const url = String(import.meta.env.VITE_SUPABASE_URL || "");
+  return Boolean(import.meta.env.DEV) && /^(https?:\/\/)?(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(url);
+}
+
+/** Login-time AAL2 gate — not the same as privileged-action step-up. */
+export function sessionMfaRequiredAtLogin(me?: import("../../api").Me | null): boolean {
+  if (!me || me.permissions?.client) return false;
+  if (me.role === "ceo" || me.role === "super_admin") return true;
+  if (isLocalMfaLoginOptional() && (me.role === "employee" || me.role === "manager")) return false;
+  return true;
+}
+
+/**
+ * Session policy: privileged roles enroll once and verify AAL2 at auth time.
+ * Local ordinary staff may skip login AAL2; server MFA gates still apply.
  * Throws ApiError(428) with `.gate` when enroll/challenge is still required.
  */
 export class MfaSessionPendingError extends ApiError {
   gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>;
   me?: import("../../api").Me;
-  constructor(gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>, me?: import("../../api").Me) {
+  constructor(
+    gate: Extract<MfaGateNeed, { kind: "enroll" | "challenge" }>,
+    me?: import("../../api").Me,
+    readonly signup = false,
+  ) {
     super(
       428,
       gate.kind === "enroll" ? "MFA enrollment required." : "MFA verification required.",
@@ -207,6 +235,9 @@ export class MfaSessionPendingError extends ApiError {
 }
 
 export async function ensureSessionMfa(me?: import("../../api").Me): Promise<MfaStatus> {
+  const status = await supabaseMfaStatus();
+  if (status.aal === "aal2") return status;
+  if (!sessionMfaRequiredAtLogin(me)) return status;
   const gate = await supabaseMfaPrepareGate();
   if (gate.kind === "ready") return gate.status;
   throw new MfaSessionPendingError(gate, me);

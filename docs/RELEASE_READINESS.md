@@ -106,7 +106,7 @@ Roles to sample: Super Admin, CEO, Manager, Employee, Client.
 ## Deployment instructions (when unblocked)
 
 1. Merge #14 then #15.  
-2. Apply migrations 01–18 on local Supabase, or on a second Free project after confirming a free active slot. Do not create a paid branch and do not apply them to Seoul in this step.  
+2. Apply all migrations on local Supabase, or on a second Free project after confirming a free active slot. Do not create a paid branch and do not apply them to Seoul in this step.  
 3. Seed that staging database with non-production demo users/brands.  
 4. Vercel Preview env (example targets — values from staging dashboard only):
 

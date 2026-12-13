@@ -46,6 +46,7 @@ export const label = {
   profit: "Profit",
   expense: "Expense",
   contract: "Contract",
+  expenseBudget: "Proposed expense budget (MNT)",
   received: "Received",
   members: "Members",
   all: "All",

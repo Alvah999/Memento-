@@ -2,26 +2,38 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Eye, Grid3X3, List, MoreHorizontal, Pencil, Search, Trash2 } from "lucide-react";
 import { useBrand } from "../brand";
+import { ApiError } from "../api";
+import { dataBackend } from "../lib/supabase/client";
 import {
   createExternalLink,
   deleteAttachment,
   downloadAttachment,
   listAttachments,
-  listDirectoryClients,
   listProjects,
   previewAttachment,
   renameAttachment,
-  shareAttachment,
   type AttachmentListRow,
 } from "../lib/data";
-import { mn } from "../lib/mn";
+import { useLocale } from "../lib/i18n";
 import { catchError, useApp } from "../App";
-import { canManage } from "../lib/authz";
 import { GoldenRetrieverUploader } from "../components/GoldenRetrieverUploader";
 import { Field, Modal } from "../ui";
 
 type FileRow = AttachmentListRow;
-type ClientOption = { id: string; name: string; brand_ids: string[] };
+const materialLabels = {
+  mn: { rename: "Нэр солих", search: "Материал хайх", allProjects: "Бүх төсөл", type: "Төрөл", allTypes: "Бүх төрөл",
+    image: "Зураг", doc: "Баримт", sheet: "Хүснэгт", video: "Видео", link: "Холбоос", other: "Бусад",
+    uploader: "Байршуулагч", allPeople: "Бүх хүн", view: "Харах хэлбэр", grid: "Зургийн цомог", list: "Жагсаалт",
+    noPreview: "Урьдчилан харах боломжгүй. Татаж авна уу.", deletePrompt: (name: string) => `«${name}» устгах уу?`,
+    trash: "Хогийн сав руу зөөх", trashPrompt: (name: string) => `«${name}»-г хогийн сав руу зөөх үү?`,
+    inUse: "Энэ материал өөр бүртгэлд холбогдсон байна." },
+  en: { rename: "Rename", search: "Search materials", allProjects: "All projects", type: "Type", allTypes: "All types",
+    image: "Image", doc: "Document", sheet: "Spreadsheet", video: "Video", link: "Link", other: "Other",
+    uploader: "Uploader", allPeople: "Everyone", view: "View", grid: "Gallery", list: "List",
+    noPreview: "Preview unavailable. Download the file to open it.", deletePrompt: (name: string) => `Delete “${name}”?`,
+    trash: "Move to Trash", trashPrompt: (name: string) => `Move “${name}” to Trash?`,
+    inUse: "This material is linked to another record." },
+};
 
 function FileNameLabel({ name }: { name: string }) {
   const dot = name.lastIndexOf(".");
@@ -50,7 +62,10 @@ function fileTypeBucket(row: FileRow): string {
 
 export function FilesPage() {
   const { me, toast } = useApp();
-  const { matches, isAll } = useBrand();
+  const { locale, t } = useLocale();
+  const copy = materialLabels[locale];
+  const { brands, matchesId } = useBrand();
+  const native = dataBackend() === "supabase";
   const [params] = useSearchParams();
   const projectFilter = params.get("project") || "";
   const projectIdParam = params.get("projectId") || "";
@@ -59,8 +74,6 @@ export function FilesPage() {
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
-  const [clients, setClients] = useState<ClientOption[]>([]);
-  const [pick, setPick] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid");
   const [uploadProjectId, setUploadProjectId] = useState<string | null>(projectIdParam || null);
@@ -78,7 +91,7 @@ export function FilesPage() {
     try {
       setRows(await listAttachments());
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : mn.toast.error);
+      setError(reason instanceof Error ? reason.message : t("toast.error"));
       setRows([]);
     } finally {
       setLoading(false);
@@ -87,9 +100,6 @@ export function FilesPage() {
 
   useEffect(() => {
     void load();
-    listDirectoryClients()
-      .then((clients) => setClients(clients as ClientOption[]))
-      .catch(() => undefined);
     listProjects()
       .then((listed) => {
         setProjects(listed.map((row) => ({ id: row.id, name: row.name })));
@@ -116,7 +126,7 @@ export function FilesPage() {
   }, [rows]);
 
   const visible = useMemo(() => {
-    const brandScoped = rows.filter((row) => isAll || matches(row.brand_name));
+    const brandScoped = rows.filter((row) => matchesId(row.brand_id));
     const projectScoped = projectSelect
       ? brandScoped.filter((row) => row.project_id === projectSelect)
       : projectFilter
@@ -137,7 +147,7 @@ export function FilesPage() {
         (row.uploader?.name || "").toLowerCase().includes(q) ||
         (row.brand_name || "").toLowerCase().includes(q),
     );
-  }, [rows, matches, isAll, projectFilter, projectSelect, query, typeFilter, uploaderFilter]);
+  }, [rows, matchesId, projectFilter, projectSelect, query, typeFilter, uploaderFilter]);
 
   async function addLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,7 +160,7 @@ export function FilesPage() {
         description: String(form.get("description") || ""),
       });
       setOpen(false);
-      toast(mn.toast.saved);
+      toast(t("toast.saved"));
       void load();
     } catch (err) {
       catchError(err, toast);
@@ -176,7 +186,7 @@ export function FilesPage() {
     try {
       await renameAttachment(renameFor.id, renameValue.trim());
       setRenameFor(null);
-      toast(mn.toast.saved);
+      toast(t("toast.saved"));
       void load();
     } catch (err) {
       catchError(err, toast);
@@ -184,25 +194,29 @@ export function FilesPage() {
   }
 
   async function onDelete(row: FileRow) {
-    if (!window.confirm(`«${row.name}» устгах уу?`)) return;
+    if (!window.confirm((native ? copy.trashPrompt : copy.deletePrompt)(row.name))) return;
     try {
       await deleteAttachment(row.id);
       setMenuFor(null);
-      toast(mn.toast.saved);
+      toast(t("toast.saved"));
       void load();
     } catch (err) {
-      catchError(err, toast);
+      if (err instanceof ApiError && err.code === "material_in_use") toast(copy.inUse, true);
+      else catchError(err, toast);
     }
   }
 
   function FileMenu({ row }: { row: FileRow }) {
     const open = menuFor === row.id;
+    const canEdit = me?.role === "super_admin" || me?.role === "ceo" ||
+      me?.id === row.uploader.id ||
+      (me?.role === "manager" && brands.some(({ id }) => id === row.brand_id));
     return (
       <div className="file-menu">
         <button
           type="button"
           className="btn ghost"
-          aria-label="Цэс"
+          aria-label={t("nav.menu")}
           aria-expanded={open}
           onClick={() => setMenuFor(open ? null : row.id)}
         >
@@ -211,7 +225,7 @@ export function FilesPage() {
         {open ? (
           <div className="file-menu-pop" role="menu">
             <button type="button" role="menuitem" onClick={() => openPreview(row)}>
-              <Eye size={14} /> Урьдчилан харах
+              <Eye size={14} /> {t("action.preview")}
             </button>
             {row.kind !== "link" ? (
               <button
@@ -219,10 +233,10 @@ export function FilesPage() {
                 role="menuitem"
                 onClick={() => downloadAttachment(row.id, row.name).catch((err) => catchError(err, toast))}
               >
-                {mn.action.download}
+                {t("action.download")}
               </button>
             ) : null}
-            <button
+            {canEdit && <button
               type="button"
               role="menuitem"
               onClick={() => {
@@ -231,11 +245,11 @@ export function FilesPage() {
                 setMenuFor(null);
               }}
             >
-              <Pencil size={14} /> Нэр солих
-            </button>
-            <button type="button" role="menuitem" className="danger" onClick={() => onDelete(row)}>
-              <Trash2 size={14} /> Устгах
-            </button>
+              <Pencil size={14} /> {copy.rename}
+            </button>}
+            {canEdit && (!native || !row.task_id) && <button type="button" role="menuitem" className="danger" onClick={() => onDelete(row)}>
+              <Trash2 size={14} /> {native ? copy.trash : t("action.delete")}
+            </button>}
           </div>
         ) : null}
       </div>
@@ -246,7 +260,7 @@ export function FilesPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>{mn.nav.materials}</h1>
+          <h1>{t("nav.materials")}</h1>
           {projectFilter ? <p className="muted">{projectFilter}</p> : null}
         </div>
         <button
@@ -256,17 +270,17 @@ export function FilesPage() {
             setOpen(true);
           }}
         >
-          {mn.action.addLink}
+          {t("action.addLink")}
         </button>
       </div>
 
       <div className="card">
         <label className="field" style={{ marginBottom: 12 }}>
-          <span>{mn.field.project}</span>
+          <span>{t("field.project")}</span>
           <select
             value={uploadProjectId || ""}
             onChange={(event) => setUploadProjectId(event.target.value || null)}
-            aria-label={mn.field.project}
+            aria-label={t("field.project")}
           >
             <option value="">—</option>
             {projects.map((project) => (
@@ -279,7 +293,6 @@ export function FilesPage() {
         <GoldenRetrieverUploader
           projectId={uploadProjectId}
           onUploaded={() => {
-            toast(mn.toast.uploaded);
             void load();
           }}
           onToast={(text, bad) => toast(text, bad)}
@@ -292,43 +305,43 @@ export function FilesPage() {
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Материал хайх…"
-            aria-label="Материал хайх"
+            placeholder={copy.search}
+            aria-label={copy.search}
           />
         </label>
-        <select value={projectSelect} onChange={(event) => setProjectSelect(event.target.value)} aria-label="Төсөл шүүх">
-          <option value="">Бүх төсөл</option>
+        <select value={projectSelect} onChange={(event) => setProjectSelect(event.target.value)} aria-label={t("field.project")}>
+          <option value="">{copy.allProjects}</option>
           {projects.map((project) => (
             <option key={project.id} value={project.id}>{project.name}</option>
           ))}
         </select>
-        <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} aria-label="Төрөл">
-          <option value="all">Бүх төрөл</option>
-          <option value="image">Зураг</option>
+        <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} aria-label={copy.type}>
+          <option value="all">{copy.allTypes}</option>
+          <option value="image">{copy.image}</option>
           <option value="pdf">PDF</option>
-          <option value="doc">Баримт</option>
-          <option value="sheet">Хүснэгт</option>
-          <option value="video">Видео</option>
-          <option value="link">Холбоос</option>
-          <option value="other">Бусад</option>
+          <option value="doc">{copy.doc}</option>
+          <option value="sheet">{copy.sheet}</option>
+          <option value="video">{copy.video}</option>
+          <option value="link">{copy.link}</option>
+          <option value="other">{copy.other}</option>
         </select>
-        <select value={uploaderFilter} onChange={(event) => setUploaderFilter(event.target.value)} aria-label="Байршуулагч">
-          <option value="all">Бүх хүн</option>
+        <select value={uploaderFilter} onChange={(event) => setUploaderFilter(event.target.value)} aria-label={copy.uploader}>
+          <option value="all">{copy.allPeople}</option>
           {uploaders.map((name) => (
             <option key={name} value={name}>{name}</option>
           ))}
         </select>
-        <div className="mementos-view-toggle" role="group" aria-label="Харах хэлбэр">
-          <button type="button" className={view === "grid" ? "active" : ""} aria-pressed={view === "grid"} onClick={() => setView("grid")}>
+        <div className="mementos-view-toggle" role="group" aria-label={copy.view}>
+          <button type="button" className={view === "grid" ? "active" : ""} aria-label={copy.grid} aria-pressed={view === "grid"} onClick={() => setView("grid")}>
             <Grid3X3 size={16} />
           </button>
-          <button type="button" className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>
+          <button type="button" className={view === "list" ? "active" : ""} aria-label={copy.list} aria-pressed={view === "list"} onClick={() => setView("list")}>
             <List size={16} />
           </button>
         </div>
       </div>
 
-      {loading ? <div className="card empty" role="status">{mn.toast.loading}</div> : null}
+      {loading ? <div className="card empty" role="status">{t("toast.loading")}</div> : null}
       {error ? <div className="card mementos-form-error" role="alert">{error}</div> : null}
 
       {!loading && !error && view === "grid" && (
@@ -341,13 +354,13 @@ export function FilesPage() {
               <span className="muted" title={row.uploader?.name || undefined}>{row.uploader?.name || "—"}</span>
               <div className="mementos-material-actions">
                 <button type="button" className="btn ghost" onClick={() => openPreview(row)}>
-                  Урьдчилан
+                  {t("action.preview")}
                 </button>
                 <FileMenu row={row} />
               </div>
             </article>
           ))}
-          {visible.length === 0 && <div className="empty">{mn.empty.materials}</div>}
+          {visible.length === 0 && <div className="empty">{t("empty.materials")}</div>}
         </div>
       )}
 
@@ -356,11 +369,10 @@ export function FilesPage() {
           <table className="table" style={{ minWidth: 720 }}>
             <thead>
               <tr>
-                <th>{mn.field.name}</th>
-                <th>{mn.nav.projects}</th>
-                <th>Брэнд</th>
-                <th>Хэн</th>
-                <th>{mn.action.share}</th>
+                <th>{t("field.name")}</th>
+                <th>{t("nav.projects")}</th>
+                <th>{t("field.brand")}</th>
+                <th>{copy.uploader}</th>
                 <th></th>
               </tr>
             </thead>
@@ -375,55 +387,13 @@ export function FilesPage() {
                   <td className="truncate-1" title={row.project_name || undefined}>{row.project_name}</td>
                   <td className="truncate-1" title={row.brand_name || undefined}>{row.brand_name || "—"}</td>
                   <td className="truncate-1" title={row.uploader.name}>{row.uploader.name}</td>
-                  <td>
-                    {row.shared.map((user) => user.name).join(", ") || "—"}
-                    {canManage(me) &&
-                      clients.some((client) => row.brand_id && client.brand_ids.includes(row.brand_id)) && (
-                        <>
-                          <select
-                            value={pick[row.id] || ""}
-                            onChange={(event) => setPick({ ...pick, [row.id]: event.target.value })}
-                            aria-label="Харилцагч"
-                          >
-                            <option value="">Харилцагч</option>
-                            {clients
-                              .filter((client) => row.brand_id && client.brand_ids.includes(row.brand_id))
-                              .map((client) => (
-                                <option key={client.id} value={client.id}>
-                                  {client.name}
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            className="btn ghost"
-                            type="button"
-                            onClick={async () => {
-                              const userId = pick[row.id];
-                              if (!userId) {
-                                toast("Харилцагч сонгоно уу.", true);
-                                return;
-                              }
-                              try {
-                                await shareAttachment(row.id, userId);
-                                toast(mn.toast.shared);
-                                void load();
-                              } catch (err) {
-                                catchError(err, toast);
-                              }
-                            }}
-                          >
-                            {mn.action.share}
-                          </button>
-                        </>
-                      )}
-                  </td>
                   <td><FileMenu row={row} /></td>
                 </tr>
               ))}
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty">
-                    {mn.empty.materials}
+                  <td colSpan={5} className="empty">
+                    {t("empty.materials")}
                   </td>
                 </tr>
               )}
@@ -433,15 +403,15 @@ export function FilesPage() {
       )}
 
       {open && (
-        <Modal title={mn.action.addLink} onClose={() => setOpen(false)}>
+        <Modal title={t("action.addLink")} onClose={() => setOpen(false)}>
           <form onSubmit={addLink} style={{ display: "grid", gap: 10 }}>
-            <Field label={mn.field.name}>
+            <Field label={t("field.name")}>
               <input name="name" required />
             </Field>
-            <Field label={mn.field.url}>
+            <Field label={t("field.url")}>
               <input name="url" type="url" required placeholder="https://" />
             </Field>
-            <Field label={mn.field.project}>
+            <Field label={t("field.project")}>
               <select name="project_id">
                 <option value="">—</option>
                 {projects.map((project) => (
@@ -452,18 +422,18 @@ export function FilesPage() {
               </select>
             </Field>
             <button className="btn" type="submit">
-              {mn.action.save}
+              {t("action.save")}
             </button>
           </form>
         </Modal>
       )}
 
       {renameFor && (
-        <Modal title="Нэр солих" onClose={() => setRenameFor(null)}>
-          <Field label={mn.field.name}>
+        <Modal title={copy.rename} onClose={() => setRenameFor(null)}>
+          <Field label={t("field.name")}>
             <input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} required />
           </Field>
-          <button className="btn" type="button" onClick={() => void onRename()}>{mn.action.save}</button>
+          <button className="btn" type="button" onClick={() => void onRename()}>{t("action.save")}</button>
         </Modal>
       )}
 
@@ -475,14 +445,14 @@ export function FilesPage() {
             ) : (preview.mime || "").includes("pdf") ? (
               <iframe title={preview.name} src={preview.url} />
             ) : (
-              <p className="muted">Урьдчилан харах боломжгүй. Татаж авна уу.</p>
+              <p className="muted">{copy.noPreview}</p>
             )}
             <button
               className="btn"
               type="button"
               onClick={() => downloadAttachment(preview.id, preview.name).catch((err) => catchError(err, toast))}
             >
-              {mn.action.download}
+              {t("action.download")}
             </button>
           </div>
         </Modal>

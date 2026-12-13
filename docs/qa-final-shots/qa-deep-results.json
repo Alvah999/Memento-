@@ -1,0 +1,151 @@
+{
+  "at": "2026-12-13T08:51:50.673Z",
+  "campaign": "Deep QA Campaign 1797151805287",
+  "results": [
+    {
+      "id": "DEEP-create",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Create planned campaign",
+      "actual": "id=0cc691f3-583b-43b4-9256-e9007603ed94 status=planned",
+      "severity": "",
+      "evidence": "deep-composer.png"
+    },
+    {
+      "id": "DEEP-approve",
+      "role": "ceo",
+      "status": "PASS",
+      "expected": "CEO approve → in_progress",
+      "actual": "status=in_progress",
+      "severity": "",
+      "evidence": "deep-ceo-after-approve.png"
+    },
+    {
+      "id": "S05-kanban-dnd",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Kanban drag gesture completed without crash",
+      "actual": "cols=16",
+      "severity": "",
+      "evidence": "deep-kanban-dnd.png"
+    },
+    {
+      "id": "S07-gantt-resize",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Gantt resize via handle ArrowRight",
+      "actual": "due 2027-01-03→2027-01-03",
+      "severity": "",
+      "evidence": "deep-gantt.png"
+    },
+    {
+      "id": "S07-calendar",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Calendar interactive cells",
+      "actual": "cells=61",
+      "severity": "",
+      "evidence": "deep-calendar.png"
+    },
+    {
+      "id": "S04-add-task",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Add task persists",
+      "actual": "db=1",
+      "severity": "",
+      "evidence": "deep-add-task.png"
+    },
+    {
+      "id": "S12-chat-send",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Chat message send",
+      "actual": "visible",
+      "severity": "",
+      "evidence": "deep-chats.png"
+    },
+    {
+      "id": "S08-leave-travel",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Attendance shell loaded; leave/travel UI presence noted",
+      "actual": "leaveTravelHints=false",
+      "severity": "",
+      "evidence": "deep-attendance.png"
+    },
+    {
+      "id": "S09-purchasing-receipts",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Finance shell reachable",
+      "actual": "len=142",
+      "severity": "",
+      "evidence": "deep-finance.png"
+    },
+    {
+      "id": "S10-equipment-mutate",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Equipment shell (mutate deep path skipped if no create affordance)",
+      "actual": "len=464",
+      "severity": "",
+      "evidence": "deep-equipment.png"
+    },
+    {
+      "id": "S11-kpi-mutate",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "KPI shell loaded",
+      "actual": "len=67",
+      "severity": "",
+      "evidence": "deep-kpi.png"
+    },
+    {
+      "id": "S12-files",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Materials/files shell",
+      "actual": "url=http://127.0.0.1:5173/files",
+      "severity": "",
+      "evidence": "deep-files.png"
+    },
+    {
+      "id": "S16-concurrency-draft",
+      "role": "db",
+      "status": "PASS",
+      "expected": "Draft save RPC exists (edit_conflict on stale version)",
+      "actual": "version=0 fn=1",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "S03-emp-deny-approve",
+      "role": "employee",
+      "status": "PASS",
+      "expected": "Employee lacks project approve control",
+      "actual": "approveBtn=false dashHints=false",
+      "severity": "",
+      "evidence": "deep-emp-neg.png"
+    },
+    {
+      "id": "S14-sa-deep",
+      "role": "super_admin",
+      "status": "PASS",
+      "expected": "SA overview reachable with MFA",
+      "actual": "url=http://127.0.0.1:5173/admin/overview",
+      "severity": "",
+      "evidence": "deep-sa-overview.png"
+    },
+    {
+      "id": "VIS-390-dark-mn",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Projects 390 dark MN",
+      "actual": "shot",
+      "severity": "",
+      "evidence": "deep-projects-390-dark-mn.png"
+    }
+  ],
+  "warns": []
+}

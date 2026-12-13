@@ -20,12 +20,12 @@ Seoul project is left untouched. Hosting is Vercel-only (Cloudflare removed).
 ## Run
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r backend/requirements.txt
-.venv/bin/python backend/manage.py migrate
-.venv/bin/python backend/manage.py seed_demo
+python3 -m venv backend/.venv
+backend/.venv/bin/pip install -r backend/requirements.txt
+backend/.venv/bin/python backend/manage.py migrate
+backend/.venv/bin/python backend/manage.py seed_demo
 npm install --prefix frontend
-.venv/bin/python backend/manage.py runserver 127.0.0.1:8000
+backend/.venv/bin/python backend/manage.py runserver 127.0.0.1:8000
 npm run dev --prefix frontend
 ```
 

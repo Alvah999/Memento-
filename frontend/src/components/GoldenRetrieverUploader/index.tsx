@@ -11,9 +11,11 @@ import {
 } from "react";
 import { FileText, Trash2, Upload, UploadCloud, X } from "lucide-react";
 import { ApiError } from "../../api";
+import { useLocale } from "../../lib/i18n";
+import { dataBackend } from "../../lib/supabase/client";
 import { DogCharacter } from "./DogCharacter";
 import { SteakMark, steakScaleForSize } from "./SteakMark";
-import type { DogMood, Point, QueueItem } from "./types";
+import type { DogMood, Point, QueueItem, RetrieverRig } from "./types";
 import { fileKey, formatBytes, uploadAttachmentWithProgress, type UploadResult } from "./uploadApi";
 import "./styles.css";
 
@@ -23,6 +25,16 @@ type Props = {
   onToast?: (text: string, bad?: boolean) => void;
   projectId?: string | null;
   compact?: boolean;
+  rig?: RetrieverRig;
+};
+
+const uploadLabels = {
+  en: { choose: "Choose files", upload: "Upload", cancel: "Cancel upload", retry: "Retry upload", uploading: "Uploading",
+    done: "Uploaded", cancelled: "Upload cancelled", failure: "Upload failed", duplicate: "This file is already queued.",
+    remove: "Remove", clear: "Clear queue", name: "Name", add: "Add files", throw: "Aim with arrow keys and press Enter to upload" },
+  mn: { choose: "Файл сонгох", upload: "Байршуулах", cancel: "Байршуулалтыг цуцлах", retry: "Дахин байршуулах", uploading: "Байршуулж байна",
+    done: "Байршуулсан", cancelled: "Байршуулалтыг цуцалсан", failure: "Байршуулахад алдаа гарлаа", duplicate: "Энэ файл аль хэдийн жагсаалтад байна.",
+    remove: "Хасах", clear: "Бүгдийг хасах", name: "Нэр", add: "Файл нэмэх", throw: "Сумтай товчоор чиглүүлж Enter дарж байршуулна" },
 };
 
 const STAGE = { w: 520, h: 380 };
@@ -41,7 +53,10 @@ function moodFromQueue(count: number, hasActive: boolean): DogMood {
   return "hungry";
 }
 
-export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectId = null, compact = false }: Props) {
+export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectId = null, compact = false, rig }: Props) {
+  const { locale } = useLocale();
+  const copy = uploadLabels[locale];
+  const reportsBytes = dataBackend() === "django";
   const uid = useId().replace(/:/g, "");
   const inputRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<SVGSVGElement>(null);
@@ -49,6 +64,8 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
   const busyRef = useRef(false);
   const moodRef = useRef<DogMood>("sleeping");
   const reduced = useRef(prefersReducedMotion());
+  const transfer = useRef<AbortController>();
+  const mounted = useRef(true);
 
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -60,6 +77,10 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
   const [dragging, setDragging] = useState(false);
   const [look, setLook] = useState({ x: 0, y: 0 });
   const [showFolderCheck, setShowFolderCheck] = useState(false);
+  const [status, setStatus] = useState<"cancelled" | "failure" | "done" | "">("");
+  const [rigFailed, setRigFailed] = useState(false);
+  const [stageVisible, setStageVisible] = useState(!document.hidden);
+  const [systemReduced, setSystemReduced] = useState(prefersReducedMotion);
 
   const active = queue.find((item) => item.key === activeKey) || queue[0] || null;
 
@@ -145,7 +166,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
       for (const file of list) {
         const key = fileKey(file);
         if (existing.has(key)) {
-          onToast?.("Энэ файл аль хэдийн жагсаалтад байна.", true);
+          onToast?.(copy.duplicate, true);
           continue;
         }
         existing.add(key);
@@ -183,7 +204,10 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
   }
 
   async function runUpload(item: QueueItem) {
+    const controller = new AbortController();
+    transfer.current = controller;
     busyRef.current = true;
+    setStatus("");
     setShowFolderCheck(false);
     setProgress(0);
     setMoodSafe("chewing");
@@ -191,48 +215,54 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
       const result = await uploadAttachmentWithProgress(item.file, {
         name: item.name.trim() || item.file.name,
         projectId,
-        onProgress: setProgress,
+        signal: controller.signal,
+        onProgress: (percent) => { if (mounted.current && reportsBytes) setProgress(Math.min(99, percent)); },
       });
+      if (!mounted.current) return;
+      transfer.current = undefined;
       setProgress(100);
       setMoodSafe("success");
       setShowFolderCheck(true);
-      onToast?.("Орлоо");
+      setStatus("done");
+      onToast?.(copy.done);
       onUploaded(result);
 
       await wait(reduced.current ? 200 : 900);
-      setQueue((prev) => {
-        const next = prev.filter((row) => row.key !== item.key);
-        const following = next[0] || null;
-        setActiveKey(following?.key || null);
-        if (following) {
-          setMoodSafe(moodFromQueue(next.length, true));
-          setShowFolderCheck(false);
-          setProgress(0);
-          resetSteak();
-          busyRef.current = false;
-        } else {
-          setMoodSafe("satisfied");
-          busyRef.current = false;
-          window.setTimeout(() => {
-            if (moodRef.current === "satisfied") {
-              setMoodSafe("sleeping");
-              setShowFolderCheck(false);
-              setProgress(0);
-            }
-          }, reduced.current ? 400 : 1600);
-        }
-        return next;
-      });
+      if (!mounted.current) return;
+      const next = queue.filter((row) => row.key !== item.key);
+      setActiveKey(next[0]?.key || null);
+      setQueue((rows) => rows.filter((row) => row.key !== item.key));
+      setMoodSafe(next.length ? moodFromQueue(next.length, true) : "satisfied");
+      if (next.length) { setShowFolderCheck(false); resetSteak(); }
+      setProgress(0);
     } catch (error) {
-      busyRef.current = false;
-      setMoodSafe("disappointed");
-      const message = error instanceof ApiError ? error.message : "Алдаа гарлаа.";
-      onError?.(message);
-      onToast?.(message, true);
-      await wait(reduced.current ? 200 : 700);
-      setMoodSafe(moodFromQueue(queue.length, true));
+      if (!mounted.current) return;
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+        setStatus("cancelled");
+        setMoodSafe(moodFromQueue(queue.length, true));
+      } else {
+        setStatus("failure");
+        setMoodSafe("disappointed");
+        const message = error instanceof ApiError ? error.message : copy.failure;
+        onError?.(message);
+        onToast?.(message, true);
+      }
+      setProgress(0);
       resetSteak();
+    } finally {
+      transfer.current = undefined;
+      busyRef.current = false;
     }
+  }
+
+  function cancelUpload() {
+    if (transfer.current) { transfer.current.abort(); return; }
+    if (moodRef.current !== "catching") return;
+    clearRaf();
+    busyRef.current = false;
+    setStatus("cancelled");
+    setMoodSafe(moodFromQueue(queue.length, Boolean(active)));
+    resetSteak();
   }
 
   function animateThrow(from: Point, to: Point, onDone: (hit: boolean) => void) {
@@ -386,22 +416,38 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
   async function directUpload() {
     if (!active || busyRef.current) return;
     setDragging(false);
-    if (reduced.current) {
-      await runUpload(active);
-      return;
-    }
-    busyRef.current = true;
-    setMoodSafe("catching");
-    animateThrow({ ...steak }, MOUTH, () => {
-      setSteak(MOUTH);
-      void runUpload(active);
-    });
+    await runUpload(active);
   }
 
-  useEffect(() => () => clearRaf(), [clearRaf]);
+  useEffect(() => {
+    mounted.current = true;
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const onMotion = () => {
+      reduced.current = media.matches;
+      setSystemReduced(media.matches);
+    };
+    let inViewport = true;
+    const onVisibility = () => setStageVisible(!document.hidden && inViewport);
+    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(([entry]) => {
+      inViewport = entry.isIntersecting;
+      onVisibility();
+    }) : undefined;
+    if (stageRef.current) observer?.observe(stageRef.current);
+    media.addEventListener("change", onMotion);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      mounted.current = false;
+      transfer.current?.abort();
+      clearRaf();
+      observer?.disconnect();
+      media.removeEventListener("change", onMotion);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [clearRaf]);
 
   const isBusy =
-    mood === "catching" || mood === "chewing" || mood === "success" || mood === "disappointed" || busyRef.current;
+    mood === "catching" || mood === "chewing" || mood === "success";
+  const uploadAction = status === "failure" ? copy.retry : copy.upload;
 
   return (
     <div className={`gr-uploader${compact ? " is-compact" : ""}`} aria-busy={isBusy}>
@@ -420,17 +466,19 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
       <aside className="gr-controls">
         <div className="gr-controls-top">
           <div className="gr-heading">
-            <h2>Файл сонгох</h2>
+            <h2>{copy.choose}</h2>
+            {mood === "catching" || mood === "chewing" ? <button type="button" className="btn ghost"
+              onClick={cancelUpload}>{copy.cancel}</button> :
             <button
               type="button"
               className="btn ghost icon-only gr-direct"
-              aria-label="Байршуулах"
-              title="Байршуулах"
+              aria-label={uploadAction}
+              title={uploadAction}
               disabled={!active || isBusy}
               onClick={() => void directUpload()}
             >
               <Upload size={16} strokeWidth={1.9} />
-            </button>
+            </button>}
           </div>
 
           {!queue.length ? (
@@ -438,7 +486,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
               className={`gr-drop${dragOver ? " is-dragover" : ""}`}
               role="button"
               tabIndex={0}
-              aria-label="Файл сонгох"
+              aria-label={copy.choose}
               onClick={() => !isBusy && inputRef.current?.click()}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
@@ -457,7 +505,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
               <span className="gr-drop-icon" aria-hidden="true">
                 <UploadCloud size={22} strokeWidth={1.8} />
               </span>
-              <strong>Файл сонгох</strong>
+              <strong>{copy.choose}</strong>
             </div>
           ) : (
             <ul className="gr-queue">
@@ -480,7 +528,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
                   <button
                     type="button"
                     className="btn ghost icon-only"
-                    aria-label="Хасах"
+                    aria-label={copy.remove}
                     disabled={isBusy}
                     onClick={() => removeItem(item.key)}
                   >
@@ -493,7 +541,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
 
           {active ? (
             <label className="field">
-              <span>Нэр</span>
+              <span>{copy.name}</span>
               <input
                 value={active.name}
                 disabled={isBusy}
@@ -507,7 +555,7 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
 
           {queue.length > 0 ? (
             <div className="gr-queue-actions">
-              <button type="button" className="btn ghost" disabled={isBusy} onClick={() => inputRef.current?.click()}>
+              <button type="button" className="btn ghost" aria-label={copy.add} disabled={isBusy} onClick={() => inputRef.current?.click()}>
                 +
               </button>
               <button
@@ -515,25 +563,25 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
                 className="btn ghost gr-bulk-delete"
                 disabled={isBusy}
                 onClick={clearQueue}
-                aria-label="Бүгдийг хасах"
-                title="Бүгдийг хасах"
+                aria-label={copy.clear}
+                title={copy.clear}
               >
                 <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>Бүгдийг хасах</span>
+                <span>{copy.clear}</span>
               </button>
             </div>
           ) : null}
         </div>
       </aside>
 
-      <section className="gr-arena" aria-label="Файл сонгох">
+      <section className="gr-arena" aria-label={copy.choose} data-motion-paused={!stageVisible}>
         <svg
           ref={stageRef}
           className="gr-stage"
           viewBox={`0 0 ${STAGE.w} ${STAGE.h}`}
-          role="application"
+          role="group"
           tabIndex={0}
-          aria-label="Стейкийг чирээд нохой руу шидэх"
+          aria-label={copy.throw}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -543,13 +591,16 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
           <rect width={STAGE.w} height={STAGE.h} rx="16" fill="#FFFFFF" />
           <rect x="12" y="12" width={STAGE.w - 24} height={STAGE.h - 24} rx="14" fill="#F8F6FF" stroke="#EFECF7" />
 
-          <DogCharacter
+          {rig && !rigFailed ? <foreignObject x={165} y={124} width={190} height={195} aria-hidden="true">
+            <rig.Renderer asset={rig.asset} pose={mood} lookX={look.x} lookY={look.y} progress={progress}
+              paused={!stageVisible || systemReduced} onUnavailable={() => setRigFailed(true)} />
+          </foreignObject> : <DogCharacter
             mood={mood}
             lookX={look.x}
             lookY={look.y}
             progress={progress}
             showFolderCheck={showFolderCheck}
-          />
+          />}
 
           {active ? (
             <SteakMark
@@ -561,11 +612,9 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
             />
           ) : null}
         </svg>
-        <div className="gr-arena-footer" aria-live="polite">
-          <span className="gr-visually-hidden">
-            {mood === "chewing" ? `Байршуулж байна ${Math.round(progress)}%` : mood}
-          </span>
-          {mood === "chewing" ? <span className="gr-percent">{Math.round(progress)}%</span> : <span />}
+        <div className="gr-arena-footer">
+          <span role="status">{mood === "chewing" ? copy.uploading : status && copy[status]}</span>
+          {mood === "chewing" && reportsBytes && <span className="gr-percent">{Math.round(progress)}%</span>}
         </div>
       </section>
     </div>

@@ -5,6 +5,7 @@ import { dataBackend } from "./lib/supabase/client";
 import {
   ensureSessionMfa,
   MfaSessionPendingError,
+  sessionMfaRequiredAtLogin,
   supabaseMfaPrepareGate,
   supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
@@ -13,10 +14,15 @@ import {
 import { registerSessionMfaElevator } from "./lib/supabase/mfaAssurance";
 import {
   Briefcase,
-  Building2,
-  ChevronDown,
+  Clock3,
+  BarChart3,
+  CalendarDays,
+  History,
+  Trash2,
+  Wallet,
+  Wrench,
   ClipboardCheck,
-  FileBarChart2,
+  FolderOpen,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -36,7 +42,7 @@ import {
   signOut,
   subscribeAuth,
 } from "./lib/auth";
-import { globalSearch } from "./lib/data";
+import { globalSearch, listNotifications } from "./lib/data";
 import { mn, roleLabel } from "./lib/mn";
 import { useT } from "./lib/i18n";
 import { BrandProvider, BrandSwitcher, BrandCreateButton } from "./brand";
@@ -53,13 +59,15 @@ import { CalendarPage } from "./pages/Calendar";
 import { ChatsPage } from "./pages/Chats";
 import { FilesPage } from "./pages/Files";
 import { PeoplePage } from "./pages/People";
+import { EquipmentPage } from "./pages/Equipment";
+import { AttendancePage, KpiPage } from "./pages/Attendance";
 import { FinancePage } from "./pages/Finance";
 import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
+import { AuditHistoryPage, MaterialTrashPage } from "./pages/WorkspaceHistory";
 import { AdminConsole } from "./pages/admin/AdminConsole";
 import { NotificationsPage } from "./pages/Notifications";
-import { PortalPage } from "./pages/Portal";
-import { canDecideApprovals, canManage, canSeeReports, isInternal } from "./lib/authz";
+import { canDecideApprovals, isCeoEquivalent, isInternal } from "./lib/authz";
 import { CrmPage } from "./pages/Crm";
 
 type NavItem = { path: string; label: string; shortLabel?: string; icon: LucideIcon; end?: boolean };
@@ -73,39 +81,37 @@ type NavDef = {
   visible?: (me: Me) => boolean;
 };
 
-/** Workspace primaries — Materials stay inside projects, not the sidebar. */
-
+const HOME_NAV: NavDef = { path: "/", labelKey: "nav.dashboard", shortLabelKey: "nav.home", icon: LayoutDashboard, end: true };
 const WORKSPACE_NAV: NavDef[] = [
-  { path: "/", labelKey: "nav.dashboard", shortLabelKey: "nav.home", icon: LayoutDashboard, end: true },
-  { path: "/projects", labelKey: "nav.projects", shortLabelKey: "nav.projectsShort", icon: Briefcase },
-  { path: "/chats", labelKey: "nav.chats", shortLabelKey: "nav.chat", icon: MessageSquare },
+  { path: "/projects", labelKey: "nav.projectWork", shortLabelKey: "nav.projectsShort", icon: Briefcase },
+  { path: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
+  { path: "/chats", labelKey: "nav.chat", icon: MessageSquare },
+  { path: "/files", labelKey: "nav.materials", icon: FolderOpen },
+];
+const OPS_NAV: NavDef[] = [
+  { path: "/finance", labelKey: "nav.finance", icon: Wallet, visible: (me) => me.permissions.finance },
+  { path: "/equipment", labelKey: "nav.equipment", icon: Wrench, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
 ];
 
-/** Management section — collapsible, permission-aware. */
-const MANAGEMENT_NAV: NavDef[] = [
-  {
-    path: "/admin/overview",
-    labelKey: "nav.adminControl",
-    icon: Shield,
-    visible: (me) => me.role === "super_admin",
-  },
-  {
-    path: "/people",
-    labelKey: "nav.teamMembers",
-    icon: Users,
-    visible: (me) => canManage(me) || isInternal(me),
-  },
-  {
-    path: "/reports",
-    labelKey: "nav.reports",
-    icon: FileBarChart2,
-    visible: (me) => canSeeReports(me),
-  },
+const TEAM_NAV: NavDef[] = [
+  { path: "/people", labelKey: "nav.people", icon: Users, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
+  { path: "/attendance", labelKey: "nav.attendance", icon: Clock3, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
+  { path: "/kpi", labelKey: "nav.kpi", icon: BarChart3, visible: (me) => isInternal(me) && dataBackend() === "supabase" },
+];
+
+const ADMIN_NAV: NavDef = {
+  path: "/admin/overview", labelKey: "nav.adminControl", icon: Shield,
+  visible: (me) => me.role === "super_admin" && dataBackend() === "supabase",
+};
+const SETTINGS_NAV: NavDef[] = [
   {
     path: "/settings",
-    labelKey: "nav.settings",
+    labelKey: "nav.configuration",
     icon: SettingsIcon,
+    end: true,
   },
+  { path: "/settings/trash", labelKey: "nav.trash", icon: Trash2, visible: () => dataBackend() === "supabase" },
+  { path: "/settings/audit", labelKey: "nav.auditHistory", icon: History, visible: (me) => me.permissions.audit },
 ];
 
 type Toast = { text: string; bad?: boolean } | null;
@@ -164,7 +170,6 @@ export function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
-          <Route path="/portal/*" element={<Guard client><PortalPage /></Guard>} />
           <Route path="/admin/*" element={<Guard><AdminConsole /></Guard>} />
           <Route path="/control/*" element={<ControlToAdminRedirect />} />
           <Route path="/*" element={<Guard><Shell /></Guard>} />
@@ -182,12 +187,14 @@ function ControlToAdminRedirect() {
   return <Navigate to={`/admin/${rest}${search}${hash}`} replace />;
 }
 
-function Guard({ children, client = false }: { children: ReactNode; client?: boolean }) {
+function Guard({ children }: { children: ReactNode }) {
   const { me, refresh, toast } = useApp();
   const t = useT();
+  const isClient = me?.permissions.client ?? false;
   const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaCheckFailed, setMfaCheckFailed] = useState(false);
   /** Block workspace until session AAL2 is confirmed — prevents aal1 race on first paint. */
   const [mfaReady, setMfaReady] = useState(() => dataBackend() !== "supabase");
   const elevatorsRef = useRef<{
@@ -196,29 +203,38 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
   }>({ resolve: null, reject: null });
 
   useEffect(() => {
-    if (!me || dataBackend() !== "supabase") {
+    setMfaCheckFailed(false);
+    if (!me || isClient || dataBackend() !== "supabase") {
       setMfaGate(null);
       setMfaReady(true);
       registerSessionMfaElevator(null);
       return;
     }
+    const requireLoginMfa = sessionMfaRequiredAtLogin(me);
     let cancelled = false;
-    setMfaReady(false);
-    void ensureSessionMfa(me)
-      .then(() => {
-        if (cancelled) return;
-        setMfaGate(null);
-        setMfaReady(true);
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (error instanceof MfaSessionPendingError) {
-          setMfaGate(error.gate);
-          setMfaReady(false);
-          return;
-        }
-        setMfaReady(true);
-      });
+    if (!requireLoginMfa) {
+      // Local ordinary staff: workspace at AAL1; privileged RPCs still elevate.
+      setMfaGate(null);
+      setMfaReady(true);
+    } else {
+      setMfaReady(false);
+      void ensureSessionMfa(me)
+        .then(() => {
+          if (cancelled) return;
+          setMfaGate(null);
+          setMfaReady(true);
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          if (error instanceof MfaSessionPendingError) {
+            setMfaGate(error.gate);
+            setMfaReady(false);
+            return;
+          }
+          setMfaCheckFailed(true);
+          catchError(error, toast);
+        });
+    }
 
     registerSessionMfaElevator(async () => {
       const gate = await supabaseMfaPrepareGate();
@@ -238,7 +254,7 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
       elevatorsRef.current = { resolve: null, reject: null };
       pending?.(new ApiError(403, "MFA verification cancelled.", "mfa_required"));
     };
-  }, [me?.id, me?.role]);
+  }, [me?.id, me?.role, isClient]);
 
   async function completeSessionMfa() {
     if (!mfaGate) return;
@@ -269,6 +285,11 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
     reject?.(new ApiError(403, "MFA verification cancelled.", "mfa_required"));
     setMfaGate(null);
     setMfaCode("");
+    // Local ordinary staff: cancel privileged step-up without destroying the AAL1 workspace session.
+    if (me && !sessionMfaRequiredAtLogin(me)) {
+      setMfaReady(true);
+      return;
+    }
     setMfaReady(false);
     await signOut().catch(() => undefined);
     await refresh().catch(() => undefined);
@@ -276,7 +297,8 @@ function Guard({ children, client = false }: { children: ReactNode; client?: boo
 
   if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
   if (!me) return <Navigate to="/login" replace />;
-  if (!client && me.permissions.client) return <Navigate to="/portal" replace />;
+  if (isClient) return <Navigate to="/login" replace />;
+  if (mfaCheckFailed) return <Navigate to="/login" replace />;
   return (
     <>
       {mfaGate && (
@@ -313,24 +335,18 @@ function mapNav(defs: NavDef[], me: Me, t: (key: string) => string): NavItem[] {
 }
 
 function Shell() {
-  const { me, refresh } = useApp();
+  const { me, refresh, toast } = useApp();
   const t = useT();
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
+  const [searchState, setSearchState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [unread, setUnread] = useState(0);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try { return window.localStorage.getItem("mementos.sidebar.collapsed") === "1"; }
     catch { return false; }
-  });
-  const [mgmtOpen, setMgmtOpen] = useState<boolean>(() => {
-    try {
-      const saved = window.localStorage.getItem("mementos.nav.management");
-      if (saved === "0") return false;
-      if (saved === "1") return true;
-    } catch { /* Private session. */ }
-    return false;
   });
 
   function toggleCollapsed() {
@@ -342,40 +358,73 @@ function Shell() {
     });
   }
 
-  function toggleManagement() {
-    setMgmtOpen((current) => {
-      const next = !current;
-      try { window.localStorage.setItem("mementos.nav.management", next ? "1" : "0"); }
-      catch { /* Storage may be disabled. */ }
-      return next;
-    });
-  }
-
   useEffect(() => {
     setDrawerOpen(false);
+    setQ("");
+    setHits([]);
+    setSearchState("idle");
   }, [location.pathname]);
 
-  if (!me) return null;
+  useEffect(() => {
+    const query = q.trim();
+    if (query.length < 2) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await globalSearch(query);
+        if (!active) return;
+        setHits([
+          ...data.brands.map((row) => ({ ...row, kind: "brand" })),
+          ...data.projects.map((row) => ({ ...row, kind: "project" })),
+          ...data.tasks.map((row) => ({ ...row, kind: "task" })),
+        ]);
+        setSearchState("ready");
+      } catch {
+        if (active) setSearchState("error");
+      }
+    }, 200);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [q]);
 
-  const workspace = mapNav(WORKSPACE_NAV, me, t);
-  const management = mapNav(MANAGEMENT_NAV, me, t);
-  const mgmtActive = management.some((item) =>
-    item.path === "/" ? location.pathname === "/" : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`),
-  );
-  const iconOnly = collapsed;
-
-  async function onSearch(value: string) {
-    setQ(value);
-    if (value.trim().length < 2) {
-      setHits([]);
-      return;
+  useEffect(() => {
+    let active = true;
+    let latest = 0;
+    async function loadUnread() {
+      const request = ++latest;
+      try {
+        const result = await listNotifications();
+        if (active && request === latest) setUnread(result.unread);
+      } catch {
+        // Keep the last confirmed count through temporary failures.
+      }
     }
-    const data = await globalSearch(value);
-    setHits([
-      ...data.brands.map((row) => ({ ...row, kind: "brand" })),
-      ...data.projects.map((row) => ({ ...row, kind: "project" })),
-      ...data.tasks.map((row) => ({ ...row, kind: "task" })),
-    ]);
+    void loadUnread();
+    const interval = window.setInterval(loadUnread, 30000);
+    window.addEventListener("focus", loadUnread);
+    window.addEventListener("mementos:notifications-read", loadUnread);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", loadUnread);
+      window.removeEventListener("mementos:notifications-read", loadUnread);
+    };
+  }, [me?.id, location.pathname]);
+
+  if (!me) return null;
+  const [home] = mapNav([HOME_NAV], me, t);
+  const workspace = mapNav(WORKSPACE_NAV, me, t);
+  const ops = mapNav(OPS_NAV, me, t);
+  const team = mapNav(TEAM_NAV, me, t);
+  const [configuration, ...history] = mapNav(SETTINGS_NAV, me, t);
+  const [admin] = mapNav([ADMIN_NAV], me, t);
+
+  function onSearch(value: string) {
+    setQ(value);
+    setHits([]);
+    setSearchState(value.trim().length >= 2 ? "loading" : "idle");
   }
 
   function renderLink(item: NavItem) {
@@ -399,10 +448,9 @@ function Shell() {
   }
 
   const bottomItems: NavItem[] = [
-    ...workspace,
-    ...(management.length
-      ? [{ path: management[0].path, label: t("nav.management"), shortLabel: t("nav.management"), icon: Building2 }]
-      : []),
+    home,
+    ...workspace.filter((item) => item.path !== "/calendar"),
+    configuration,
   ];
 
   return (
@@ -440,38 +488,27 @@ function Shell() {
           </div>
           <div className="mementos-brand-tools">
             <BrandSwitcher />
-            {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
+            {isCeoEquivalent(me) && <BrandCreateButton />}
           </div>
         </div>
 
-        <nav aria-label={t("nav.workspace")}>
-          <p className="nav-section-label">{t("nav.workspace")}</p>
-          {workspace.map((item) => renderLink(item))}
+        <nav aria-label={t("nav.menu")}>
+          {[
+            { title: t("nav.home"), items: [home] },
+            { title: t("nav.workspace"), items: workspace },
+            { title: t("nav.ops"), items: ops },
+            { title: t("nav.teamGroup"), items: team },
+          ].filter(({ items }) => items.length > 0).map(({ title, items }) => (
+            <div className="workspace-nav-group" key={title} role="group" aria-label={title}>
+              {items.map(renderLink)}
+            </div>
+          ))}
+          {admin && <div className="workspace-nav-group">{renderLink(admin)}</div>}
         </nav>
 
-        {management.length > 0 && (
-          <div className={`nav-group${mgmtOpen || mgmtActive ? " open" : ""}`}>
-            <button
-              type="button"
-              className={`nav-group-toggle${mgmtActive ? " active" : ""}`}
-              aria-expanded={mgmtOpen || mgmtActive}
-              aria-label={t("nav.management")}
-              onClick={toggleManagement}
-              title={t("nav.management")}
-            >
-              <span className="nav-label">
-                <Building2 size={16} strokeWidth={1.9} aria-hidden="true" />
-                <span className="nav-text">{t("nav.management")}</span>
-              </span>
-              <ChevronDown size={16} className="nav-chevron" aria-hidden="true" />
-            </button>
-            {(mgmtOpen || mgmtActive) && (
-              <div className="nav-group-panel" role="group" aria-label={t("nav.management")}>
-                {management.map((item) => renderLink(item))}
-              </div>
-            )}
-          </div>
-        )}
+        <nav className="workspace-nav-settings" aria-label={t("nav.settings")}>
+          {[configuration, ...history].map(renderLink)}
+        </nav>
 
         <div className="mementos-account" title={t("nav.account")}>
           <div className="mementos-avatar" aria-hidden="true">{me.name.trim().slice(0, 1).toUpperCase()}</div>
@@ -485,9 +522,13 @@ function Shell() {
             aria-label={t("nav.logout")}
             title={t("nav.logout")}
             onClick={async () => {
-              await signOut();
-              await refresh();
-              navigate("/login");
+              try {
+                await signOut();
+                await refresh();
+                navigate("/login", { replace: true });
+              } catch (error) {
+                catchError(error, toast);
+              }
             }}
           >
             <LogOut size={17} />
@@ -506,28 +547,34 @@ function Shell() {
           </button>
           <div className="top-brand-tools" aria-label={t("nav.brand")}>
             <BrandSwitcher />
-            {(me.role === "super_admin" || me.role === "ceo") && <BrandCreateButton />}
+            {isCeoEquivalent(me) && <BrandCreateButton />}
           </div>
           <div className="top-search">
             <input
               className="search"
               placeholder={t("nav.search")}
               aria-label={t("nav.search")}
+              maxLength={120}
               value={q}
               onChange={(event) => onSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") onSearch("");
+              }}
             />
-            {hits.length > 0 && (
-              <div className="card search-hits" role="listbox">
+            {searchState !== "idle" && (
+              <div className="card search-hits" aria-label={t("nav.search")}>
+                {searchState === "loading" && <p role="status">{t("toast.loading")}</p>}
+                {searchState === "error" && <p role="alert">{t("nav.searchError")}</p>}
+                {searchState === "ready" && hits.length === 0 && <p role="status">{t("nav.searchEmpty")}</p>}
                 {hits.map((hit) => (
                   <button
                     key={hit.kind + hit.id}
                     className="btn ghost"
                     style={{ width: "100%", textAlign: "left" }}
                     onClick={() => {
-                      setHits([]);
-                      setQ("");
+                      onSearch("");
                       if (hit.kind === "brand") navigate(`/brands/${hit.id}`);
-                      if (hit.kind === "project") navigate(`/projects/${hit.id}`);
+                      if (hit.kind === "project") navigate(`/projects?project=${hit.id}`);
                       if (hit.kind === "task") navigate(`/tasks?task=${hit.id}`);
                     }}
                   >
@@ -541,12 +588,13 @@ function Shell() {
             <LanguageSwitcher />
             <AppearanceSwitcher />
             {canDecideApprovals(me) && (
-              <NavLink to="/approvals" className="top-icon" title={t("nav.admin")} aria-label={t("nav.admin")}>
+              <NavLink to="/approvals" className="top-icon" title={t("nav.approvals")} aria-label={t("nav.approvals")}>
                 <ClipboardCheck size={18} strokeWidth={1.9} />
               </NavLink>
             )}
-            <NavLink to="/notifications" className="top-icon" title={t("nav.notifications")} aria-label={t("nav.notifications")}>
+            <NavLink to="/notifications" className="top-icon notification-indicator" title={t("nav.notifications")} aria-label={unread ? `${t("nav.notifications")} (${unread})` : t("nav.notifications")}>
               <Bell size={18} strokeWidth={1.9} />
+              {unread > 0 && <span className="notification-badge" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
             </NavLink>
             <div className="who">
               <strong>{me.name}</strong>
@@ -566,11 +614,18 @@ function Shell() {
           <Route path="/chats" element={<ChatsPage />} />
           <Route path="/files" element={<FilesPage />} />
           <Route path="/crm" element={<CrmPage />} />
-          <Route path="/people" element={<PeoplePage />} />
+          {dataBackend() === "supabase" && <>
+            <Route path="/people" element={<PeoplePage />} />
+            <Route path="/equipment" element={<EquipmentPage />} />
+            <Route path="/attendance" element={<AttendancePage />} />
+            <Route path="/kpi" element={<KpiPage />} />
+          </>}
           <Route path="/finance" element={<FinancePage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          {dataBackend() === "supabase" && <Route path="/settings/trash" element={<MaterialTrashPage />} />}
+          <Route path="/settings/audit" element={me.permissions.audit ? <AuditHistoryPage /> : <ForbiddenPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </section>
@@ -581,8 +636,7 @@ function Shell() {
           const active =
             item.path === "/"
               ? location.pathname === "/"
-              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`)
-                || (item.label === t("nav.management") && mgmtActive);
+              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
           return (
             <NavLink
               key={`bottom-${item.path}`}
@@ -599,6 +653,11 @@ function Shell() {
       </nav>
     </div>
   );
+}
+
+function ForbiddenPage() {
+  const t = useT();
+  return <div className="page"><p className="card" role="alert">{t("nav.forbidden")}</p></div>;
 }
 
 export function catchError(error: unknown, toast: (text: string, bad?: boolean) => void) {

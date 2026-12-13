@@ -1,14 +1,15 @@
 import hashlib
 import io
+import json
 import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q, Sum
+from django.db.models import Max, Q, Sum
 from django.http import FileResponse, HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -76,6 +77,7 @@ from .models import (
     Project,
     ProjectFinance,
     ProjectMember,
+    ProjectIntakeDraft,
     ReadCursor,
     RegistrationRequest,
     Task,
@@ -191,6 +193,8 @@ def project_payload(project, membership, detailed=False):
 def task_payload(task):
     return {
         "id": str(task.id),
+        "parent_id": str(task.parent_id) if task.parent_id else None,
+        "sort_order": task.sort_order,
         "title": task.title,
         "description": task.description,
         "status": task.status,
@@ -199,7 +203,10 @@ def task_payload(task):
         "due_date": task.due_date.isoformat(),
         "estimated_hours": str(task.estimated_hours),
         "overdue": is_overdue(task),
-        "project": {"id": str(task.project_id), "name": task.project.name, "brand": task.project.brand.name},
+        "project": {
+            "id": str(task.project_id), "name": task.project.name, "brand": task.project.brand.name,
+            "status": task.project.status, "archived": task.project.archived,
+        },
         "assignee": person(task.primary_assignee),
         "contributors": [person(row.user) for row in task.contributors.select_related("user")],
         "checklist": [
@@ -211,8 +218,9 @@ def task_payload(task):
             for row in task.comments.select_related("author")
         ],
         "subtasks": [
-            {"id": str(row.id), "title": row.title, "status": row.status, "due_date": row.due_date.isoformat()}
-            for row in task.subtasks.all()
+            {"id": str(row.id), "title": row.title, "status": row.status, "due_date": row.due_date.isoformat(), "sort_order": row.sort_order}
+            for row in sorted(task.subtasks.all(), key=lambda row: (row.sort_order, row.created_at, row.id))
+            if not row.archived
         ],
         "can_edit": True,
     }
@@ -355,6 +363,35 @@ class BrandDetailView(APIView):
         return Response(payload)
 
 
+class ProjectIntakeDraftView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_permission(membership, "project.create")
+        record = ProjectIntakeDraft.objects.filter(organization=membership.organization, owner=request.user).first()
+        return Response({"draft": {"version": record.version, "payload": record.payload} if record else None})
+
+    @guard
+    @transaction.atomic
+    def post(self, request):
+        membership = membership_for(request.user)
+        require_permission(membership, "project.create")
+        payload = request.data.get("payload")
+        version = request.data.get("version")
+        if not isinstance(payload, dict) or type(version) is not int or len(json.dumps(payload).encode()) > 100000:
+            raise ApiError(400, "validation", "Ноорог буруу байна.")
+        User.objects.select_for_update().get(pk=request.user.pk)
+        drafts = ProjectIntakeDraft.objects.filter(organization=membership.organization, owner=request.user)
+        current = drafts.first()
+        if version != (current.version if current else 0):
+            raise ApiError(409, "edit_conflict", "Ноорог өөрчлөгдсөн.")
+        if current:
+            drafts.update(version=version + 1, payload=payload)
+        else:
+            drafts.create(organization=membership.organization, owner=request.user, version=1, payload=payload)
+        return Response({"version": version + 1})
+
+
 class ProjectListView(APIView):
     @guard
     def get(self, request):
@@ -371,6 +408,7 @@ class ProjectListView(APIView):
         return Response(page([project_payload(row, membership) for row in qs.order_by("-created_at")]))
 
     @guard
+    @transaction.atomic
     def post(self, request):
         membership = membership_for(request.user)
         require_permission(membership, "project.create")
@@ -390,12 +428,43 @@ class ProjectListView(APIView):
             raise ApiError(400, "validation", "Дуусах огноо эхлэхээс өмнө байж болохгүй.")
         if membership.role == "manager" and not brand_qs(membership).filter(pk=brand.pk).exists():
             raise ApiError(403, "forbidden", "Энэ брэндийг удирдах эрхгүй.")
+        task_rows = data.get("tasks") or []
+        if not isinstance(task_rows, list) or len(task_rows) > 100 or any(not isinstance(row, dict) for row in task_rows):
+            raise ApiError(400, "validation", "Даалгаврын жагсаалт буруу байна.")
+        if task_rows:
+            require_permission(membership, "task.assign")
+        project_key = None
+        fingerprint = ""
+        drafts = None
+        if data.get("request_id"):
+            try:
+                project_key = UUID(str(data["request_id"]))
+            except ValueError:
+                raise ApiError(400, "validation", "Төслийн хүсэлт буруу байна.")
+            User.objects.select_for_update().get(pk=request.user.pk)
+            fingerprint = hashlib.sha256(json.dumps({
+                key: value for key, value in data.items() if key != "draft_version"
+            }, sort_keys=True).encode()).hexdigest()
+            existing = Project.objects.filter(pk=project_key).first()
+            if existing:
+                if (
+                    existing.created_by_id != request.user.id or existing.organization_id != membership.organization_id
+                    or existing.brand_id != brand.id or existing.intake_fingerprint != fingerprint
+                ):
+                    raise ApiError(409, "edit_conflict", "Төслийн хүсэлт өөрчлөгдсөн.")
+                return Response(project_payload(existing, membership, detailed=True), status=201)
+            drafts = ProjectIntakeDraft.objects.filter(organization=membership.organization, owner=request.user)
+            selected_draft = drafts.first()
+            if data.get("draft_version", 0) != (selected_draft.version if selected_draft else 0):
+                raise ApiError(409, "edit_conflict", "Ноорог өөрчлөгдсөн.")
         project = Project.objects.create(
+            **({"id": project_key} if project_key else {}),
             organization=membership.organization,
             brand=brand,
             name=name,
             description=(data.get("description") or "").strip(),
             priority=data.get("priority") or "medium",
+            intake_fingerprint=fingerprint,
             start_date=start,
             due_date=due,
             primary_manager=manager,
@@ -412,9 +481,37 @@ class ProjectListView(APIView):
             member = _org_internal(membership, user_id)
             _require_brand_eligible(membership, brand.id, member)
             _ensure_member(project, member)
+        parents = {}
+        for row in task_rows:
+            key = row.get("key")
+            parent_key = row.get("parent_key")
+            title = str(row.get("title") or "").strip()
+            try:
+                deadline = parse_date(str(row.get("due_date") or ""))
+                assignee_id = UUID(str(row.get("assignee_id")))
+            except ValueError:
+                raise ApiError(400, "validation", "Хариуцагч, хугацаа буруу байна.")
+            if not isinstance(key, str) or not key or key in parents or not title or not deadline or not start <= deadline <= due:
+                raise ApiError(400, "validation", "Ажлын нэр, дараалал, хугацаа буруу байна.")
+            if parent_key is not None and (not isinstance(parent_key, str) or parent_key not in parents):
+                raise ApiError(400, "invalid_subtask_parent", "Дэд ажлын үндсэн даалгавар буруу байна.")
+            assignee = _org_internal(membership, assignee_id)
+            if not Membership.objects.filter(organization=membership.organization, user=assignee, role="employee", status="active").exists():
+                raise ApiError(400, "validation", "Ажлыг ажилтанд онооно.")
+            _require_brand_eligible(membership, brand.id, assignee)
+            _ensure_member(project, assignee)
+            child = Task.objects.create(
+                project=project, parent=parents.get(parent_key), title=title,
+                start_date=start, due_date=deadline, primary_assignee=assignee, created_by=request.user,
+                sort_order=len(parents) + 1,
+            )
+            parents[key] = child
+            notify(assignee, "assignment", f"Танд «{child.title}» ажил оноогдлоо.", f"/tasks?task={child.id}", f"assign:{child.id}")
         Conversation.objects.create(project=project)
         ProjectFinance.objects.create(project=project, contract_amount=parse_amount(data.get("contract_amount") or "0") if data.get("contract_amount") else 0)
         audit(membership, "project.create", "project", project.id, f"{project.name} төсөл үүслээ")
+        if drafts is not None:
+            drafts.delete()
         # CEO / Super Admin inbox: pending project approval (parity with rpc_create_project).
         for recipient in (
             Membership.objects.filter(
@@ -450,6 +547,34 @@ class ProjectDetailView(APIView):
                 for row in project.tasks.filter(parent__isnull=True).select_related("project__brand", "primary_assignee").prefetch_related("checklist", "comments__author", "contributors__user", "subtasks")
             ]
         return Response(payload)
+
+    @guard
+    @transaction.atomic
+    def patch(self, request, project_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "project.schedule.update")
+        project = Project.objects.select_for_update().filter(
+            id=project_id, id__in=project_detail_qs(membership).values("id")
+        ).first()
+        if project is None:
+            raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+        _require_managed_brand(membership, project.brand_id)
+        if project.archived or project.status == "done":
+            raise ApiError(422, "closed", "Дууссан төслийг засахгүй.")
+        field = request.data.get("field")
+        value = request.data.get("value")
+        if field not in ("name", "description") or not isinstance(value, str):
+            raise ApiError(400, "validation", "Өгөгдөл буруу.")
+        if field == "name":
+            value = value.strip()
+        if (field == "name" and not 0 < len(value) <= 200) or (field == "description" and len(value) > 4000):
+            raise ApiError(400, "validation", "Өгөгдөл буруу.")
+        if getattr(project, field) != request.data.get("previous"):
+            raise ApiError(409, "edit_conflict", "Өгөгдөл өөрчлөгдсөн.")
+        setattr(project, field, value)
+        project.save(update_fields=[field, "updated_at"])
+        audit(membership, "project.update", "project", project.id, field)
+        return Response(project_payload(project, membership, detailed=True))
 
 
 class ProjectMemberView(APIView):
@@ -567,9 +692,12 @@ def _ensure_member(project, user, role="member"):
 
 class ProjectActionView(APIView):
     @guard
+    @transaction.atomic
     def post(self, request, project_id, action):
         membership = membership_for(request.user)
-        project = project_detail_qs(membership).filter(id=project_id).first()
+        project = Project.objects.select_for_update().filter(
+            id=project_id, id__in=project_detail_qs(membership).values("id")
+        ).first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
         # Lifecycle: Pending(planned) → Active(in_progress) → Review → Completed(done)
@@ -618,12 +746,18 @@ class ProjectActionView(APIView):
             project.archived = True
         elif action == "update-schedule":
             require_permission(membership, "project.schedule.update")
+            _require_managed_brand(membership, project.brand_id)
             start = parse_date(request.data.get("start_date") or "")
             due = parse_date(request.data.get("due_date") or "")
             if not start or not due or due < start:
                 raise ApiError(400, "validation", "Эхлэх ба дуусах огноо буруу.")
             if project.archived or project.status == "done":
                 raise ApiError(422, "closed", "Дууссан төслийн хуваарь засахгүй.")
+            require_previous_schedule(project, request.data.get("previous_schedule"))
+            if request.data.get("previous_schedule") and project.tasks.filter(archived=False).filter(
+                Q(start_date__lt=start) | Q(due_date__gt=due)
+            ).exists():
+                raise ApiError(422, "schedule_conflict", "Төслийн хугацаанаас гарах даалгавар байна.")
             project.start_date = start
             project.due_date = due
         else:
@@ -651,6 +785,7 @@ class TaskListView(APIView):
         return Response(page([task_payload(row) for row in qs.order_by("due_date")]))
 
     @guard
+    @transaction.atomic
     def post(self, request):
         membership = membership_for(request.user)
         require_permission(membership, "task.assign")
@@ -658,6 +793,7 @@ class TaskListView(APIView):
         project = project_detail_qs(membership).filter(id=data.get("project_id")).select_related("brand").first()
         if project is None:
             raise ApiError(404, "not_found", "Төсөл олдсонгүй.")
+        project = Project.objects.select_for_update().select_related("brand").get(pk=project.pk)
         if project.archived or project.status == "done" or project.brand.status in {"paused", "completed", "archived"}:
             raise ApiError(422, "closed", "Хаагдсан төсөлд ажил нэмэхгүй.")
         _require_managed_brand(membership, project.brand_id)
@@ -670,6 +806,20 @@ class TaskListView(APIView):
             raise ApiError(422, "not_member", "Хариуцагч төслийн гишүүн байх ёстой.")
         if due < project.start_date:
             raise ApiError(400, "validation", "Ажлын хугацаа төслөөс өмнө байна.")
+        start = parse_date(data.get("start_date") or "") or project.start_date
+        if due < start:
+            raise ApiError(400, "validation", "Дуусах огноо эхлэх огнооноос өмнө байна.")
+        parent = None
+        if data.get("parent_id"):
+            try:
+                parent_id = UUID(str(data["parent_id"]))
+            except ValueError:
+                raise ApiError(400, "invalid_subtask_parent", "Дэд ажлын үндсэн даалгавар буруу байна.")
+            parent = task_qs(membership).filter(id=parent_id, project=project, archived=False).exclude(
+                status__in=("done", "in_review")
+            ).first()
+            if parent is None:
+                raise ApiError(400, "invalid_subtask_parent", "Дэд ажлын үндсэн даалгавар буруу байна.")
         hours = data.get("estimated_hours") or "0"
         try:
             estimate = Decimal(str(hours))
@@ -679,10 +829,12 @@ class TaskListView(APIView):
             raise ApiError(400, "validation", "Цаг сөрөг байж болохгүй.")
         task = Task.objects.create(
             project=project,
+            parent=parent,
+            sort_order=(Task.objects.filter(project=project, parent=parent, archived=False).aggregate(last=Max("sort_order"))["last"] or 0) + 1,
             title=title,
             description=(data.get("description") or "").strip(),
             priority=data.get("priority") or "medium",
-            start_date=parse_date(data.get("start_date") or "") or project.start_date,
+            start_date=start,
             due_date=due,
             estimated_hours=estimate,
             primary_assignee=assignee,
@@ -692,6 +844,17 @@ class TaskListView(APIView):
         audit(membership, "task.create", "task", task.id, task.title)
         task = Task.objects.select_related("project__brand", "primary_assignee").prefetch_related("checklist", "comments__author", "contributors__user", "subtasks").get(pk=task.pk)
         return Response(task_payload(task), status=201)
+
+
+def require_previous_schedule(record, previous):
+    if previous is None:
+        return
+    snapshot = {
+        "start": record.start_date.isoformat() if record.start_date else None,
+        "due": record.due_date.isoformat() if record.due_date else None,
+    }
+    if snapshot != previous:
+        raise ApiError(409, "edit_conflict", "Хуваарь өөрчлөгдсөн.")
 
 
 class TaskDetailView(APIView):
@@ -709,13 +872,22 @@ class TaskDetailView(APIView):
         return Response(payload)
 
     @guard
+    @transaction.atomic
     def patch(self, request, task_id):
         membership = membership_for(request.user)
         require_roles(membership, INTERNAL)
         task = self._task(membership, task_id)
+        task = Task.objects.select_for_update().select_related("project").get(pk=task.pk)
         if task.project.archived or task.project.status == "done":
             raise ApiError(422, "closed", "Хаагдсан төслийн ажлыг засахгүй.")
         data = request.data
+        require_previous_schedule(task, data.get("previous_schedule"))
+        previous_field = data.get("previous_field")
+        if previous_field is not None:
+            if not isinstance(previous_field, dict) or previous_field.get("field") not in ("title", "description", "priority"):
+                raise ApiError(400, "validation", "Өгөгдөл буруу.")
+            if getattr(task, previous_field["field"]) != previous_field.get("value"):
+                raise ApiError(409, "edit_conflict", "Өгөгдөл өөрчлөгдсөн.")
         if membership.role == "employee" or not (
             has_permission(membership, "task.assign")
             or has_permission(membership, "project.schedule.update")
@@ -744,12 +916,20 @@ class TaskDetailView(APIView):
                 task.description = data.get("description") or ""
             if "priority" in data:
                 task.priority = data["priority"]
-            if data.get("due_date") or data.get("start_date") or data.get("estimated_hours") is not None:
+            dates_changed = "due_date" in data or "start_date" in data
+            if dates_changed or data.get("estimated_hours") is not None:
                 require_permission(membership, "project.schedule.update")
             if data.get("due_date"):
                 task.due_date = parse_date(data["due_date"])
-            if data.get("start_date"):
-                task.start_date = parse_date(data["start_date"])
+            if "start_date" in data:
+                task.start_date = parse_date(data["start_date"] or "")
+            if dates_changed and (
+                not task.due_date
+                or (task.start_date or task.due_date) > task.due_date
+                or (task.start_date or task.due_date) < task.project.start_date
+                or task.due_date > task.project.due_date
+            ):
+                raise ApiError(422, "schedule_conflict", "Даалгаврын хугацаа төслийн хуваариас гарсан.")
             if data.get("estimated_hours") is not None:
                 task.estimated_hours = Decimal(str(data["estimated_hours"]))
             if data.get("primary_assignee_id"):
@@ -777,6 +957,53 @@ class TaskDetailView(APIView):
         return task
 
 
+class TaskTreeView(APIView):
+    @guard
+    @transaction.atomic
+    def post(self, request, task_id):
+        membership = membership_for(request.user)
+        require_permission(membership, "task.assign")
+        task = TaskDetailView()._task(membership, task_id)
+        project = Project.objects.select_for_update().get(pk=task.project_id)
+        _require_managed_brand(membership, project.brand_id)
+        task = Task.objects.select_for_update().get(pk=task.id)
+        if project.archived or project.status == "done" or task.archived or task.status in {"done", "in_review"}:
+            raise ApiError(422, "closed", "Хаагдсан ажлын дарааллыг засахгүй.")
+        data = request.data
+        if data.get("previous_parent") != (str(task.parent_id) if task.parent_id else None) or data.get("previous_order") != task.sort_order:
+            raise ApiError(409, "edit_conflict", "Даалгаврын дараалал өөрчлөгдсөн.")
+        try:
+            parent_id = UUID(str(data["parent_id"])) if data.get("parent_id") else None
+            before_id = UUID(str(data["before_id"])) if data.get("before_id") else None
+        except ValueError:
+            raise ApiError(400, "invalid_subtask_parent", "Дэд ажлын үндсэн даалгавар буруу байна.")
+        if parent_id:
+            parent = Task.objects.filter(project=project, pk=parent_id, archived=False).exclude(status__in={"done", "in_review"}).first()
+            if parent is None:
+                raise ApiError(400, "invalid_subtask_parent", "Дэд ажлын үндсэн даалгавар буруу байна.")
+            seen = {task.pk}
+            ancestor = parent
+            while ancestor is not None:
+                if ancestor.pk in seen or ancestor.project_id != project.id:
+                    raise ApiError(400, "invalid_subtask_parent", "Дэд ажил өөрийгөө агуулж болохгүй.")
+                seen.add(ancestor.pk)
+                ancestor = ancestor.parent
+        siblings = list(Task.objects.filter(
+            project=project, parent_id=parent_id, archived=False
+        ).exclude(pk=task.pk).order_by("sort_order", "created_at", "id"))
+        sibling_ids = [row.id for row in siblings]
+        if before_id and before_id not in sibling_ids:
+            raise ApiError(400, "invalid_subtask_parent", "Дэд ажлын дараалал буруу байна.")
+        index = sibling_ids.index(before_id) if before_id else len(siblings)
+        task.parent_id = parent_id
+        siblings.insert(index, task)
+        for position, row in enumerate(siblings, start=1):
+            row.sort_order = position
+        Task.objects.bulk_update(siblings, ["parent", "sort_order"])
+        audit(membership, "task.move", "task", task.id, task.title)
+        return Response(task_payload(task))
+
+
 class TaskStartView(APIView):
     @guard
     def post(self, request, task_id):
@@ -784,6 +1011,8 @@ class TaskStartView(APIView):
         task = TaskDetailView()._task(membership, task_id)
         if membership.role == "employee" and not assigned(request.user, task):
             raise ApiError(403, "forbidden", "Зөвхөн өөрийн ажлыг эхлүүлнэ.")
+        if task.project.archived or task.project.status not in {"in_progress", "revision"}:
+            raise ApiError(422, "invalid_state", "Төсөл идэвхтэй болсны дараа ажил эхлүүлнэ.")
         if task.status not in {"todo", "revision"}:
             raise ApiError(422, "invalid_state", "Энэ төлвөөс эхлүүлэхгүй.")
         task.status = "in_progress"

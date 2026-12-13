@@ -12,4 +12,5 @@ export const settings = {
   passwordConfirm: "Confirm",
   passwordChange: "Update",
   passwordChanged: "Password updated.",
+  retry: "Try again",
 } as const;

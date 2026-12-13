@@ -3,7 +3,7 @@
  * Call only when dataBackend() === "supabase". Never use service_role here.
  */
 import { ApiError } from "../../api";
-import { getSupabase } from "./client";
+import { materialUploadStorage } from "./client";
 import { mapSupabaseError } from "./errors";
 import { callRpc } from "./rpc";
 import { supabaseMe } from "./services";
@@ -25,18 +25,6 @@ export async function supabaseTaskSubmitReview(
     p_task_id: taskId,
     p_comment: comment,
     p_attachment_ids: attachmentIds.length ? attachmentIds : null,
-  });
-}
-
-export async function supabaseLinkProjectCompletionFiles(
-  projectId: string,
-  attachmentIds: string[],
-  note = "",
-): Promise<void> {
-  await rpc("rpc_link_project_completion_files", {
-    p_project_id: projectId,
-    p_attachment_ids: attachmentIds,
-    p_note: note,
   });
 }
 
@@ -92,6 +80,7 @@ export async function supabaseSendChatMessage(
 
 export async function supabaseCreateTask(input: {
   projectId: string;
+  parentId?: string;
   title: string;
   dueDate: string;
   assigneeId: string;
@@ -99,9 +88,16 @@ export async function supabaseCreateTask(input: {
   priority?: string;
   startDate?: string | null;
   estimatedHours?: string | number;
+  collaboratorIds?: string[];
+  checklist?: { title: string; required: boolean }[];
+  requiresDeliverable?: boolean;
+  recurrence?: string;
 }): Promise<{ id: string }> {
-  return rpc("rpc_create_task", {
+  // The hierarchy RPC is the Batch 06.5 superset; the flat rpc_create_task has
+  // no collaborator/checklist/deliverable arguments.
+  const created = await rpc<{ id: string }>("rpc_create_task_in_hierarchy", {
     p_project_id: input.projectId,
+    p_parent_id: input.parentId || null,
     p_title: input.title,
     p_due_date: input.dueDate,
     p_assignee_id: input.assigneeId,
@@ -109,6 +105,49 @@ export async function supabaseCreateTask(input: {
     p_priority: input.priority || "medium",
     p_start_date: input.startDate || null,
     p_estimated_hours: Number(input.estimatedHours || 0),
+    p_collaborator_ids: input.collaboratorIds?.length ? input.collaboratorIds : null,
+    p_checklist: input.checklist?.length ? input.checklist : null,
+    p_requires_deliverable: Boolean(input.requiresDeliverable),
+  });
+  const frequency = (input.recurrence || "none").toLowerCase();
+  if (frequency !== "none" && created?.id) {
+    await rpc("rpc_set_task_recurrence", {
+      p_task_id: created.id,
+      p_frequency: frequency,
+      p_interval: 1,
+      p_ends_on: null,
+    });
+  }
+  return created;
+}
+
+export async function supabaseArchiveTask(taskId: string): Promise<void> {
+  await rpc("rpc_task_archive", { p_task_id: taskId });
+}
+
+export async function supabaseProposeTaskDeadline(
+  taskId: string,
+  dueDate: string,
+  startDate?: string | null,
+  note = "",
+): Promise<void> {
+  await rpc("rpc_propose_task_deadline", {
+    p_task_id: taskId,
+    p_due_date: dueDate,
+    p_start_date: startDate || null,
+    p_note: note,
+  });
+}
+
+export async function supabaseDecideTaskDeadline(
+  proposalId: string,
+  action: "accept" | "reject",
+  note = "",
+): Promise<void> {
+  await rpc("rpc_decide_task_deadline", {
+    p_proposal_id: proposalId,
+    p_action: action,
+    p_note: note,
   });
 }
 
@@ -126,6 +165,7 @@ export type ProjectAction =
   | "request-revisions"
   | "complete"
   | "archive"
+  | "reopen"
   | "update-schedule";
 
 export async function supabaseProjectAction(
@@ -150,10 +190,21 @@ export async function supabaseProjectAction(
           ? "rpc_project_request_revisions"
           : action === "complete"
             ? "rpc_project_complete"
-            : "rpc_project_archive";
+            : action === "reopen"
+              ? "rpc_project_reopen"
+              : "rpc_project_archive";
   const args: Record<string, unknown> = { p_project_id: projectId };
-  if (action === "request-revisions") args.p_reason = payload.reason || "";
+  if (action === "request-revisions") {
+    args.p_reason = payload.reason || "";
+    if (Array.isArray(payload.task_ids)) args.p_task_ids = payload.task_ids;
+  }
+  if (action === "reopen") args.p_reason = payload.reason || "";
   await rpc(name, args);
+}
+
+/** Persist within-column Kanban order. Does not change lifecycle status. */
+export async function supabaseReorderProjects(orderedIds: string[]): Promise<void> {
+  await rpc("rpc_reorder_projects", { p_ordered_ids: orderedIds });
 }
 
 export async function supabaseUpdateCalendarEvent(
@@ -422,44 +473,29 @@ export async function supabaseUploadAttachment(
   options.onProgress(meta.upload_required ? 35 : 100);
   if (!meta.upload_required) return meta;
   if (options.signal?.aborted) {
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw new DOMException("Aborted", "AbortError");
   }
 
-  const client = getSupabase();
   const signal = options.signal;
-  const uploadPromise = client.storage.from("materials").upload(meta.storage_path, file, {
+  const uploadPromise = materialUploadStorage(signal).upload(meta.storage_path, file, {
     upsert: false,
     contentType: file.type || undefined,
   });
-  let abortWait: Promise<never> | null = null;
-  if (signal) {
-    abortWait = new Promise((_, reject) => {
-      if (signal.aborted) {
-        reject(new DOMException("Aborted", "AbortError"));
-        return;
-      }
-      signal.addEventListener(
-        "abort",
-        () => reject(new DOMException("Aborted", "AbortError")),
-        { once: true },
-      );
-    });
-  }
   let result: Awaited<typeof uploadPromise>;
   try {
-    result = abortWait ? await Promise.race([uploadPromise, abortWait]) : await uploadPromise;
+    result = await uploadPromise;
   } catch (error) {
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw error;
   }
   if (signal?.aborted) {
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw new DOMException("Aborted", "AbortError");
   }
   if (result.error) {
     // Best-effort soft delete so a failed upload does not orphan ACL rows forever.
-    await rpc("rpc_delete_attachment", { p_attachment_id: meta.id }).catch(() => undefined);
+    await rpc("rpc_abandon_material_upload", { p_attachment_id: meta.id }).catch(() => undefined);
     throw new ApiError(400, result.error.message || "Файл байршуулахад алдаа гарлаа.");
   }
   options.onProgress(100);

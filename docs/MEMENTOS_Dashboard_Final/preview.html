@@ -1,0 +1,19 @@
+<!doctype html><html lang="mn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MEMENTOS — Dashboard preview</title><link rel="stylesheet" href="dashboard-final.css"><style>
+:root{--bg-canvas:#F8F6FC;--bg-surface:#fff;--bg-surface-subtle:#F1EFF7;--bg-surface-hover:#EBE7F5;--border-hairline:#E9E3F0;--text-primary:#292333;--text-secondary:#5C596D;--text-muted:#82798E;--accent:#7955BD;--accent-soft:#EEE7FA;--status-danger:#DC2626}
+*{box-sizing:border-box}body{margin:0;background:var(--bg-canvas);font-family:var(--font-ui)}main{max-width:800px;margin:auto;padding:28px 24px}dialog{border:1px solid var(--border-hairline);border-radius:18px;padding:24px;color:var(--text-primary);font:inherit;max-width:calc(100% - 30px);min-width:270px}dialog::backdrop{background:#29233360}dialog button{font:inherit;background:var(--accent-soft);border:0;color:var(--accent);border-radius:8px;padding:6px 12px;cursor:pointer}dialog header{display:flex;align-items:center;justify-content:space-between;gap:18px}dialog h2{font-size:18px;margin:0}dialog p{color:var(--text-secondary)}.sample{font-size:11px;color:var(--text-muted);margin:0}
+</style><main class="mementos-dashboard-final"><header class="mdf-greeting"><h1>Өглөөний мэнд, Amka.</h1></header>
+<section class="mdf-section"><h2>Миний ажил</h2><div class="mdf-surface"><ul class="mdf-list">
+<li><button class="mdf-row" data-urgency="urgent" data-detail="Сарын тайлан"><span class="mdf-dot"></span><span class="mdf-name">Сарын тайлан</span><time class="mdf-date">26.12.13</time></button></li>
+<li><button class="mdf-row" data-urgency="watch" data-detail="Контент төлөвлөгөө"><span class="mdf-dot"></span><span class="mdf-name">Контент төлөвлөгөө</span><time class="mdf-date">26.12.15</time></button></li>
+<li><button class="mdf-row" data-urgency="normal" data-detail="Брэнд материал"><span class="mdf-dot"></span><span class="mdf-name">Брэнд материал</span><time class="mdf-date">26.12.20</time></button></li>
+</ul></div></section>
+<section class="mdf-section"><h2>Төслүүд</h2><div class="mdf-surface"><ul class="mdf-list">
+<li><button class="mdf-row mdf-project" data-detail="BLUSH"><span class="mdf-name">BLUSH</span><span class="mdf-percent">75%</span><progress max="100" value="75"></progress></button></li>
+<li><button class="mdf-row mdf-project" data-detail="MOGUL"><span class="mdf-name">MOGUL</span><span class="mdf-percent">40%</span><progress max="100" value="40"></progress></button></li>
+<li><button class="mdf-row mdf-project" data-detail="VENTURA"><span class="mdf-name">VENTURA</span><span class="mdf-percent">90%</span><progress max="100" value="90"></progress></button></li>
+</ul></div></section>
+<section class="mdf-section"><h2>Хүсэлтүүд <span class="mdf-count">2</span></h2><div class="mdf-surface"><ul class="mdf-list">
+<li><button class="mdf-row" data-detail="Төсөл батлах"><span class="mdf-name">Төсөл батлах</span><span class="mdf-chevron">›</span></button></li>
+<li><button class="mdf-row" data-detail="Чөлөөний хүсэлт"><span class="mdf-name">Чөлөөний хүсэлт</span><span class="mdf-chevron">›</span></button></li>
+</ul></div></section><p class="sample">Visual preview · sample data only</p>
+</main><dialog><header><h2></h2><button aria-label="Close">×</button></header><p>Visual preview only — the integrated app opens the existing real details.</p></dialog><script>const d=document.querySelector("dialog");document.querySelectorAll("[data-detail]").forEach(b=>b.onclick=()=>{d.querySelector("h2").textContent=b.dataset.detail;d.showModal()});d.querySelector("button").onclick=()=>d.close();</script></html>

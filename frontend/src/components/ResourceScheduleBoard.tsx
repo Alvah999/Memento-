@@ -182,9 +182,10 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
   const [groupBy, setGroupBy] = useState<GroupBy>("employee");
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const scrollRef = useRef<HTMLDivElement>(null);
+  const movedPointer = useRef(false);
   const [drag, setDrag] = useState<null | {
     id: string;
-    mode: "move" | "resize";
+    mode: "move" | "resize-start" | "resize-end";
     originX: number;
     start: Date;
     end: Date;
@@ -256,13 +257,25 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
     return (clamped / totalDays) * timelineWidth;
   }
 
-  async function commitDrag() {
+  function dragDates(current: NonNullable<typeof drag>, x: number) {
+    const delta = Math.round(((x - current.originX) / timelineWidth) * totalDays);
+    if (current.mode === "move") return { start: addDays(current.start, delta), end: addDays(current.end, delta) };
+    if (current.mode === "resize-start") {
+      const start = addDays(current.start, delta);
+      return { start: start > current.end ? current.end : start, end: current.end };
+    }
+    const end = addDays(current.end, delta);
+    return { start: current.start, end: end < current.start ? current.start : end };
+  }
+
+  async function commitDrag(x: number) {
     if (!drag || !onReschedule) {
       setDrag(null);
       return;
     }
-    const start = toISO(drag.previewStart);
-    const end = toISO(drag.previewEnd < drag.previewStart ? drag.previewStart : drag.previewEnd);
+    const dates = dragDates(drag, x);
+    const start = toISO(dates.start);
+    const end = toISO(dates.end);
     setDrag(null);
     if (start === toISO(drag.start) && end === toISO(drag.end)) return;
     await onReschedule(drag.id, start, end);
@@ -270,41 +283,25 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
 
   useEffect(() => {
     if (!drag) return;
-    function onMove(event: MouseEvent) {
-      const deltaPx = event.clientX - drag!.originX;
-      const deltaDays = Math.round((deltaPx / timelineWidth) * totalDays);
-      if (drag!.mode === "move") {
-        const span = daysBetween(drag!.start, drag!.end);
-        const nextStart = addDays(drag!.start, deltaDays);
-        setDrag((current) =>
-          current
-            ? {
-                ...current,
-                previewStart: nextStart,
-                previewEnd: addDays(nextStart, span),
-              }
-            : current,
-        );
-      } else {
-        const nextEnd = addDays(drag!.end, deltaDays);
-        setDrag((current) =>
-          current
-            ? {
-                ...current,
-                previewEnd: nextEnd < current.previewStart ? current.previewStart : nextEnd,
-              }
-            : current,
-        );
-      }
+    function onMove(event: PointerEvent) {
+      setDrag((current) => {
+        if (!current) return current;
+        if (Math.abs(event.clientX - current.originX) > 4) movedPointer.current = true;
+        const dates = dragDates(current, event.clientX);
+        return { ...current, previewStart: dates.start, previewEnd: dates.end };
+      });
     }
-    function onUp() {
-      void commitDrag();
+    function onUp(event: PointerEvent) {
+      void commitDrag(event.clientX);
     }
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    function cancel() { setDrag(null); }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", cancel);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", cancel);
     };
   }, [drag, timelineWidth, totalDays]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -469,17 +466,22 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
                             top,
                             background: color.bg,
                             color: color.text,
+                            touchAction: canReschedule && onReschedule ? "none" : undefined,
                           }}
                           title={task.title}
                           onClick={() => {
-                            if (drag) return;
+                            if (drag || movedPointer.current) {
+                              movedPointer.current = false;
+                              return;
+                            }
                             onOpenTask(task.id);
                           }}
-                          onMouseDown={(event) => {
-                            if (!canReschedule || !onReschedule) return;
+                          onPointerDown={(event) => {
+                            if (!canReschedule || !onReschedule || event.button !== 0) return;
                             if ((event.target as HTMLElement).dataset.resize === "1") return;
                             event.preventDefault();
                             event.stopPropagation();
+                            movedPointer.current = false;
                             setDrag({
                               id: task.id,
                               mode: "move",
@@ -496,18 +498,21 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
                             {formatMnDate(toISO(start))} — {formatMnDate(toISO(end))}
                             {hours ? ` · ${hours}` : ""}
                           </span>
-                          {canReschedule && onReschedule ? (
+                          {canReschedule && onReschedule ? (["start", "end"] as const).map((edge) => (
                             <button
+                              key={edge}
                               type="button"
-                              className="schedule-resize"
+                              className={`schedule-resize schedule-resize-${edge}`}
                               data-resize="1"
-                              aria-label="Хугацаа сунгах"
-                              onMouseDown={(event) => {
+                              aria-label={edge === "start" ? "Эхлэх огноог өөрчлөх" : "Дуусах огноог өөрчлөх"}
+                              onClick={(event) => event.stopPropagation()}
+                              onPointerDown={(event) => {
+                                if (event.button !== 0) return;
                                 event.preventDefault();
                                 event.stopPropagation();
                                 setDrag({
                                   id: task.id,
-                                  mode: "resize",
+                                  mode: edge === "start" ? "resize-start" : "resize-end",
                                   originX: event.clientX,
                                   start,
                                   end,
@@ -516,7 +521,7 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
                                 });
                               }}
                             />
-                          ) : null}
+                          )) : null}
                         </div>
                       );
                     })}

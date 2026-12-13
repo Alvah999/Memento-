@@ -9,6 +9,8 @@ import {
   supabaseListProjects,
   supabaseListTasks,
   supabaseMe,
+  type ProjectListRow,
+  type TaskListRow,
 } from "./services";
 
 type Sb = ReturnType<typeof getSupabase>;
@@ -35,7 +37,7 @@ export type ChatMessage = {
 };
 
 export type FinanceProjectRow = {
-  project: { id: string; name: string; brand: { name: string } };
+  project: { id: string; name: string; archived?: boolean; brand: { id?: string; name: string } };
   contract_amount: string;
   received: string;
   receivable: string;
@@ -85,12 +87,6 @@ export type PortalSummary = {
 
 function money(value: number): string {
   return String(Math.round(value * 100) / 100);
-}
-
-function payStatus(contract: number, received: number): string {
-  if (contract <= 0 || received <= 0) return "unpaid";
-  if (received >= contract) return "paid";
-  return "partial";
 }
 
 function personName(profile: { first_name?: string; last_name?: string } | null | undefined): string {
@@ -208,16 +204,23 @@ export async function supabaseListMessages(conversationId: string): Promise<{
 }> {
   const me = await supabaseMe();
   const project = await loadConversationProject(conversationId);
-  const { data, error } = await from("messages")
-    .select(
-      "id, body, created_at, sender_id, profiles:sender_id(first_name, last_name), message_attachments(attachment_id, attachments(id, name, mime, size, kind))",
-    )
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true });
-  if (error) mapSupabaseError(error);
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 500;
+  for (let first = 0; ; first += pageSize) {
+    const { data, error } = await from("messages")
+      .select("id, body, created_at, sender_id, profiles:sender_id(first_name, last_name), message_attachments(attachment_id, attachments(id, name, mime, size, kind))")
+      .eq("conversation_id", conversationId)
+      .order("created_at")
+      .order("id")
+      .range(first, first + pageSize - 1);
+    if (error) mapSupabaseError(error);
+    const page = (data || []) as Record<string, unknown>[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
   return {
     read_only: chatReadOnly(project, me.permissions.client),
-    messages: ((data || []) as Record<string, unknown>[]).map((row) => {
+    messages: rows.map((row) => {
       const profile = row.profiles as { first_name?: string; last_name?: string } | null;
       const links = (row.message_attachments as
         | {
@@ -265,17 +268,8 @@ export async function supabaseSendMessage(
   }
 }
 
-export async function supabaseMarkChatRead(conversationId: string): Promise<void> {
-  const me = await supabaseMe();
-  const { error } = await from("read_cursors").upsert(
-    {
-      conversation_id: conversationId,
-      user_id: me.id,
-      last_read_at: new Date().toISOString(),
-    } as never,
-    { onConflict: "conversation_id,user_id" },
-  );
-  if (error) mapSupabaseError(error);
+export async function supabaseMarkChatRead(conversationId: string, messageId: string): Promise<void> {
+  await callRpc("rpc_mark_chat_read", { p_conversation_id: conversationId, p_message_id: messageId });
 }
 
 /** Subscribe to new messages; returns unsubscribe. */
@@ -293,60 +287,12 @@ export function supabaseSubscribeMessages(conversationId: string, onChange: () =
   };
 }
 
+export function supabaseFinanceProjects(projectId?: string): Promise<FinanceProjectRow[]> {
+  return callRpc("rpc_finance_project_balances", { p_project_id: projectId ?? null });
+}
+
 export async function supabaseFinanceSummary(): Promise<FinanceSummary> {
-  // Include archived projects to match Django project_detail_qs finance totals.
-  const { data: projects, error } = await from("projects").select(
-    "id, name, brand_id, brands(name), project_finances(contract_amount)",
-  );
-  if (error) mapSupabaseError(error);
-
-  const projectIds = ((projects || []) as { id: string }[]).map((row) => row.id);
-  const { data: ledger, error: ledgerError } = projectIds.length
-    ? await from("ledger_entries").select("id, project_id, kind, amount, reverses_id").in("project_id", projectIds)
-    : { data: [], error: null };
-  if (ledgerError) mapSupabaseError(ledgerError);
-
-  const reversed = new Set(
-    ((ledger || []) as { reverses_id?: string | null }[])
-      .map((row) => row.reverses_id)
-      .filter(Boolean) as string[],
-  );
-
-  const byProject = new Map<string, { received: number; expense: number }>();
-  for (const row of (ledger || []) as {
-    id: string;
-    project_id: string;
-    kind: string;
-    amount: number | string;
-    reverses_id?: string | null;
-  }[]) {
-    if (row.reverses_id || reversed.has(row.id)) continue;
-    const bucket = byProject.get(row.project_id) || { received: 0, expense: 0 };
-    const amount = Number(row.amount || 0);
-    if (row.kind === "payment") bucket.received += amount;
-    if (row.kind === "expense") bucket.expense += amount;
-    byProject.set(row.project_id, bucket);
-  }
-
-  const rows: FinanceProjectRow[] = ((projects || []) as Record<string, unknown>[]).map((row) => {
-    const brand = row.brands as { name?: string } | null;
-    const finance = row.project_finances as { contract_amount?: number | string } | null;
-    const contract = Number(finance?.contract_amount || 0);
-    const bucket = byProject.get(String(row.id)) || { received: 0, expense: 0 };
-    return {
-      project: {
-        id: String(row.id),
-        name: String(row.name),
-        brand: { name: brand?.name || "" },
-      },
-      contract_amount: money(contract),
-      received: money(bucket.received),
-      receivable: money(contract - bucket.received),
-      expense: money(bucket.expense),
-      profit: money(contract - bucket.expense),
-      payment_status: payStatus(contract, bucket.received),
-    };
-  });
+  const rows = await supabaseFinanceProjects();
 
   const totals = rows.reduce(
     (sum, row) => ({
@@ -612,36 +558,12 @@ export async function supabaseOrganizationSettings(): Promise<Record<string, str
 export async function supabaseUpdateOrganizationSettings(
   patch: Record<string, string>,
 ): Promise<Record<string, string>> {
-  const current = await supabaseOrganizationSettings();
-  const { data, error } = await from("organizations")
-    .update({
-      name: patch.name ?? current.name,
-      email: patch.email ?? current.email,
-      phone: patch.phone ?? current.phone,
-      address: patch.address ?? current.address,
-    } as never)
-    .eq("id", current.id)
-    .select("id, name, email, phone, address, timezone, currency")
-    .single();
-  if (error) mapSupabaseError(error);
-  const row = data as {
-    id: string;
-    name: string;
-    email: string;
-    phone: string;
-    address: string;
-    timezone: string;
-    currency: string;
-  };
-  return {
-    id: row.id,
-    name: row.name || "",
-    email: row.email || "",
-    phone: row.phone || "",
-    address: row.address || "",
-    timezone: row.timezone || "Asia/Ulaanbaatar",
-    currency: row.currency || "MNT",
-  };
+  return callRpc<Record<string, string>>("rpc_update_workspace_organization", {
+    p_name: patch.name,
+    p_email: patch.email,
+    p_phone: patch.phone,
+    p_address: patch.address,
+  });
 }
 
 export async function supabaseDecideApproval(
@@ -658,6 +580,8 @@ export async function supabaseDecideApproval(
 }
 
 export type CalendarFeed = {
+  projects?: ProjectListRow[];
+  tasks?: TaskListRow[];
   items: {
     kind: string;
     id: string;
@@ -676,7 +600,7 @@ export async function supabaseCalendarFeed(): Promise<CalendarFeed> {
       from("calendar_events").select("id, title, starts_at, ends_at, project_id").order("starts_at"),
       from("holidays").select("date, name").order("date"),
       supabaseListProjects(),
-      supabaseListTasks(),
+      supabaseListTasks({ includeSubtasks: true }),
     ]);
   if (eventError) mapSupabaseError(eventError);
   if (holidayError) mapSupabaseError(holidayError);
@@ -725,6 +649,8 @@ export async function supabaseCalendarFeed(): Promise<CalendarFeed> {
 
   return {
     items,
+    projects,
+    tasks,
     holidays: ((holidays || []) as { date: string; name: string }[]).map((row) => ({
       date: row.date,
       name: row.name,
@@ -738,13 +664,17 @@ export async function supabaseCreateCalendarEvent(input: {
   endsAt: string;
   projectId?: string | null;
   description?: string;
+  recurrence?: { frequency: string } | null;
 }): Promise<{ id: string }> {
-  const data = await callRpc<{ id?: string } | null>("rpc_create_calendar_event", {
+  const recurrence = input.recurrence?.frequency !== "none" ? input.recurrence : null;
+  const data = await callRpc<{ id?: string } | null>(
+    recurrence ? "rpc_create_recurring_calendar_event" : "rpc_create_calendar_event", {
     p_title: input.title,
     p_starts_at: input.startsAt,
     p_ends_at: input.endsAt,
     p_project_id: input.projectId || null,
     p_description: input.description || "",
+    ...(recurrence ? { p_recurrence: recurrence } : {}),
   });
   return { id: String(data?.id || "") };
 }
@@ -892,6 +822,36 @@ export async function supabasePostLedger(input: {
   await callRpc("rpc_post_ledger", {
     p_project_id: input.projectId,
     p_kind: input.kind,
+    p_amount: Number(input.amount),
+    p_happened_on: input.happenedOn,
+    p_category: input.category || "",
+    p_note: input.note || "",
+    p_idempotency_key: input.idempotencyKey || undefined,
+  });
+}
+
+export type GeneralExpenseRow = {
+  id: string;
+  amount: number;
+  happened_on: string;
+  category: string;
+  note: string;
+  created_at: string;
+  created_by: string;
+};
+
+export function supabaseGeneralExpenses(months = 12): Promise<GeneralExpenseRow[]> {
+  return callRpc<GeneralExpenseRow[]>("rpc_general_expenses", { p_months: months });
+}
+
+export async function supabasePostGeneralExpense(input: {
+  amount: number | string;
+  happenedOn: string;
+  category?: string;
+  note?: string;
+  idempotencyKey?: string;
+}): Promise<string> {
+  return callRpc<string>("rpc_post_general_expense", {
     p_amount: Number(input.amount),
     p_happened_on: input.happenedOn,
     p_category: input.category || "",

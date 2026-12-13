@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { api } from "./api";
 import { createBrand } from "./lib/data";
 import { dataBackend, supabaseListBrands } from "./lib/supabase";
+import { useLocale } from "./lib/i18n";
 
 export type BrandChoice = { id: string; name: string };
 
@@ -23,13 +24,19 @@ type BrandState = {
   /** Match by brand UUID when available. */
   matchesId: (id?: string | null) => boolean;
   loading: boolean;
+  loadFailed: boolean;
   refreshBrands: () => void;
 };
 
 const BrandCtx = createContext<BrandState | null>(null);
 
-function readStoredId(): string {
-  return localStorage.getItem(STORAGE_KEY) || "all";
+function readStoredId(userId: string | null): string {
+  if (!userId) return "all";
+  try {
+    return localStorage.getItem(`${STORAGE_KEY}.${userId}`) || localStorage.getItem(STORAGE_KEY) || "all";
+  } catch {
+    return "all";
+  }
 }
 
 export function BrandProvider({
@@ -41,26 +48,37 @@ export function BrandProvider({
   authUserId: string | null;
 }) {
   const [brands, setBrands] = useState<BrandChoice[]>([ALL]);
-  const [brandId, setBrandIdState] = useState<string>(() => readStoredId());
+  const [brandId, setBrandIdState] = useState<string>(() => readStoredId(authUserId));
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const previousUser = useRef(authUserId);
   const refreshBrands = useCallback(() => setRefreshKey((n) => n + 1), []);
 
   const setBrandId = useCallback((id: string) => {
     setBrandIdState(id);
-    localStorage.setItem(STORAGE_KEY, id);
-  }, []);
+    if (authUserId) {
+      try { localStorage.setItem(`${STORAGE_KEY}.${authUserId}`, id); } catch { /* Browser storage may be disabled. */ }
+    }
+  }, [authUserId]);
 
   useEffect(() => {
     let cancelled = false;
+    if (previousUser.current !== authUserId) {
+      previousUser.current = authUserId;
+      setBrandIdState(readStoredId(authUserId));
+    }
     (async () => {
       if (!authUserId) {
         setBrands([ALL]);
         setBrandIdState("all");
+        setLoadedFor(null);
         setLoading(false);
         return;
       }
       setLoading(true);
+      setLoadFailed(false);
       try {
         let rows: BrandChoice[] = [];
         if (dataBackend() === "supabase") {
@@ -72,9 +90,10 @@ export function BrandProvider({
         if (cancelled) return;
         const next = [ALL, ...rows];
         setBrands(next);
+        setLoadedFor(authUserId);
         setBrandIdState((current) => (next.some((row) => row.id === current) ? current : "all"));
       } catch {
-        if (!cancelled) setBrands([ALL]);
+        if (!cancelled) setLoadFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -84,25 +103,27 @@ export function BrandProvider({
     };
   }, [authUserId, refreshKey]);
 
-  const selected = brands.find((row) => row.id === brandId) || ALL;
+  const available = loadedFor === authUserId ? brands : [ALL];
+  const selected = available.find((row) => row.id === brandId) || ALL;
 
   const value = useMemo<BrandState>(
     () => ({
       brand: selected.name,
       brandId: selected.id,
-      brands,
+      brands: available,
       setBrandId,
       setBrand: (name: string) => {
-        const found = brands.find((row) => row.name === name);
+        const found = available.find((row) => row.name === name);
         setBrandId(found?.id || "all");
       },
       isAll: selected.id === "all",
       matches: (name?: string | null) => selected.id === "all" || (name || "").trim().toLowerCase() === selected.name.toLowerCase(),
       matchesId: (id?: string | null) => selected.id === "all" || (!!id && id === selected.id),
       loading,
+      loadFailed,
       refreshBrands,
     }),
-    [selected, brands, setBrandId, loading, refreshBrands],
+    [selected, available, setBrandId, loading, loadFailed, refreshBrands],
   );
 
   return <BrandCtx.Provider value={value}>{children}</BrandCtx.Provider>;
@@ -115,7 +136,8 @@ export function useBrand() {
 }
 
 export function BrandSwitcher() {
-  const { brand, brandId, brands, setBrandId, loading } = useBrand();
+  const { brand, brandId, brands, setBrandId, loading, loadFailed, refreshBrands } = useBrand();
+  const { locale, t } = useLocale();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -145,10 +167,11 @@ export function BrandSwitcher() {
         disabled={loading}
         onClick={(event) => {
           event.stopPropagation();
-          setOpen((value) => !value);
+          if (loadFailed) refreshBrands();
+          else setOpen((value) => !value);
         }}
       >
-        <span>{brand}</span>
+        <span>{loadFailed ? t("settings.retry") : brandId === "all" && locale === "en" ? "All brands" : brand}</span>
         <svg className="chevron" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
           <path d="M3.2 5.2 7 9l3.8-3.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -170,7 +193,7 @@ export function BrandSwitcher() {
                     setOpen(false);
                   }}
                 >
-                  <span>{option.name}</span>
+                  <span>{option.id === "all" && locale === "en" ? "All brands" : option.name}</span>
                   {selected && (
                     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                       <path d="M2.5 7.2 5.4 10l6-6.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -194,19 +217,21 @@ export type BrandOption = string;
 /** Uses the existing protected create-brand endpoint: no demo records or privileged keys. */
 export function BrandCreateButton() {
   const { setBrandId, refreshBrands } = useBrand();
+  const { locale, t } = useLocale();
+  const words = locale === "en"
+    ? { title: "Add brand", name: "Brand name", extras: "Additional details", color: "Brand color", customer: "Customer", create: "Create brand", close: "Close" }
+    : { title: "Брэнд нэмэх", name: "Брэндийн нэр", extras: "Нэмэлт мэдээлэл", color: "Брэндийн өнгө", customer: "Харилцагч", create: "Брэнд үүсгэх", close: "Хаах" };
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") || "").trim();
-    if (!name) return;
+    if (!name) { setError(t("toast.error")); return; }
     setBusy(true);
     setError("");
-    setSuccess("");
     try {
       const created = await createBrand({
         name,
@@ -218,34 +243,32 @@ export function BrandCreateButton() {
       });
       refreshBrands();
       if (created?.id) setBrandId(created.id);
-      setSuccess("Брэнд үүслээ.");
-      window.setTimeout(() => setOpen(false), 450);
+      setOpen(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Брэнд үүсгэж чадсангүй.");
+      setError(reason instanceof Error ? reason.message : t("toast.error"));
     } finally {
       setBusy(false);
     }
   }
   return (
     <>
-      <button type="button" className="mementos-brand-add" title="Брэнд нэмэх" aria-label="Брэнд нэмэх" onClick={() => setOpen(true)}>+</button>
+      <button type="button" className="mementos-brand-add" title={words.title} aria-label={words.title} onClick={() => { setError(""); setOpen(true); }}>+</button>
       {open && createPortal(
         <div className="modal-back" onMouseDown={() => !busy && setOpen(false)}>
-          <form className="modal mementos-create-brand" aria-label="Шинэ брэнд" onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
-            <div className="page-head"><h2>Брэнд нэмэх</h2><button className="btn ghost" type="button" onClick={() => setOpen(false)}>Хаах</button></div>
-            <label className="field"><span>Брэндийн нэр *</span><input name="name" required autoFocus maxLength={80} placeholder="Шинэ брэнд" /></label>
-            <details><summary>Нэмэлт мэдээлэл</summary>
+          <form className="modal mementos-create-brand" aria-label={words.title} onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
+            <div className="page-head"><h2>{words.title}</h2><button className="btn ghost" type="button" disabled={busy} onClick={() => setOpen(false)}>{words.close}</button></div>
+            <label className="field"><span>{words.name}</span><input name="name" required autoFocus maxLength={80} /></label>
+            <details><summary>{words.extras}</summary>
               <div className="mementos-extra-fields">
-                <label className="field"><span>Брэндийн өнгө</span><input name="color" type="color" defaultValue="#7C5CE6" /></label>
-                <label className="field"><span>Тайлбар</span><textarea name="description" /></label>
-                <label className="field"><span>Харилцагч</span><input name="client_name" /></label>
-                <label className="field"><span>Имэйл</span><input name="email" type="email" /></label>
-                <label className="field"><span>Утас</span><input name="phone" /></label>
+                <label className="field"><span>{words.color}</span><input name="color" type="color" defaultValue="#7C5CE6" /></label>
+                <label className="field"><span>{t("field.description")}</span><textarea name="description" /></label>
+                <label className="field"><span>{words.customer}</span><input name="client_name" /></label>
+                <label className="field"><span>{t("field.email")}</span><input name="email" type="email" /></label>
+                <label className="field"><span>{t("field.phone")}</span><input name="phone" /></label>
               </div>
             </details>
             {error && <p role="alert" className="mementos-form-error">{error}</p>}
-            {success && <p role="status" className="mementos-form-success">{success}</p>}
-            <button className="btn" type="submit" disabled={busy}>{busy ? "Үүсгэж байна..." : "Брэнд үүсгэх"}</button>
+            <button className="btn" type="submit" disabled={busy}>{busy ? t("toast.loading") : words.create}</button>
           </form>
         </div>,
         document.body,

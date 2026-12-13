@@ -1,0 +1,123 @@
+{
+  "at": "2026-12-13T07:57:09.554Z",
+  "campaign": "Winter Marketing Campaign QA 1797148577292",
+  "results": [
+    {
+      "id": "MFA-01",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Manager reaches workspace without forced re-enroll (local optional)",
+      "actual": "url=http://127.0.0.1:5173/ mfaShown=false",
+      "severity": "",
+      "evidence": "retest-mfa-manager.png"
+    },
+    {
+      "id": "DEF-003",
+      "role": "fixture",
+      "status": "PASS",
+      "expected": "E2E-org BLUSH has manager+A/B/C members",
+      "actual": "blush_members=4",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "DEF-005",
+      "role": "fixture",
+      "status": "PASS",
+      "expected": "Three synthetic employees A/B/C exist",
+      "actual": "abc=3",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "S02-00",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "BLUSH selectable",
+      "actual": "options=BLUSH|E2E Brand Aurora",
+      "severity": "",
+      "evidence": "retest-brand-options.png"
+    },
+    {
+      "id": "DEF-002",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Fresh create without dirty draft tasks",
+      "actual": "preTaskInputs=0 dirtyProbe=false",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "S02-08",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Submitted project status=planned (Pending)",
+      "actual": "id=f30ce58c-1cc3-4da9-b131-57cf96cc3cb3 status=planned budget=5000000.00",
+      "severity": "",
+      "evidence": "retest-after-submit.png"
+    },
+    {
+      "id": "S02-07",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Budget 5000000 persisted",
+      "actual": "budget=5000000.00",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "DEF-001",
+      "role": "ceo",
+      "status": "PASS",
+      "expected": "CEO Dashboard Requests lists planned project",
+      "actual": "hasTitle=true emptyInbox=false",
+      "severity": "",
+      "evidence": "retest-ceo-dashboard.png"
+    },
+    {
+      "id": "S03-01b",
+      "role": "ceo",
+      "status": "PASS",
+      "expected": "Request opens project overlay",
+      "actual": "url=http://127.0.0.1:5173/",
+      "severity": "",
+      "evidence": "retest-ceo-request-open.png"
+    },
+    {
+      "id": "S03-status",
+      "role": "db",
+      "status": "PASS",
+      "expected": "Project remains planned until approve",
+      "actual": "status=planned",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "DEF-004",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "No React unique key warning in WorkPeople",
+      "actual": "no key warning observed",
+      "severity": "",
+      "evidence": "retest-kanban-keys.png"
+    },
+    {
+      "id": "MFA-02",
+      "role": "employee",
+      "status": "PASS",
+      "expected": "Employee local login without forced MFA enroll",
+      "actual": "mfaShown=false url=http://127.0.0.1:5173/",
+      "severity": "",
+      "evidence": ""
+    },
+    {
+      "id": "VIS-390",
+      "role": "manager",
+      "status": "PASS",
+      "expected": "Dashboard+Projects capture at 390",
+      "actual": "shots saved",
+      "severity": "",
+      "evidence": "retest-dash-390.png"
+    }
+  ]
+}

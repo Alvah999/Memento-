@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from tempfile import TemporaryDirectory
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -58,8 +59,9 @@ class PilotWorkflowTests(TestCase):
         client.force_authenticate(user=user)
         return client
 
-    @override_settings(MEDIA_ROOT="backend/test-media-pilot")
     def test_core_business_path_with_files_and_completion_report(self):
+        media_root = self.enterContext(TemporaryDirectory())
+        self.enterContext(override_settings(MEDIA_ROOT=media_root))
         today = timezone.localdate()
         created = self.as_user(self.manager).post(
             "/api/v1/projects/",

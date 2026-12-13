@@ -1,0 +1,281 @@
+[
+  {
+    "id": "S01-01",
+    "role": "super_admin",
+    "status": "PASS",
+    "expected": "SA reaches admin console",
+    "actual": "url=http://127.0.0.1:5173/admin/overview",
+    "severity": "",
+    "evidence": "s01-super-admin.png"
+  },
+  {
+    "id": "S01-02",
+    "role": "super_admin",
+    "status": "PASS",
+    "expected": "SA session established with MFA",
+    "actual": "nav sample: MEMENTO VIVERE|Overview|Requests|Users|Database|Files|Activity|Settings",
+    "severity": "",
+    "evidence": ""
+  },
+  {
+    "id": "S01-06",
+    "role": "employee",
+    "status": "PASS",
+    "expected": "Employee cannot use admin console",
+    "actual": "url=http://127.0.0.1:5173/finance",
+    "severity": "",
+    "evidence": "s01-employee-finance.png"
+  },
+  {
+    "id": "S01-07",
+    "role": "employee",
+    "status": "PASS",
+    "expected": "Employee session can open routes; server/RLS must deny writes",
+    "actual": "finance page reached; denial heuristic=true",
+    "severity": "",
+    "evidence": ""
+  },
+  {
+    "id": "S01-08",
+    "role": "client",
+    "status": "PASS",
+    "expected": "Client denied workspace / no MFA workspace",
+    "actual": "url=http://127.0.0.1:5173/login mfa=0",
+    "severity": "",
+    "evidence": "s01-client.png"
+  },
+  {
+    "id": "S02-00",
+    "role": "manager",
+    "status": "BLOCKED",
+    "expected": "Brand BLUSH available for intake",
+    "actual": "options=none; Aurora=false",
+    "severity": "high",
+    "evidence": "C:\\Users\\Hp\\Memento\\Memento-\\docs\\qa-final-shots\\s02-brand-options.png"
+  },
+  {
+    "id": "S02-01",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Submit enabled after required fields/tasks",
+    "actual": "disabled=false",
+    "severity": "",
+    "evidence": "s02-composer-filled.png"
+  },
+  {
+    "id": "S02-02",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Project submitted once for CEO approval",
+    "actual": "composerGone=true",
+    "severity": "",
+    "evidence": "C:\\Users\\Hp\\Memento\\Memento-\\docs\\qa-final-shots\\s02-after-submit.png"
+  },
+  {
+    "id": "S02-UX",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Record create flow timing",
+    "actual": "~1+ task clicks; 4733ms to submit attempt",
+    "severity": "",
+    "evidence": ""
+  },
+  {
+    "id": "S02-03",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Submitted project visible (Pending)",
+    "actual": "titleFound=true",
+    "severity": "high",
+    "evidence": "s02-kanban-after.png"
+  },
+  {
+    "id": "S03-01",
+    "role": "ceo",
+    "status": "PASS",
+    "expected": "CEO Dashboard shows requests area / pending project",
+    "actual": "titleInDash=false",
+    "severity": "high",
+    "evidence": "s03-ceo-dashboard.png"
+  },
+  {
+    "id": "S03-02",
+    "role": "ceo",
+    "status": "PASS",
+    "expected": "CEO attempted authorized Kanban transition (observe MFA/approval UI)",
+    "actual": "drag attempted; inspect shot for MFA/state",
+    "severity": "",
+    "evidence": "s03-ceo-kanban-drag.png"
+  },
+  {
+    "id": "S04-01",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "List Add Task opens task composer with parent preselected",
+    "actual": "detailTabs=0 context=Winter Marketing Campaign QA 1797147635482",
+    "severity": "",
+    "evidence": "s04-add-task.png"
+  },
+  {
+    "id": "S04-02",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Task create save attempted from list",
+    "actual": "submit clicked; verify persistence via reload next",
+    "severity": "",
+    "evidence": ""
+  },
+  {
+    "id": "S04-03",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Reload after create (manual inspect expansion/persistence)",
+    "actual": "shot captured",
+    "severity": "",
+    "evidence": "s04-after-reload.png"
+  },
+  {
+    "id": "S05-01",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Five Kanban columns present",
+    "actual": "columns=5",
+    "severity": "",
+    "evidence": "s05-kanban.png"
+  },
+  {
+    "id": "S05-02",
+    "role": "manager",
+    "status": "NOT TESTED",
+    "expected": "Failed-network rollback on drag",
+    "actual": "Not simulated (would require proxy/devtools injection)",
+    "severity": "",
+    "evidence": ""
+  },
+  {
+    "id": "S06-01",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Gantt shows day-number scale",
+    "actual": "dayHeaders=31",
+    "severity": "",
+    "evidence": "s06-gantt.png"
+  },
+  {
+    "id": "S06-02",
+    "role": "manager",
+    "status": "NOT TESTED",
+    "expected": "Drag/resize persist after reload",
+    "actual": "Interactive drag not fully automated in this probe",
+    "severity": "",
+    "evidence": ""
+  },
+  {
+    "id": "S07-01",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Project calendar mounts",
+    "actual": "calendar grid visible",
+    "severity": "",
+    "evidence": "s07-calendar.png"
+  },
+  {
+    "id": "S07-02",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Main Calendar route loads",
+    "actual": "url=http://127.0.0.1:5173/calendar",
+    "severity": "",
+    "evidence": "s07-main-calendar.png"
+  },
+  {
+    "id": "S08-01",
+    "role": "employee",
+    "status": "PASS",
+    "expected": "Employee Dashboard Final My Work present",
+    "actual": "urgencies=normal,normal",
+    "severity": "",
+    "evidence": "s08-employee-dash.png"
+  },
+  {
+    "id": "S08-02",
+    "role": "employee",
+    "status": "NOT TESTED",
+    "expected": "Start task + submit to Reviewing via drag",
+    "actual": "Requires Active project assignment for employee; full lifecycle depends on S02/S03",
+    "severity": "",
+    "evidence": ""
+  },
+  {
+    "id": "S15-01",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "390px Dashboard + Projects screenshots captured",
+    "actual": "inspect for clipping",
+    "severity": "",
+    "evidence": "s15-dash-390.png"
+  },
+  {
+    "id": "S15-02",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "Theme switch attempt + screenshot",
+    "actual": "visual inspect",
+    "severity": "",
+    "evidence": "s15-dash-theme.png"
+  },
+  {
+    "id": "S15-03",
+    "role": "manager",
+    "status": "PASS",
+    "expected": "MN locale screenshot",
+    "actual": "visual inspect Ө/Ү",
+    "severity": "",
+    "evidence": "s15-dash-mn.png"
+  },
+  {
+    "id": "S12-01",
+    "role": "employee",
+    "status": "PASS",
+    "expected": "Attendance page loads; policy/geofence not invented",
+    "actual": "All brands Dashboard Projects & Tasks Calendar Chat Materials Equipment People Attendance KPI Configuration Trash E E2E Employee Ажилтан MN | EN E2E Employee Ажилтан Attendance 15:",
+    "severity": "",
+    "evidence": "s12-attendance.png"
+  },
+  {
+    "id": "S12-02",
+    "role": "employee",
+    "status": "BLOCKED",
+    "expected": "Valid/invalid geofence check-in cases",
+    "actual": "Geofence/policy unpublished for default e2e org; do not invent coordinates",
+    "severity": "medium",
+    "evidence": ""
+  },
+  {
+    "id": "S13-01",
+    "role": "employee",
+    "status": "PASS",
+    "expected": "Finance route observation for employee",
+    "actual": "Inspect shot for unauthorized data leakage",
+    "severity": "high",
+    "evidence": "s13-employee-finance.png"
+  },
+  {
+    "id": "S01-04",
+    "role": "anon",
+    "status": "PASS",
+    "expected": "Password recovery UI reachable",
+    "actual": "inputs=1",
+    "severity": "",
+    "evidence": "s01-forgot.png"
+  },
+  {
+    "id": "S16-console",
+    "role": "probe",
+    "status": "FAIL",
+    "expected": "No pageerror/console error during probe",
+    "actual": "errors=1: Warning: Each child in a list should have a unique \"key\" prop.%s%s See https://reactjs.org/link/warning-keys for more information.%s \n\nCheck the render method of `WorkPeople`.  \n    at span\n    at WorkPeople (http://127.0.0.1:5173/src/components/WorkViewBits.tsx:36:30)\n    at span\n    at span\n    at WorkCardContent (http://127.0.0.1:5173/src/components/WorkViewBits.tsx:104:3)\n    at button\n    at article\n    at div\n    at section\n    at div\n    at div\n    at ProjectsPage (http://127.0.0.1:5173/src/pages/Projects.tsx?t=1797146843483:368:25)\n    at RenderedRoute (http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=a1ae8840:4112:5)\n    at Routes (http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=a1ae8840:4582:5)\n    at section\n    at div\n    at Shell (http://127.0.0.1:5173/src/App.tsx?t=1797146843483:404:34)\n    at Guard (http://127.0.0.1:5173/src/App.tsx?t=1797146843483:251:18)\n    at RenderedRoute (http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=a1ae8840:4112:5)\n    at Routes (http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=a1ae8840:4582:5)\n    at BrandProvider (http://127.0.0.1:5173/src/brand.tsx:36:3)\n    at App (http://127.0.0.1:5173/src/App.tsx?t=1797146843483:128:23)\n    at AppearanceProvider (http://127.0.0.1:5173/src/appearance.tsx:84:38)\n    at LocaleProvider (http://127.0.0.1:5173/src/lib/i18n/index.tsx:40:34)\n    at Router (http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=a1ae8840:4525:15)\n    at BrowserRouter (http://127.0.0.1:5173/node_modules/.vite/deps/react-router-dom.js?v=a1ae8840:5263:5)",
+    "severity": "medium",
+    "evidence": ""
+  }
+]

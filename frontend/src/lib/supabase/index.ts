@@ -26,6 +26,8 @@ export {
   supabaseCreateCalendarEvent,
   supabaseReportTable,
   supabasePostLedger,
+  supabaseGeneralExpenses,
+  supabasePostGeneralExpense,
   supabaseListNotifications,
   supabaseMarkNotificationsRead,
   supabaseCrmBrands,
@@ -45,6 +47,8 @@ export {
   supabaseMfaPrepareGate,
   supabaseMfaCancelEnroll,
   ensureSessionMfa,
+  isLocalMfaLoginOptional,
+  sessionMfaRequiredAtLogin,
   MfaSessionPendingError,
 } from "./mfa";
 export {

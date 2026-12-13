@@ -76,4 +76,6 @@ export const admin = {
   mfaRecoveryHint:
     "Зөвхөн таны бүртгэлийн баталгаажсан MEMENTO OS хүчин зүйлийг устгаад шинэ QR гаргана. Зөвшөөрөхийн тулд RESET MFA гэж бичнэ үү. Зөвшөөрлийн MFA-г тойрч болохгүй.",
   mfaElevatedOk: "Энэ aal2 сессэд control-board PII нээлттэй.",
+  confirmDeactivate: "{email} бүртгэлийг идэвхгүй болгох уу?",
+  resetFailed: "Нууц үг сэргээх имэйл илгээж чадсангүй.",
 } as const;

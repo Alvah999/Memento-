@@ -345,6 +345,24 @@ html.dark .mementos-logo-stack .logo-mark{fill:#141414}
   background:var(--accent);color:#fff;font-size:var(--text-meta,12px);font-weight:600;min-width:64px;padding:0 10px;
   font-family:var(--font-mono);white-space:nowrap;overflow:hidden;
 }
+button.mementos-project-card{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.mementos-project-column.is-drop{outline:2px solid var(--accent);outline-offset:-2px}
+.mementos-gantt-scroll{overflow-x:auto}
+.mementos-gantt-month{min-width:1100px}
+.mementos-gantt-month .mementos-gantt-scale{position:sticky;top:0;z-index:2;background:var(--mementos-surface,#fff)}
+.mementos-gantt-month .mementos-gantt-scale-track,.mementos-gantt-month .mementos-timeline-track{min-width:900px}
+.mementos-gantt-month .mementos-gantt-scale-track{display:grid;height:auto}
+.mementos-gantt-month .mementos-gantt-scale-track span{text-align:center;font:600 12px/1.4 var(--font-mono);color:var(--ink-soft)}
+.mementos-gantt-month .mementos-gantt-scale-track .is-today{color:var(--accent);font-weight:700}
+.mementos-gantt-month .mementos-timeline-label{position:sticky;left:0;z-index:1;background:var(--mementos-surface,#fff)}
+.gantt-today{position:absolute;top:0;bottom:0;width:2px;background:#c45c26;pointer-events:none;z-index:1}
+.workspace-overlay{position:fixed;inset:0;z-index:40;background:rgba(23,21,44,.35);display:grid;place-items:start center;padding:16px;overflow:auto}
+.workspace-overlay-card{width:min(1100px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:var(--mementos-surface,#fff);border:1px solid var(--line);border-radius:16px;position:relative;padding:16px}
+.workspace-overlay-close{position:sticky;top:8px;float:right;margin:0 0 8px 8px;z-index:3;min-width:40px;font-size:22px;line-height:1}
+.workspace-overlay-card form .btn[type=submit]{position:sticky;bottom:0;z-index:2}
+.cal-chip{display:block;border:0;border-radius:6px;padding:1px 4px;font:inherit;font-size:11px;line-height:1.35;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.cal-chip.is-task{opacity:.72}
+.page.embedded{min-height:0;padding-top:8px}
 .mementos-timeline-bar-label{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
 .mementos-timeline-bar-meta{opacity:.9;flex:none}
 button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}

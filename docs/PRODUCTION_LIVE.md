@@ -1,32 +1,34 @@
 # MEMENTOS V1 — Production live status
 
-Updated: 2026-11-26 (cutover in progress)
+Updated: 2026-12-10
 
 ## Backend (live)
 
 | Item | Value |
 |------|-------|
-| Supabase project | Seoul `njblvebphfsahfhsupfo` |
-| API URL | `https://njblvebphfsahfhsupfo.supabase.co` |
-| Migrations | `01`–`19` applied (incl. `20261126_18_*`, `20261126_19_*`) |
-| Data | Migrated from Singapore Django; finance totals 2 300 000 / 1 100 000 / 420 000 MNT |
-| Auth | 6 users; force password reset (see `PASSWORD_RESET_CUTOVER.md`) |
+| Supabase project | Singapore `rtlmuclxvwdmoziwnzri` (ap-southeast-1) — permanent system of record |
+| API URL | `https://rtlmuclxvwdmoziwnzri.supabase.co` |
+| Auth | GoTrue `v2.199.0` (health check HTTP 200) |
+| Schema | Native Supabase migrations applied through `_85_` |
+| Not yet applied | Batch-2 intake tables and the 13 batch-3 tables (migrations after `_85_`); `integration/master-system` is not deployed |
 | Storage | Private `materials` bucket present |
-| Singapore rollback | **Preserved** (`rtlmuclxvwdmoziwnzri`) — not paused/wiped |
+| Seoul | `njblvebphfsahfhsupfo` — parallel copy, untouched; not the source of truth |
 
 ## Frontend hosting
 
 | Item | Value |
 |------|-------|
-| Target | Vercel only (`mementosadmin.vercel.app`) |
+| Hosting | Vercel only |
+| SPA project | `memento-os` — https://mementos-app.vercel.app |
+| Admin project | `memento-os-api` (Django) — https://mementosadmin.vercel.app |
 | Build | `frontend/dist` with `VITE_DATA_BACKEND=supabase` |
-| Status | Cloudflare removed — use Vercel |
+| Deployed bundle | `assets/index-CWTn-_y7.js` on both official domains |
 
 ## Rollback
 
-1. Point hosting env back to Django mode (`VITE_DATA_BACKEND=django` + `VITE_API_BASE` to prior API) **or** redeploy previous Django SPA build.
-2. Keep using Singapore Postgres (`rtlmuclxvwdmoziwnzri`) as source of truth for Django API.
-3. Do not delete Seoul; leave as parallel until rollback window ends.
+1. Redeploy the previous Django SPA build (`VITE_DATA_BACKEND=django` + `VITE_API_BASE` to the prior API).
+2. Keep Singapore Postgres (`rtlmuclxvwdmoziwnzri`) as the source of truth for both adapters.
+3. Do not delete Seoul (`njblvebphfsahfhsupfo`); leave it as a parallel copy.
 4. Encrypted Singapore snapshot: local `backend/migration_artifacts/singapore_snapshot.enc` (+ passphrase file, gitignored).
 
 ## Gate checklist
@@ -35,8 +37,9 @@ Updated: 2026-11-26 (cutover in progress)
 |------|--------|
 | 1–2 Isolated CI (migrations/RPC/RLS/Auth/Storage/build) | **PASS** (local Docker stack; migration versions uniqued) |
 | 3 Encrypted Singapore backup | **PASS** |
-| 4 Seoul migrations 18–19 | **PASS** |
+| 4 Singapore native schema through `_85_` | **PASS** |
 | 5–6 Data + Auth migration + reconcile | **PASS** |
 | 7 Private storage bucket + finance totals | **PASS** |
 | 8–10 Vercel SPA deploy + traffic | **PASS** (Cloudflare retired) |
 | 11 Docs | This file + `PASSWORD_RESET_CUTOVER.md` |
+| Batch 1–3 (`integration/master-system`) | **Local only** — not applied to Singapore, not deployed |

@@ -1,5 +1,6 @@
 import { ApiError, api, apiUrl, download, type Me } from "../api";
 import { dataBackend } from "./supabase/client";
+import { callRpc } from "./supabase/rpc";
 import {
   supabaseCalendarFeed,
   supabaseCreateCalendarEvent,
@@ -7,6 +8,7 @@ import {
   supabaseDecideApproval,
   supabaseDirectoryClients,
   supabaseFinanceSummary,
+  supabaseGeneralExpenses,
   supabaseListChats,
   supabaseListMessages,
   supabaseListNotifications,
@@ -17,17 +19,20 @@ import {
   supabaseOrganizationSettings,
   supabasePortalFeedback,
   supabasePortalSummary,
+  supabasePostGeneralExpense,
   supabasePostLedger,
   supabaseReportTable,
   supabaseSendMessage,
   supabaseSendPortalFeedback,
   supabaseSubscribeMessages,
   supabaseUpdateOrganizationSettings,
+  type CalendarFeed,
   type ChatListRow,
   type ChatMessage,
   type CrmBrandRow,
   type DirectoryClient,
   type FinanceSummary,
+  type GeneralExpenseRow,
   type NotificationRow,
   type PortalSummary,
 } from "./supabase/modules";
@@ -42,6 +47,8 @@ import {
   supabaseGetTaskDetail,
   supabaseListPeople,
   supabasePatchTaskDates,
+  supabasePatchTaskTitle,
+  supabasePatchTaskField,
   supabaseRemoveProjectMember,
   supabaseToggleChecklist,
   type BrandDetail,
@@ -54,18 +61,21 @@ import {
   supabaseCreateAttachmentMeta,
   supabaseCreateBrand,
   supabaseCreateExternalLink,
+  supabaseArchiveTask,
   supabaseCreateTask,
+  supabaseDecideTaskDeadline,
+  supabaseProposeTaskDeadline,
   supabaseReassignTask,
   supabaseDeleteCalendarEvent,
   supabaseEditProjectOccurrence,
   supabaseProjectAction,
+  supabaseReorderProjects,
   supabaseSetCalendarRecurrence,
   supabaseSetProjectRecurrence,
   supabaseUpdateCalendarEvent,
   supabaseRegistrationDecide,
   supabaseSearch,
   supabaseDeleteAttachment,
-  supabaseLinkProjectCompletionFiles,
   supabaseListDeliverableSubmissions,
   supabaseRenameAttachment,
   supabaseShareAttachment,
@@ -111,6 +121,7 @@ export type {
   DashboardSummary,
   DirectoryClient,
   FinanceSummary,
+  GeneralExpenseRow,
   NotificationRow,
   PersonRow,
   PortalSummary,
@@ -126,8 +137,8 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   return api<DashboardSummary>("/dashboard/summary/");
 }
 
-export async function listProjects(): Promise<ProjectListRow[]> {
-  if (dataBackend() === "supabase") return supabaseListProjects();
+export async function listProjects(opts?: { includeArchived?: boolean }): Promise<ProjectListRow[]> {
+  if (dataBackend() === "supabase") return supabaseListProjects(opts);
   const data = await api<{ results: ProjectListRow[] }>("/projects/");
   return data.results;
 }
@@ -165,6 +176,7 @@ export async function postLedgerEntry(input: {
   date: FormDataEntryValue | null;
   note?: FormDataEntryValue | null;
   category?: FormDataEntryValue | null;
+  idempotencyKey?: string;
 }): Promise<void> {
   const ledgerKind = input.kind === "payments" ? "payment" : "expense";
   if (dataBackend() === "supabase") {
@@ -175,17 +187,47 @@ export async function postLedgerEntry(input: {
       happenedOn: String(input.date ?? ""),
       note: String(input.note ?? ""),
       category: String(input.category ?? ""),
+      idempotencyKey: input.idempotencyKey,
     });
     return;
   }
   await api(`/finance/projects/${input.projectId}/${input.kind}/`, {
     method: "POST",
+    idempotencyKey: input.idempotencyKey,
     body: {
       amount: input.amount,
       date: input.date,
       note: input.note,
       category: input.category,
     },
+  });
+}
+
+// Organization-level expenses are a Supabase-only policy in this batch; the Django backend has no
+// equivalent endpoint, so the Finance page only offers the section when this returns true.
+export function supportsGeneralExpenses(): boolean {
+  return dataBackend() === "supabase";
+}
+
+export async function listGeneralExpenses(months = 12): Promise<GeneralExpenseRow[]> {
+  if (dataBackend() === "supabase") return supabaseGeneralExpenses(months);
+  return [];
+}
+
+export async function postGeneralExpense(input: {
+  amount: FormDataEntryValue | null;
+  date: FormDataEntryValue | null;
+  category?: FormDataEntryValue | null;
+  note?: FormDataEntryValue | null;
+  idempotencyKey?: string;
+}): Promise<void> {
+  if (dataBackend() !== "supabase") throw new Error("Ерөнхий зардал нь Supabase горимд л бүртгэгдэнэ.");
+  await supabasePostGeneralExpense({
+    amount: String(input.amount ?? ""),
+    happenedOn: String(input.date ?? ""),
+    category: String(input.category ?? ""),
+    note: String(input.note ?? ""),
+    idempotencyKey: input.idempotencyKey,
   });
 }
 
@@ -230,18 +272,7 @@ export async function decideApproval(
   });
 }
 
-export async function getCalendarFeed(): Promise<{
-  items: {
-    kind: string;
-    id: string;
-    title: string;
-    start: string;
-    end: string;
-    status?: string;
-    project_id?: string | null;
-  }[];
-  holidays: { date: string; name: string }[];
-}> {
+export async function getCalendarFeed(): Promise<CalendarFeed> {
   if (dataBackend() === "supabase") return supabaseCalendarFeed();
   return api("/calendar/");
 }
@@ -255,21 +286,7 @@ export async function createCalendarEvent(input: {
   recurrence?: RecurrenceInput | null;
 }): Promise<{ id?: string }> {
   if (dataBackend() === "supabase") {
-    const created = await supabaseCreateCalendarEvent(input);
-    if (created.id && input.recurrence && input.recurrence.frequency !== "none") {
-      try {
-        await supabaseSetCalendarRecurrence(created.id, input.recurrence);
-      } catch (error) {
-        // Roll back the parent event so retry does not create a duplicate series root.
-        try {
-          await supabaseDeleteCalendarEvent(created.id);
-        } catch {
-          /* best-effort */
-        }
-        throw error;
-      }
-    }
-    return created;
+    return supabaseCreateCalendarEvent(input);
   }
   const created = await api<{ id: string }>("/calendar/events/", {
     method: "POST",
@@ -343,9 +360,15 @@ export async function updateProjectSchedule(
   startDate: string,
   dueDate: string,
   scope: "this" | "future" | "all" = "this",
+  previous?: { start: string | null; due: string | null },
 ): Promise<void> {
   if (dataBackend() === "supabase") {
-    if (scope === "this") {
+    if (scope === "this" && previous) {
+      await callRpc("rpc_move_project_dates", {
+        p_project_id: projectId, p_start: startDate, p_due: dueDate,
+        p_previous_start: previous.start, p_previous_due: previous.due,
+      });
+    } else if (scope === "this") {
       await supabaseProjectAction(projectId, "update-schedule", {
         start_date: startDate,
         due_date: dueDate,
@@ -357,8 +380,16 @@ export async function updateProjectSchedule(
   }
   await api(`/projects/${projectId}/update-schedule/`, {
     method: "POST",
-    body: { start_date: startDate, due_date: dueDate },
+    body: { start_date: startDate, due_date: dueDate, previous_schedule: previous },
   });
+}
+
+export async function editProjectField(id: string, field: "name" | "description", value: string, previous: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await callRpc("rpc_edit_project_field", { p_project_id: id, p_field: field, p_value: value, p_previous: previous });
+  } else {
+    await api(`/projects/${id}/`, { method: "PATCH", body: { field, value, previous } });
+  }
 }
 
 export async function getReportTable(kind: string): Promise<{ header: string[]; rows: string[][] }> {
@@ -489,12 +520,16 @@ export async function sendChatMessage(
   });
 }
 
-export async function markChatRead(conversationId: string): Promise<void> {
+export async function markChatRead(conversationId: string, messageId: string): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseMarkChatRead(conversationId);
+    await supabaseMarkChatRead(conversationId, messageId);
     return;
   }
   await api(`/chats/${conversationId}/read/`, { method: "POST", body: {} });
+}
+
+export async function setTaskDependency(taskId: string, prerequisiteId: string, remove = false): Promise<void> {
+  await callRpc("rpc_set_task_dependency", { p_task_id: taskId, p_prerequisite_id: prerequisiteId, p_remove: remove });
 }
 
 export function subscribeChatMessages(conversationId: string, onChange: () => void): () => void {
@@ -613,10 +648,17 @@ export async function createBrand(input: {
   return { id: String(created.id), name: String(created.name || input.name) };
 }
 
-export async function createTask(input: Record<string, FormDataEntryValue | null>): Promise<void> {
+export async function createTask(input: Record<string, unknown>): Promise<void> {
   if (dataBackend() === "supabase") {
+    const collaboratorIds = Array.isArray(input.collaborator_ids)
+      ? input.collaborator_ids.map(String)
+      : [];
+    const checklist = Array.isArray(input.checklist)
+      ? (input.checklist as { title: string; required: boolean }[])
+      : [];
     await supabaseCreateTask({
       projectId: String(input.project_id || ""),
+      parentId: input.parent_id ? String(input.parent_id) : undefined,
       title: String(input.title || ""),
       dueDate: String(input.due_date || ""),
       assigneeId: String(input.primary_assignee_id || ""),
@@ -624,10 +666,76 @@ export async function createTask(input: Record<string, FormDataEntryValue | null
       priority: String(input.priority || "medium"),
       startDate: input.start_date ? String(input.start_date) : null,
       estimatedHours: String(input.estimated_hours || "0"),
+      collaboratorIds,
+      checklist,
+      requiresDeliverable: Boolean(input.requires_deliverable),
+      recurrence: String(input.recurrence || "none"),
     });
     return;
   }
   await api("/tasks/", { method: "POST", body: input });
+}
+
+export async function archiveTask(taskId: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseArchiveTask(taskId);
+    return;
+  }
+  await api(`/tasks/${taskId}/archive/`, { method: "POST", body: {} });
+}
+
+export async function proposeTaskDeadline(
+  taskId: string,
+  dueDate: string,
+  startDate?: string | null,
+  note = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseProposeTaskDeadline(taskId, dueDate, startDate, note);
+    return;
+  }
+  await api(`/tasks/${taskId}/propose-deadline/`, {
+    method: "POST",
+    body: { due_date: dueDate, start_date: startDate, note },
+  });
+}
+
+export async function decideTaskDeadline(
+  proposalId: string,
+  action: "accept" | "reject",
+  note = "",
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseDecideTaskDeadline(proposalId, action, note);
+    return;
+  }
+  await api(`/task-deadline-proposals/${proposalId}/${action}/`, { method: "POST", body: { note } });
+}
+
+export async function patchTaskTitle(taskId: string, title: string): Promise<void> {
+  if (dataBackend() === "supabase") return supabasePatchTaskTitle(taskId, title);
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { title } });
+}
+
+export async function patchTaskField(
+  taskId: string, field: "title" | "description" | "priority", value: string, previous: string,
+): Promise<void> {
+  if (dataBackend() === "supabase") return supabasePatchTaskField(taskId, field, value, previous);
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { [field]: value, previous_field: { field, value: previous } } });
+}
+
+export async function moveTaskTree(taskId: string, parent: string | null, before: string | null,
+  previous: { parent: string | null; order: number }): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await callRpc("rpc_move_task_tree", {
+      p_task_id: taskId, p_parent_id: parent, p_before_id: before,
+      p_previous_parent: previous.parent, p_previous_order: previous.order,
+    });
+  } else {
+    await api(`/tasks/${taskId}/tree/`, { method: "POST", body: {
+      parent_id: parent, before_id: before, previous_parent: previous.parent, previous_order: previous.order,
+    } });
+  }
 }
 
 export async function startTask(taskId: string): Promise<void> {
@@ -653,19 +761,20 @@ export async function submitTaskReview(
   });
 }
 
-export async function linkProjectCompletionFiles(
-  projectId: string,
-  attachmentIds: string[],
-  note = "",
-): Promise<void> {
+export async function submitProjectCompletion(projectId: string, attachmentIds: string[]): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseLinkProjectCompletionFiles(projectId, attachmentIds, note);
+    await callRpc("rpc_submit_project_completion", {
+      p_project_id: projectId, p_attachment_ids: attachmentIds,
+    });
     return;
   }
-  await api(`/projects/${projectId}/completion-files/`, {
-    method: "POST",
-    body: { attachment_ids: attachmentIds, note },
-  });
+  if (attachmentIds.length) {
+    await api(`/projects/${projectId}/completion-files/`, {
+      method: "POST",
+      body: { attachment_ids: attachmentIds, note: "" },
+    });
+  }
+  await runProjectAction(projectId, "request-completion");
 }
 
 export async function listDeliverableSubmissions(opts?: {
@@ -726,6 +835,7 @@ export async function runProjectAction(
     | "request-revisions"
     | "complete"
     | "archive"
+    | "reopen"
     | "update-schedule",
   payload: Record<string, unknown> = {},
 ): Promise<void> {
@@ -734,6 +844,14 @@ export async function runProjectAction(
     return;
   }
   await api(`/projects/${projectId}/${action}/`, { method: "POST", body: payload });
+}
+
+export async function reorderProjects(orderedIds: string[]): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseReorderProjects(orderedIds);
+    return;
+  }
+  await api("/projects/reorder/", { method: "POST", body: { ordered_ids: orderedIds } });
 }
 
 export async function createExternalLink(input: {
@@ -820,12 +938,14 @@ export async function getTaskDetail(taskId: string): Promise<TaskDetail> {
   return api(`/tasks/${taskId}/`);
 }
 
-export async function patchTaskDates(taskId: string, start: string | null, due: string): Promise<void> {
+export async function patchTaskDates(
+  taskId: string, start: string | null, due: string, previous?: { start: string | null; due: string | null },
+): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabasePatchTaskDates(taskId, start, due);
+    await supabasePatchTaskDates(taskId, start, due, previous);
     return;
   }
-  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { start_date: start, due_date: due } });
+  await api(`/tasks/${taskId}/`, { method: "PATCH", body: { start_date: start, due_date: due, previous_schedule: previous } });
 }
 
 export async function toggleChecklistItem(taskId: string, itemId: string, isDone: boolean): Promise<void> {
@@ -933,7 +1053,7 @@ export async function listPeople(): Promise<{ results: PersonRow[]; teams: TeamR
 export async function listDirectoryPeople(opts?: {
   projectId?: string | null;
   brandId?: string | null;
-}): Promise<{ id: string; name: string }[]> {
+}): Promise<{ id: string; name: string; role?: string }[]> {
   if (dataBackend() === "supabase") return supabaseDirectoryPeople(opts);
   if (opts?.projectId) {
     const data = await api<{ people: { id: string; name: string }[] }>(

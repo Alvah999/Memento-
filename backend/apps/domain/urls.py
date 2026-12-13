@@ -38,6 +38,7 @@ from .api import (
     ProjectActionView,
     ProjectCompletionFilesView,
     ProjectDetailView,
+    ProjectIntakeDraftView,
     ProjectListView,
     ProjectEligibleMembersView,
     ProjectMemberView,
@@ -55,6 +56,7 @@ from .api import (
     TaskDetailView,
     TaskListView,
     TaskStartView,
+    TaskTreeView,
     TaskSubmitView,
 )
 
@@ -65,6 +67,7 @@ urlpatterns = [
     path("brands/", BrandListView.as_view()),
     path("brands/<uuid:brand_id>/", BrandDetailView.as_view()),
     path("projects/", ProjectListView.as_view()),
+    path("projects/draft/", ProjectIntakeDraftView.as_view()),
     path("projects/<uuid:project_id>/", ProjectDetailView.as_view()),
     path("projects/<uuid:project_id>/members/", ProjectMemberView.as_view()),
     path("projects/<uuid:project_id>/members/<uuid:user_id>/", ProjectMemberView.as_view()),
@@ -75,6 +78,7 @@ urlpatterns = [
     path("tasks/", TaskListView.as_view()),
     path("tasks/<uuid:task_id>/", TaskDetailView.as_view()),
     path("tasks/<uuid:task_id>/start/", TaskStartView.as_view()),
+    path("tasks/<uuid:task_id>/tree/", TaskTreeView.as_view()),
     path("tasks/<uuid:task_id>/submit-review/", TaskSubmitView.as_view()),
     path("tasks/<uuid:task_id>/checklists/", ChecklistView.as_view()),
     path("tasks/<uuid:task_id>/checklists/<uuid:item_id>/", ChecklistItemView.as_view()),
