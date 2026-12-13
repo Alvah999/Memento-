@@ -408,7 +408,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     }).toEqual({ status: "done", start_date: isoDay(-1), due_date: isoDay(15) });
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
-    await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
+    await ceo.page.locator(".mwr-filterbar").getByLabel(/Төлөв|Status/).selectOption("finished");
     await expect(ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName })).toBeVisible();
     await ceo.page.getByRole("button", { name: "Жагсаалт" }).click();
     // List open control accessible name includes status/task count — match by class + text.
@@ -418,9 +418,10 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.getByRole("button", { name: "Архивлах", exact: true }).click();
     await expect(ceo.page.getByRole("button", { name: "Архивлах", exact: true })).toHaveCount(0);
     await ceo.page.goto("/projects");
-    await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
+    await ceo.page.locator(".mwr-filterbar").getByLabel(/Төлөв|Status/).selectOption("finished");
     await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toHaveCount(0);
-    await ceo.page.getByLabel("Архивласан").check();
+    await ceo.page.locator(".mwr-filterbar").getByRole("button", { name: /Шүүлтүүр|Filters/ }).click();
+    await ceo.page.locator(".mwr-filter-panel .mwr-check").filter({ hasText: /Архивласан|Archived/ }).locator("input").check();
     await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toBeVisible({ timeout: 20_000 });
 
     expectCleanNetwork(ceoObserved);
