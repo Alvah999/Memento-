@@ -125,9 +125,10 @@ export function TaskComposerDocument({projectId,projectName,title,onTitle,people
    <WorkDocument kind="task" context={projectName}
      title={<DocumentTitleInput value={title} onChange={onTitle} disabled={busy} locale={locale} placeholder={locale==="mn"?"Даалгаврын нэр…":"Task name…"}/>}
      properties={<>
+       {requiredFields}
        <PropertyRow icon={<Users size={16}/>} label={t.people}><DocumentAssignees people={people} value={selectedIds} onChange={onSelectedIds} disabled={busy||!canAssign} locale={locale}/></PropertyRow>
        <PropertyRow icon={<CalendarDays size={16}/>} label={locale==="mn"?"Хугацаа":"Dates"}><DocumentDateRange start={start} due={due} onStart={onStart} onDue={onDue} disabled={busy||!canEditDates} locale={locale} requireStart={requireStart} requireDue={requireDue} min={min} max={max}/></PropertyRow>
-       {recurrence}{requiredFields}
+       {recurrence}
      </>}
      description={<DocumentDescription value={description} onChange={onDescription} disabled={busy} locale={locale}/>}
      attachments={attachments}

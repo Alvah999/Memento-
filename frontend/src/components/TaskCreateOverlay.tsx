@@ -6,8 +6,9 @@ import { createTask, getProjectDetail, listProjects } from "../lib/data";
 import { useLocale } from "../lib/i18n";
 import { mn, priorityLabel } from "../lib/mn";
 import { toZonedDateTimeInput } from "../lib/timezone";
+import { Flag, Layers } from "lucide-react";
 import { Field } from "../ui";
-import { TaskComposerDocument } from "./WorkDocument";
+import { PropertyRow, TaskComposerDocument } from "./WorkDocument";
 import { WorkspaceOverlay } from "./WorkspaceOverlay";
 
 type Props = {
@@ -126,24 +127,6 @@ export function TaskCreateOverlay({ projectId, allowProjectPick = false, onClose
 
   return (
     <WorkspaceOverlay title={mn.action.addTask} onClose={onClose}>
-      {(allowProjectPick || !projectId) && (
-        <Field label={mn.field.project}>
-          <select
-            value={activeProjectId}
-            required
-            disabled={busy || Boolean(projectId && !allowProjectPick)}
-            onChange={(event) => {
-              const id = event.target.value;
-              setActiveProjectId(id);
-              void loadProject(id).catch((reason) => catchError(reason, toast));
-            }}
-          >
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>{project.name}</option>
-            ))}
-          </select>
-        </Field>
-      )}
       <TaskComposerDocument
         projectId={activeProjectId}
         projectName={projectName || projects.find((row) => row.id === activeProjectId)?.name || ""}
@@ -170,13 +153,33 @@ export function TaskCreateOverlay({ projectId, allowProjectPick = false, onClose
         min={min}
         max={max}
         requiredFields={
-          <Field label={mn.field.priority}>
-            <select value={priority} onChange={(event) => setPriority(event.target.value)} disabled={busy}>
-              {Object.entries(priorityLabel).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </Field>
+          <>
+            {(allowProjectPick || !projectId) && (
+              <PropertyRow icon={<Layers size={16} />} label={mn.field.project}>
+                <select
+                  value={activeProjectId}
+                  required
+                  disabled={busy || Boolean(projectId && !allowProjectPick)}
+                  onChange={(event) => {
+                    const id = event.target.value;
+                    setActiveProjectId(id);
+                    void loadProject(id).catch((reason) => catchError(reason, toast));
+                  }}
+                >
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>{project.name}</option>
+                  ))}
+                </select>
+              </PropertyRow>
+            )}
+            <PropertyRow icon={<Flag size={16} />} label={mn.field.priority}>
+              <select value={priority} onChange={(event) => setPriority(event.target.value)} disabled={busy}>
+                {Object.entries(priorityLabel).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </PropertyRow>
+          </>
         }
         optional={
           <>
