@@ -28,13 +28,13 @@ export function WorkspaceGantt({rows,today,onOpen,onSave,onError,locale="mn"}:{
   <div className="mwr-gantt-head"><div className="mwr-gantt-title">{L("Төсөл / Даалгавар","Project / Task")}</div><div className="mwr-gantt-days">{groups.map(g=><span key={g.day} style={{flex:g.span}}>{g.day}{g.span>1?"–"+(g.day+g.span-1):""}</span>)}</div></div>
   {ordered.map(row=>{
    const clip=row.start&&row.due?clipToMonth({start:row.start,due:row.due},year,month):null;
-   return <div className="mwr-gantt-row" key={row.kind+":"+row.id} data-work-kind={row.kind}>
-    <div className="mwr-gantt-name">
+   return <div className="mwr-gantt-row mementos-timeline-row" key={row.kind+":"+row.id} data-work-kind={row.kind}>
+    <div className="mwr-gantt-name mementos-timeline-label">
      {row.kind==="project"?<button type="button" aria-expanded={!closed.has(row.id)} aria-label={L("Дэлгэх / хураах","Expand / collapse")+" "+row.title} onClick={()=>toggle(row.id)}>{closed.has(row.id)?<ChevronRight size={14}/>:<ChevronDown size={14}/>}</button>:<span className="mwr-gantt-indent"/>}
      {row.kind==="project"?<Folder size={15}/>:<CheckCircle2 size={14}/>}
-     <button type="button" className="mwr-name-button" onClick={()=>onOpen(row)}>{row.title}</button>
+     <button type="button" className="mwr-name-button linkish" onClick={()=>onOpen(row)}>{row.title}</button>
     </div>
-    <div className="mwr-gantt-track">
+    <div className="mwr-gantt-track mementos-timeline-track">
       {currentDay&&<span className="mwr-today" style={{left:((currentDay-.5)/days)*100+"%"}}/>}
       {clip&&row.start&&row.due&&<TimelineRangeBar dates={{start:row.start,due:row.due}} days={days} enabled={row.editable}
        handles={{start:clip.realStartInside&&row.handles?.start!==false,due:clip.realDueInside&&row.handles?.due!==false}}

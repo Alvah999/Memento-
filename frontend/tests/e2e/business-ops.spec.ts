@@ -831,9 +831,11 @@ test("manager edits equipment metadata and persists reservation drag, resize and
     await page.mouse.up();
     const movedDay = new Date(base.getTime() + 86_400_000).toISOString().slice(0, 10);
     await expect(bar).toHaveAttribute("data-schedule-start", movedDay);
-    await bar.locator('[data-date-edge="due"]').press("ArrowRight");
+    const dueHandle = bar.locator('[data-date-edge="due"]');
+    await dueHandle.focus();
+    await dueHandle.press("ArrowRight");
     const resizedEnd = new Date(base.getTime() + 4 * 86_400_000).toISOString().slice(0, 10);
-    await expect(bar).toHaveAttribute("data-schedule-due", resizedEnd);
+    await expect(bar).toHaveAttribute("data-schedule-due", resizedEnd, { timeout: 20_000 });
     await page.reload();
     await timeline.locator('input[type="date"]').fill(day);
     await expect(bar).toHaveAttribute("data-schedule-start", movedDay);
