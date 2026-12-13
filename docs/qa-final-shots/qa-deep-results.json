@@ -1,13 +1,13 @@
 {
-  "at": "2026-12-13T08:14:28.418Z",
-  "campaign": "Deep QA Campaign 1797149569156",
+  "at": "2026-12-13T08:51:50.673Z",
+  "campaign": "Deep QA Campaign 1797151805287",
   "results": [
     {
       "id": "DEEP-create",
       "role": "manager",
       "status": "PASS",
       "expected": "Create planned campaign",
-      "actual": "id=3d08a3b8-daf6-4e2b-be6a-b7dd9b21e55b status=planned",
+      "actual": "id=0cc691f3-583b-43b4-9256-e9007603ed94 status=planned",
       "severity": "",
       "evidence": "deep-composer.png"
     },
@@ -147,9 +147,5 @@
       "evidence": "deep-projects-390-dark-mn.png"
     }
   ],
-  "warns": [
-    "app",
-    "app",
-    "app"
-  ]
+  "warns": []
 }

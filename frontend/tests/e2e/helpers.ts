@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { expect, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../playwright.config";
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "./env";
 
 export const SEED_PASSWORD = "MementoE2E_local_2026!";
 

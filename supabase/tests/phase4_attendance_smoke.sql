@@ -801,9 +801,11 @@ begin
   perform set_config('request.jwt.claims',
     json_build_object('sub', su, 'aal', 'aal2', 'role', 'authenticated')::text, true);
   res := public.rpc_attendance_workspace(null::date);
+  -- Batch 06.7: Super Admin inherits CEO/Manager review + publish surfaces.
   if not (res->>'can_publish_policy')::boolean
-     or (res->>'can_review_request')::boolean or (res->>'can_review_correction')::boolean
-     or (res->>'can_review_location')::boolean then
+     or not (res->>'can_review_request')::boolean
+     or not (res->>'can_review_correction')::boolean
+     or not (res->>'can_review_location')::boolean then
     failures := failures || ('super admin policy surface is wrong: ' || res::text);
   end if;
   perform public.rpc_publish_attendance_policy(jsonb_build_object(

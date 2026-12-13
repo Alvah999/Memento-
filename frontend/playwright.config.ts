@@ -1,9 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "./tests/e2e/env";
 
-// Local-only E2E configuration. The value below is the local Supabase ANON /
-// publishable key, never the service-role or secret key.
-export const SUPABASE_URL = "http://127.0.0.1:54321";
-export const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0";
+// Re-export for older imports; prefer tests/e2e/env.ts in helpers.
+export { SUPABASE_ANON_KEY, SUPABASE_URL };
+
+const skipWebServer = process.env.PLAYWRIGHT_NO_WEBSERVER === "1";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -17,17 +18,24 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: "npm run dev -- --port 5173",
-    url: "http://127.0.0.1:5173",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    env: {
-      VITE_DATA_BACKEND: "supabase",
-      VITE_SUPABASE_URL: SUPABASE_URL,
-      VITE_SUPABASE_ANON_KEY: SUPABASE_ANON_KEY,
-      VITE_SUPABASE_PUBLISHABLE_KEY: SUPABASE_ANON_KEY,
-    },
-  },
+  // PLAYWRIGHT_NO_WEBSERVER=1: skip Vite spawn (required on this Windows host to avoid hangs).
+  ...(skipWebServer
+    ? {}
+    : {
+        webServer: {
+          command: "npm run dev -- --host 127.0.0.1 --port 5173",
+          url: "http://127.0.0.1:5173",
+          reuseExistingServer: true,
+          timeout: 180_000,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            VITE_DATA_BACKEND: "supabase",
+            VITE_SUPABASE_URL: SUPABASE_URL,
+            VITE_SUPABASE_ANON_KEY: SUPABASE_ANON_KEY,
+            VITE_SUPABASE_PUBLISHABLE_KEY: SUPABASE_ANON_KEY,
+          },
+        },
+      }),
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

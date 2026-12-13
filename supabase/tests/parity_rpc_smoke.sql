@@ -19,7 +19,7 @@ begin
     (9, $$has_function_privilege('authenticated', 'public.rpc_project_start(uuid)', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_start(uuid)', 'execute')),
     (10, $$has_function_privilege('authenticated', 'public.rpc_project_approve(uuid)', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_approve(uuid)', 'execute')),
     (11, $$has_function_privilege('authenticated', 'public.rpc_project_request_completion(uuid)', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_request_completion(uuid)', 'execute')),
-    (12, $$has_function_privilege('authenticated', 'public.rpc_project_request_revisions(uuid, text)', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_request_revisions(uuid, text)', 'execute')),
+    (12, $$has_function_privilege('authenticated', 'public.rpc_project_request_revisions(uuid, text, uuid[])', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_request_revisions(uuid, text, uuid[])', 'execute')),
     (13, $$has_function_privilege('authenticated', 'public.rpc_project_complete(uuid)', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_complete(uuid)', 'execute')),
     (14, $$has_function_privilege('authenticated', 'public.rpc_project_archive(uuid)', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_archive(uuid)', 'execute')),
     (15, $$has_function_privilege('authenticated', 'public.rpc_project_update_schedule(uuid, date, date)', 'execute')$$, has_function_privilege('authenticated', 'public.rpc_project_update_schedule(uuid, date, date)', 'execute')),
