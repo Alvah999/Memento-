@@ -121,7 +121,9 @@ function DateCell({ value, min, max, onChange, disabled, label }: {
     <input ref={ref} className="pc-input pc-date-input" aria-label={label} type="date" value={draftDate}
       min={min || undefined} max={max || undefined}
       onChange={e => setDraftDate(e.target.value)} onBlur={e => {
-        if (!cancelled.current && e.currentTarget.validity.valid) onChange(draftDate);
+        // Prefer the input value: React state may not have flushed after a programmatic fill.
+        const next = e.currentTarget.value || draftDate;
+        if (!cancelled.current && e.currentTarget.validity.valid) onChange(next);
         setEditing(false);
       }}
       onKeyDown={e => {

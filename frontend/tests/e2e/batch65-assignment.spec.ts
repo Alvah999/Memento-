@@ -165,7 +165,7 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
 
     const overlay = ceo.page.getByRole("dialog", { name: new RegExp(`Төсөл батлах · ${projectName}`) });
     await expect(overlay).toBeVisible({ timeout: 30_000 });
-    await expect(overlay.getByText("Санал болгосон төсөв", { exact: true })).toBeVisible();
+    await expect(overlay.getByText("Санал болгосон зардал (MNT)", { exact: true })).toBeVisible();
     await expect(overlay.getByText("E2E Employee", { exact: true }).first()).toBeVisible();
     await expect(overlay.getByText(briefTitle, { exact: true })).toBeVisible();
     await expect(overlay.getByText(referencesTitle, { exact: true })).toBeVisible();

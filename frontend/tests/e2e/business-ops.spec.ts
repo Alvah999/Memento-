@@ -263,10 +263,10 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     // DateCell: click the button, then fill the revealed native date input.
     await dialog.getByRole("button", { name: "Start", exact: true }).click();
     await dialog.locator('input[type="date"][aria-label="Start"]').fill(isoDay(0));
-    await dialog.locator('input[type="date"][aria-label="Start"]').blur();
+    await dialog.locator('input[type="date"][aria-label="Start"]').press("Enter");
     await dialog.getByRole("button", { name: "Deadline", exact: true }).click();
     await dialog.locator('input[type="date"][aria-label="Deadline"]').fill(isoDay(14));
-    await dialog.locator('input[type="date"][aria-label="Deadline"]').blur();
+    await dialog.locator('input[type="date"][aria-label="Deadline"]').press("Enter");
     await dialog.locator('input[name="expense_budget"]').fill("250000");
     await dialog.locator("summary").filter({ hasText: "Additional details" }).click();
     const member = dialog.locator('input[name="member_ids"][value="10000000-0000-4000-8000-000000000004"]');
@@ -483,7 +483,7 @@ test("assigned tasks and subtasks enforce prerequisites, revision, attachment re
     await expect(employeePick).toBeVisible({ timeout: 20_000 });
     const employeeBox = employeePick.locator('input[type="checkbox"]');
     if (!(await employeeBox.isChecked())) await employeeBox.check();
-    await dialog.keyboard.press("Escape");
+    await manager.page.keyboard.press("Escape");
 
     await dialog.locator('input[name="title"]').fill(title);
     await dialog.locator('input[name="due_date"]').fill(isoDay(7));
