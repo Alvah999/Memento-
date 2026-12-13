@@ -1,3 +1,4 @@
+import { WorkTypeIcon, workKindFromUrl } from "../components/WorkTypeIcon";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { listNotifications, markNotificationsRead, type NotificationRow } from "../lib/data";
@@ -69,8 +70,8 @@ export function NotificationsPage() {
         {!loading &&
           !error &&
           rows.map((row) => (
-            <p key={row.id} className="notification-row" style={{ opacity: row.read ? 0.6 : 1 }}>
-              {row.url && row.url.startsWith("/") && !row.url.startsWith("//") ? <Link to={row.url} onClick={(event) => {
+            <p key={row.id} className="notification-row" data-read={row.read}>
+              <WorkTypeIcon kind={workKindFromUrl(row.url) ?? ""}/> {row.url && row.url.startsWith("/") && !row.url.startsWith("//") ? <Link to={row.url} onClick={(event) => {
                 if (row.read || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 if (!busy) void acknowledge(row.id, row.url);

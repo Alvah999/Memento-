@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "../components/WorkTypeIcon";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useBrand } from "../brand";
 import {
@@ -401,7 +402,7 @@ return (
                     data-calendar-kind={item.kind} data-milestone={item.milestone} data-calendar-title={item.title}
                     
                     onClick={() => openItem(item)} {...dragItem(item, focusKey)}>
-                    <strong>{item.label}</strong>
+                    <strong><WorkTypeIcon kind={item.kind} inherit/><span>{item.label}</span></strong>
                   </button>
                   {item.kind === "event" && <span>{item.start.slice(11, 16) || "—"} · {item.kind}</span>}
                 </li>
@@ -438,7 +439,7 @@ return (
                       if (event.key === "Enter") { event.stopPropagation(); openItem(item); }
                     }}
                   >
-                    {item.label}
+                    <WorkTypeIcon kind={item.kind} inherit/><span>{item.label}</span>
                   </span>
                 </li>
                 );
@@ -457,7 +458,8 @@ return (
             type="button"
             className={`day${dropDay === cell.key ? " schedule-drop-target" : ""}`}
             {...dropTarget(cell.key)}
-            style={{ opacity: cell.inMonth ? 1 : 0.45, textAlign: "left" }}
+            data-outside-month={!cell.inMonth}
+            style={{ textAlign: "left" }}
             onClick={() => { setSelectedDay(cell.key); setCursor(cell.date); setView("day"); }}
           >
             <b>{cell.date.getDate()}</b>
@@ -479,7 +481,7 @@ return (
                     if (event.key === "Enter") { event.stopPropagation(); openItem(item); }
                   }}
                 >
-                  {item.label}
+                  <WorkTypeIcon kind={item.kind} inherit/><span>{item.label}</span>
                 </span>
               </li>
               );
@@ -519,7 +521,7 @@ return (
           <ul className="mementos-widget-list">{unscheduled.map((task) => {
             const item: Chip = { kind: "task", id: task.id, title: task.title, start: focusKey + "T00:00:00Z", end: focusKey + "T00:00:00Z", status: task.status, milestone: "span", label: task.title };
             return <li key={task.id}><button className="linkish" type="button" onClick={() => openItem(item, focusKey)}
-              {...dragItem(item, focusKey)}>{task.title}</button></li>;
+              {...dragItem(item, focusKey)}><WorkTypeIcon kind="task"/>{task.title}</button></li>;
           })}</ul>
         </section>
       )}

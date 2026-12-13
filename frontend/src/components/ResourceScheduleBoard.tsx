@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "./WorkTypeIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { formatMnDate } from "../ui";
@@ -435,7 +436,7 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
                       {initials(group.name)}
                     </div>
                     <div className="schedule-resource-text">
-                      <strong>{group.name}</strong>
+                      <strong className="mfp-typed-title">{groupBy==="project"&&<WorkTypeIcon kind="project"/>}{group.name}</strong>
                       <span>{group.subtitle}</span>
                     </div>
                   </div>
@@ -493,7 +494,7 @@ export function ResourceScheduleBoard({ tasks, people = [], canReschedule = fals
                             });
                           }}
                         >
-                          <strong className="schedule-card-title">{task.title}</strong>
+                          <strong className="schedule-card-title mfp-typed-title"><WorkTypeIcon kind="task"/><span>{task.title}</span></strong>
                           <span className="schedule-card-meta">
                             {formatMnDate(toISO(start))} — {formatMnDate(toISO(end))}
                             {hours ? ` · ${hours}` : ""}

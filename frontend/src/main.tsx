@@ -22,6 +22,8 @@ import "./components/soft-typography.css";
 import "./mementos-design.css";
 import "./responsive-shell.css";
 import "./components/workspace-refinement.css";
+import "./components/complete-themes.css";
+import "./components/final-workspace-polish.css";
 import { AppearanceProvider } from "./appearance";
 import { LocaleProvider } from "./lib/i18n";
 

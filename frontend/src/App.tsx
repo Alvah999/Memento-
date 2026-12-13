@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "./components/WorkTypeIcon";
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { MfaGateModal } from "./components/MfaGateModal";
@@ -13,11 +14,10 @@ import {
 } from "./lib/supabase/mfa";
 import { registerSessionMfaElevator } from "./lib/supabase/mfaAssurance";
 import {
-  Briefcase,
-  CheckSquare,
+  Folder,
+  CircleCheck,
   Clock3,
   BarChart3,
-  CalendarDays,
   Ellipsis,
   History,
   Trash2,
@@ -85,8 +85,7 @@ type NavDef = {
 
 const HOME_NAV: NavDef = { path: "/", labelKey: "nav.dashboard", shortLabelKey: "nav.home", icon: LayoutDashboard, end: true };
 const WORKSPACE_NAV: NavDef[] = [
-  { path: "/projects", labelKey: "nav.projectWork", shortLabelKey: "nav.projectsShort", icon: Briefcase },
-  { path: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
+  { path: "/projects", labelKey: "nav.projectWork", shortLabelKey: "nav.projectsShort", icon: Folder },
   { path: "/chats", labelKey: "nav.chat", icon: MessageSquare },
   { path: "/files", labelKey: "nav.materials", icon: FolderOpen },
 ];
@@ -466,21 +465,15 @@ function Shell() {
     path: "/projects",
     label: t("nav.projects"),
     shortLabel: t("nav.projectsShort"),
-    icon: Briefcase,
+    icon: Folder,
   };
   const tasksNav: NavItem = {
     path: "/tasks",
     label: t("nav.tasks"),
     shortLabel: t("nav.tasksShort"),
-    icon: CheckSquare,
+    icon: CircleCheck,
   };
-  const scheduleNav: NavItem = {
-    path: "/calendar",
-    label: t("nav.calendar"),
-    shortLabel: t("nav.calendarShort"),
-    icon: CalendarDays,
-  };
-  const bottomTabs: NavItem[] = [home, projectsNav, tasksNav, scheduleNav];
+  const bottomTabs: NavItem[] = [home, projectsNav, tasksNav];
   const morePrimary: NavItem[] = [
     ...workspace.filter((item) => item.path !== "/projects" && item.path !== "/calendar"),
     ...ops,
@@ -626,7 +619,7 @@ function Shell() {
                       if (hit.kind === "task") navigate(`/tasks?task=${hit.id}`);
                     }}
                   >
-                    {hit.name}
+                    <WorkTypeIcon kind={hit.kind}/>{hit.name}
                   </button>
                 ))}
               </div>

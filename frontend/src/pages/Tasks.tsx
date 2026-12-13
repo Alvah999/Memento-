@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "../components/WorkTypeIcon";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { formatYyMmDd, formatYyMmDdTime } from "../lib/displayDate";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -48,7 +49,6 @@ import { workStatus } from "../components/workModel";
 import { WorkspaceFilterBar } from "../components/WorkspaceFilters";
 import { defaultWorkspaceFilters, type WorkspaceFilters as WorkFilters } from "../components/WorkspaceFilterModel";
 import { Field, Status } from "../ui";
-import { lifecycleColor } from "../lib/statusPalette";
 
 type Task = {
   id: string;
@@ -382,7 +382,6 @@ export function TasksPage() {
               </WorkColumnHeading>
               {columnRows.map((row) => (
                 <button key={row.id} className="task-card" onClick={() => setParams({ task: row.id })}
-                  style={{ borderLeft: `3px solid ${lifecycleColor(row.status)}` }}
                   data-work-status={workStatus(row.status)}
                   data-work-kind="task"
                   data-work-card
@@ -394,6 +393,7 @@ export function TasksPage() {
                   }}
                   onDragEnd={() => setDraggingTask(null)}>
                   <WorkCardContent
+                    kind="task"
                     title={row.title}
                     context={`${row.project.brand} · ${row.assignee.name}`}
                     date={row.due_date}
@@ -594,8 +594,8 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
         <TaskDetailDocument
           locale={locale === "en" ? "en" : "mn"}
           context={`${task.project.brand} · ${task.project.name}`}
-          title={<InlineField label={t("field.name")} value={task.title} enabled={canRename}
-            save={(value, previous) => editField("title", value, previous)} onError={(error) => catchError(error, toast)} />}
+          title={<span className="mfp-typed-title"><WorkTypeIcon kind="task"/><InlineField label={t("field.name")} value={task.title} enabled={canRename}
+            save={(value, previous) => editField("title", value, previous)} onError={(error) => catchError(error, toast)} /></span>}
           status={<Status value={task.status} />}
           people={canAssignTasks(me) && members.length > 0 ? (
             <DocumentAssignees

@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "./WorkTypeIcon";
 import { useId, useMemo, type ReactNode } from "react";
 import { groupWorkTasks,workStatus,type WorkProject,type WorkTask } from "./workModel";
 import { WorkDate,WorkPeople,WorkProgress,WorkStatusDot,statusLabel,type WorkLocale } from "./WorkViewBits";
@@ -18,7 +19,7 @@ export function ExpandableWorkList(props:Props) {
   const renderTask=(task:WorkTask)=><li key={task.id} className="wf-list-task">
     <button type="button" className="wf-list-task-open" onClick={()=>onOpenTask(task.id)}>
       <WorkStatusDot status={task.status} locale={locale}/>
-      <span className="wf-list-name">{task.title}</span>
+      <span className="wf-list-name mfp-typed-title"><WorkTypeIcon kind="task"/><span title={task.title}>{task.title}</span></span>
       <WorkPeople people={task.people} locale={locale}/>
       <span className="wf-list-task-status">{statusLabel(task.status,locale)}</span>
       <WorkDate date={task.due} overdue={task.overdue} soon={task.soon} locale={locale}/>
@@ -38,7 +39,7 @@ export function ExpandableWorkList(props:Props) {
           </button>
           <button type="button" className="wf-project-open" onClick={()=>onOpenProject(project.id)}>
             <WorkStatusDot status={project.status} locale={locale}/>
-            <span className="wf-list-name">{project.name}</span>
+            <span className="wf-list-name mfp-typed-title"><WorkTypeIcon kind="project"/><span title={project.name}>{project.name}</span></span>
             <span className="wf-task-count" aria-label={items.length+" "+c.tasks}>{project.taskCount??items.length}</span>
           </button>
           <WorkDate date={project.due} overdue={project.overdue} soon={project.soon} locale={locale}/>
