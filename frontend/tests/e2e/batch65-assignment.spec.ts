@@ -134,7 +134,8 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
       totals: { people: number; tasks: number; assigned: number; unassigned: number };
       people: { id: string; name: string; task_count: number; workload_percent: number }[];
     };
-    expect(Number(summaryData.project.proposed_budget)).toBe(5000);
+    // Batch 66: CEO overlay proposed_budget is expense_budget, not contract revenue.
+    expect(Number(summaryData.project.proposed_budget)).toBe(1500);
     expect(summaryData.totals).toMatchObject({ people: 2, tasks: 2, assigned: 2, unassigned: 0 });
     expect(summaryData.people).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: EMPLOYEE, name: "E2E Employee", task_count: 2 }),

@@ -204,7 +204,8 @@ test("attendance survives failed geolocation, records breaks and keeps personal 
     await page.goto("/kpi");
     await expect(page.getByText("Daily detail", { exact: true })).toBeVisible();
     await page.getByText("Daily detail", { exact: true }).click();
-    await expect(page.locator("details time").filter({ hasText: state.today })).toBeVisible();
+    // Visible text is YY.MM.DD; ISO stays on the datetime attribute.
+    await expect(page.locator(`details time[datetime="${state.today}"]`)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Month history", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Team KPI", exact: true })).toHaveCount(0);
     await page.goto("/finance");
@@ -259,15 +260,20 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
 
     await dialog.locator('select[name="brand_id"]').selectOption({ label: SEED.brand });
     await dialog.locator('input[name="name"]').fill(projectName);
-    await dialog.locator('input[name="start_date"]').fill(isoDay(0));
-    await dialog.locator('input[name="due_date"]').fill(isoDay(14));
+    // DateCell: click the button, then fill the revealed native date input.
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
+    await dialog.locator('input[type="date"][aria-label="Start"]').fill(isoDay(0));
+    await dialog.locator('input[type="date"][aria-label="Start"]').blur();
+    await dialog.getByRole("button", { name: "Deadline", exact: true }).click();
+    await dialog.locator('input[type="date"][aria-label="Deadline"]').fill(isoDay(14));
+    await dialog.locator('input[type="date"][aria-label="Deadline"]').blur();
     await dialog.locator('input[name="expense_budget"]').fill("250000");
-    await dialog.locator("summary").filter({ hasText: "Нэмэлт мэдээлэл" }).click();
+    await dialog.locator("summary").filter({ hasText: "Additional details" }).click();
     const member = dialog.locator('input[name="member_ids"][value="10000000-0000-4000-8000-000000000004"]');
     await expect(member).toBeVisible();
     await member.check();
     // No task rows were requested for this project.
-    const removeRows = dialog.getByRole("button", { name: "Remove row" });
+    const removeRows = dialog.getByRole("button", { name: "Remove", exact: true });
     for (let remaining = await removeRows.count(); remaining > 0; remaining = await removeRows.count()) {
       await removeRows.first().click();
     }
@@ -279,9 +285,9 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await manager.page.reload();
     await manager.page.getByRole("button", { name: "+ Төсөл", exact: true }).click();
     await expect(dialog.locator('input[name="name"]')).toHaveValue(projectName);
-    await dialog.locator("summary").filter({ hasText: "Нэмэлт мэдээлэл" }).click();
+    await dialog.locator("summary").filter({ hasText: "Additional details" }).click();
     await expect(member).toBeChecked();
-    const save = dialog.getByRole("button", { name: "Хадгалах", exact: true });
+    const save = dialog.getByRole("button", { name: "Submit for approval", exact: true });
     await expect(save).toBeEnabled({ timeout: 20_000 });
     await save.click();
     await expect(dialog).toHaveCount(0, { timeout: 20_000 });
@@ -466,18 +472,22 @@ test("assigned tasks and subtasks enforce prerequisites, revision, attachment re
     const dialog = manager.page.getByRole("dialog", { name: "+ Даалгавар" });
     await expect(dialog).toBeVisible({ timeout: 20_000 });
 
-    const projectSelect = dialog.locator('select[name="project_id"]');
+    // Visible project picker has no name=; hidden input carries project_id.
+    const projectSelect = dialog.locator("select").first();
     await expect(projectSelect.locator("option").filter({ hasText: SEED.project })).toHaveCount(1);
     await projectSelect.selectOption({ label: SEED.project });
 
-    const assigneeSelect = dialog.locator('select[name="primary_assignee_id"]');
-    await expect(assigneeSelect.locator("option").filter({ hasText: "E2E Employee" })).toHaveCount(1, {
-      timeout: 20_000,
-    });
-    await assigneeSelect.selectOption({ label: "E2E Employee" });
+    // Assignees load from project membership; ensure Employee is checked.
+    await dialog.getByRole("button", { name: /Assignees:/ }).click();
+    const employeePick = dialog.locator("label.wd-person").filter({ hasText: "E2E Employee" });
+    await expect(employeePick).toBeVisible({ timeout: 20_000 });
+    const employeeBox = employeePick.locator('input[type="checkbox"]');
+    if (!(await employeeBox.isChecked())) await employeeBox.check();
+    await dialog.keyboard.press("Escape");
+
     await dialog.locator('input[name="title"]').fill(title);
     await dialog.locator('input[name="due_date"]').fill(isoDay(7));
-    await dialog.getByRole("button", { name: "Хадгалах", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0, { timeout: 20_000 });
     await expect(
       manager.page.locator("button.task-card").filter({ hasText: title }).first(),
@@ -855,13 +865,16 @@ test("manager edits equipment metadata and persists reservation drag, resize and
     await expect(activeRow).toBeVisible({ timeout: 20_000 });
     await activeRow.getByRole("button", { name: "Cancel reservation", exact: true }).click();
 
+    // History renders YY.MM.DD HH:mm plus the Cancelled badge (not the ISO day key).
     const cancelledRow = page
       .locator("div.workspace-history")
       .filter({ hasText: assetName })
-      .filter({ hasText: movedDay })
       .filter({ hasText: "Cancelled" })
       .first();
     await expect(cancelledRow).toBeVisible({ timeout: 20_000 });
+    await expect(cancelledRow).toContainText(
+      `${movedDay.slice(2, 4)}.${movedDay.slice(5, 7)}.${movedDay.slice(8, 10)}`,
+    );
     await expect(page.locator('[role="alert"]')).toHaveCount(0);
 
     await page.reload();
@@ -869,7 +882,6 @@ test("manager edits equipment metadata and persists reservation drag, resize and
       page
         .locator("div.workspace-history")
         .filter({ hasText: assetName })
-        .filter({ hasText: movedDay })
         .filter({ hasText: "Cancelled" })
         .first(),
     ).toBeVisible({ timeout: 20_000 });
