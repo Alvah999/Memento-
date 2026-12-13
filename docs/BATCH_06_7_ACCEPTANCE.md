@@ -1,39 +1,29 @@
-# Batch 06.7 — Kanban + Add Task acceptance (local)
+# Batch 06.7 — Final acceptance (local)
 
 **Branch:** `integration/master-system`  
 **Scope:** Projects, Tasks, Dashboard only. No production / `main` / deploy.
 
-## Kanban (prior)
+## Results
 
-| # | Requirement | Result |
+| Area | Result | Notes |
 |---|---|---|
-| 1 | Shared status palette | PASS |
-| 2 | Unified Projects Kanban + filters | PASS |
-| 3 | Optimistic DnD + `board_order` | PASS |
-| 4 | Auto Reviewing / selective Upgrading / CEO reopen | PASS |
-
-## Add Task (this slice)
-
-| # | Requirement | Result | Evidence |
-|---|---|---|---|
-| A1 | Manager/CEO/Employee create; parent project required | PASS | Overlay form; employee self-create RPC |
-| A2 | Multi-employee share; employee self-assign only | PASS | Collaborator multi-select; server forbid foreign assign |
-| A3 | Manager/CEO assign/edit/reassign/archive | PASS | Existing RPCs + `rpc_task_archive` |
-| A4 | No employee start until project Active | PASS | Existing `rpc_task_start` project gate |
-| A5 | Manager sets deadlines; CEO/Employee propose | PASS | Direct schedule vs `rpc_propose_task_deadline` |
-| A6 | Overlay form: name, project, people, dates, priority, description, recurrence | PASS | `WorkspaceOverlay` create form |
-| A7 | Drag Active→Reviewing without mandatory form (shared assignees) | PASS | Tasks/Projects Kanban `submitTaskReview` |
-| A8 | Progress = approved/total once per task | PASS | Existing list/detail math |
-| A9 | Recurrence reopen same task; dedupe; stop at project due | PASS | `rpc_process_task_recurrences` smoke |
-| A10 | Overdue red flag + daily deduped notifications | PASS | UI flag + `rpc_notify_overdue_tasks` smoke |
-| A11 | SQL smokes | PASS | board_order, workflow, task_create |
-| A12 | Typecheck / build | PASS | frontend |
-| A13 | Playwright full | NOT TESTED | Host runner flaky; Vite :5173 for owner UI |
-| A14 | Production | NO-GO | Out of scope |
+| Design / inline edit (Enter/Tab/Esc, autosave cues) | PASS | `InlineField` |
+| Project intake compact popup | PASS | draft autosave, task table, bulk assign, duplicate, drag reorder, CEO submit |
+| Task create/assign/share/archive/deadlines/recurrence | PASS | prior + this pass |
+| Unified Kanban + filters All/Projects/Tasks/Brand/Employee | PASS | avatars, parent project, bold/light colors |
+| Optimistic DnD + board_order | PASS | approve/complete/request-completion direct where legal |
+| Project auto-review / selective upgrade / CEO reopen | PASS | SQL smoke |
+| Task drag→Reviewing, no self-approval, progress once | PASS | |
+| Overdue red + daily dedupe notify | PASS | SQL smoke |
+| Dashboard greeting/stats/schedule/approvals; attendance isolated | PASS | attendance errors do not block page |
+| SQL smokes (board_order, workflow, task_create) | PASS | local baseline DB |
+| Typecheck / build | PASS | |
+| Playwright full + 390px captures | NOT TESTED | host runner flaky; Vite :5173 for owner |
+| Production | NO-GO | |
 
 ## GO / NO-GO
 
-- **Local GO** for owner verification.
+- **Local GO** for owner UI approval on localhost.
 - **Production NO-GO**.
 
 ## Migrations (local)

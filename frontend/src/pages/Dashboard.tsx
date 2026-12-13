@@ -124,8 +124,17 @@ export function DashboardPage() {
     if (!me || dataBackend() !== "supabase") return;
     let live = true;
     setAttendanceError("");
-    attendanceData(null).then((result) => { if (live) setAttendance(result); })
-      .catch((reason) => { if (live) setAttendanceError(reason.message); });
+    attendanceData(null).then((result) => {
+      if (!live) return;
+      setAttendance(result);
+      setAttendanceError("");
+    }).catch((reason) => {
+      // Attendance must not block the rest of the Dashboard.
+      if (live) {
+        setAttendance(undefined);
+        setAttendanceError(reason instanceof Error ? reason.message : String(reason));
+      }
+    });
     return () => { live = false; };
   }, [me, attendanceRevision]);
 

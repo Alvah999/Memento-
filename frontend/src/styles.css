@@ -741,6 +741,12 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   border-left: 1px solid var(--line);
 }
 .modal-back { position: fixed; inset: 0; background: rgba(23, 21, 44, 0.28); display: grid; place-items: center; z-index: 50; padding: 16px; animation: fade-in 0.2s ease; }
+.inline-field-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+}
 .inline-field-value {
   background: none;
   border: 0;
@@ -750,6 +756,7 @@ tr.click:hover { background: var(--purple-mist); cursor: pointer; }
   text-align: left;
   white-space: pre-wrap;
 }
+.inline-field-status { font-size: 11px; line-height: 1; }
 .project-intake-tasks, .project-intake-task { display: grid; gap: 8px; }
 .project-intake-task { padding-block: 8px; border-top: 1px solid var(--line); }
 .timeline-date-handle {

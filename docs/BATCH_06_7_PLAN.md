@@ -1,6 +1,6 @@
 # Batch 06.7 plan — Projects, Tasks, Dashboard only
 
-Status: **local implementation complete (Kanban + Add Task) — owner UI verification.** No production, Singapore, `main` merge, deploy or domain changes. See `docs/BATCH_06_7_ACCEPTANCE.md`.
+Status: **local final implementation complete — owner UI verification.** No production, Singapore, `main` merge, deploy or domain changes. See `docs/BATCH_06_7_ACCEPTANCE.md`.
 
 ## Scope (narrowed)
 

@@ -6,6 +6,7 @@ import { mn } from "../lib/mn";
 import { useT } from "../lib/i18n";
 import {
   listAssignmentPeople,
+  normalizeIntakeTask,
   normalizeProjectIntake,
   readProjectDraft,
   saveProjectDraft,
@@ -212,6 +213,35 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
     )?.focus());
   }
 
+  function duplicateTask(key: string) {
+    if (!current.current || current.current.tasks.length >= 100) return;
+    const source = current.current.tasks.find((row) => row.key === key);
+    if (!source) return;
+    const copy = {
+      ...normalizeIntakeTask(source),
+      key: crypto.randomUUID(),
+      title: source.title ? `${source.title} (хуулбар)` : "",
+    };
+    const index = current.current.tasks.findIndex((row) => row.key === key);
+    const rows = [...current.current.tasks];
+    rows.splice(index + 1, 0, copy);
+    edit({ tasks: rows });
+  }
+
+  function bulkAssign(assigneeId: string) {
+    if (!current.current || !assigneeId) return;
+    edit({
+      tasks: current.current.tasks.map((row) => row.assignee_id
+        ? row
+        : {
+            ...row,
+            assignee_id: assigneeId,
+            collaborator_ids: (row.collaborator_ids || []).filter((id) => id !== assigneeId),
+          }),
+      member_ids: Array.from(new Set([...(current.current.member_ids || []), assigneeId])),
+    });
+  }
+
   function reorder(source: string, before: string) {
     const rows = [...(current.current?.tasks ?? [])];
     const from = rows.findIndex((row) => row.key === source);
@@ -310,6 +340,7 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
           <button type="button" className="btn ghost" aria-label={t("projects.moveUp")} disabled={!index} onClick={() => reorder(row.key, tasks[index - 1].key)}>↑</button>
           <button type="button" className="btn ghost" aria-label={t("projects.moveDown")} disabled={index === tasks.length - 1} onClick={() => reorder(row.key, tasks[index + 1].key)}>↓</button>
           {!row.assignee_id && <span className="muted">Оноогдоогүй</span>}
+          <button type="button" className="btn ghost" aria-label="Хуулах" onClick={() => duplicateTask(row.key)}>⧉</button>
           <button type="button" className="btn ghost" aria-label={t("projects.removeTaskRow")} onClick={() => edit({
             tasks: tasks.filter((item) => item.key !== row.key).map((item) => item.parent_key === row.key ? { ...item, parent_key: row.parent_key } : item),
           })}>×</button>
@@ -422,6 +453,7 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
             <Field label={mn.field.start}><input name="start_date" type="date" required value={draft.start_date} onChange={(event) => edit({ start_date: event.target.value })} /></Field>
             <Field label={mn.field.due}><input name="due_date" type="date" min={draft.start_date} required value={draft.due_date} onChange={(event) => edit({ due_date: event.target.value })} /></Field>
             <Field label={mn.label.expenseBudget}><input name="expense_budget" type="number" min="0" step="1" required value={draft.expense_budget} onChange={(event) => edit({ expense_budget: event.target.value })} /></Field>
+            <Field label={mn.field.description}><textarea maxLength={4000} value={draft.description} onChange={(event) => edit({ description: event.target.value })} /></Field>
             {canManageRecurrence(me) && <RecurrenceFields formMode={false} value={draft.recurrence} onChange={(recurrence) => edit({ recurrence })} />}
             <details>
               <summary>Нэмэлт мэдээлэл</summary>
@@ -435,7 +467,6 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
                   ))}</div>
                 </Field>
                 <Field label={mn.label.contract}><input type="number" min="0" value={draft.contract_amount} onChange={(event) => edit({ contract_amount: event.target.value })} /></Field>
-                <Field label={mn.field.description}><textarea maxLength={4000} value={draft.description} onChange={(event) => edit({ description: event.target.value })} /></Field>
               </div>
             </details>
             {canAssignTasks(me) && (
@@ -444,6 +475,21 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
                   <strong>Ажлын оноолт</strong>
                   <input type="search" value={staffQuery} placeholder="Ажилтан хайх (нэр, албан тушаал)"
                     aria-label="Ажилтан хайх" onChange={(event) => setStaffQuery(event.target.value)} />
+                  <Field label="Бөөнөөр оноох">
+                    <select
+                      aria-label="Оноогдоогүй ажлуудад бөөнөөр оноох"
+                      value=""
+                      onChange={(event) => {
+                        if (event.target.value) bulkAssign(event.target.value);
+                        event.target.value = "";
+                      }}
+                    >
+                      <option value="">—</option>
+                      {employees.map((person) => (
+                        <option key={person.id} value={person.id}>{person.name}</option>
+                      ))}
+                    </select>
+                  </Field>
                   <span className="muted">{assignedCount}/{tasks.length} оноосон</span>
                 </div>
                 {assignedRows.map(taskRow)}
@@ -453,7 +499,7 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
                   {unassignedRows.map(taskRow)}
                   <button type="button" className="btn ghost" onClick={() => appendTask(true)} disabled={tasks.length >= 100}>+ Оноогдоогүй ажил</button>
                 </section>
-                <button type="button" className="btn ghost" onClick={() => appendTask()} disabled={tasks.length >= 100}>{mn.action.addTask}</button>
+                <button type="button" className="btn ghost" onClick={() => appendTask()} disabled={tasks.length >= 100}>+ Ажил нэмэх</button>
               </div>
             )}
             {canAssignTasks(me) && tasks.length > 0 && (
@@ -478,7 +524,9 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError }: {
               </details>
             )}
             <div className="toolbar">
-              <button className="btn" type="submit" disabled={!people.length}>{mn.action.save}</button>
+              <button className="btn" type="submit" disabled={!people.length}>
+                {submitting ? mn.toast.loading : "CEO-д илгээх"}
+              </button>
               <small className="muted" role="status">{!problem && (saving || JSON.stringify(draft) !== saved.current)
                 ? mn.toast.loading : revision.current > 0 && !problem ? t("projects.draftSaved") : ""}</small>
             </div>

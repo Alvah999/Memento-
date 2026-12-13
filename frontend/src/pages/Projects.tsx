@@ -131,10 +131,16 @@ function legalProjectMove(from: string, to: string, me: Me | null): boolean {
   return canApproveProject(me);
 }
 
-/** Instant RPC vs overlay when CEO approve / revision reason / completion UI is required. */
-function projectMoveKind(from: string, to: string): "request-completion" | "overlay" {
+/** Instant RPC vs overlay when revision reason / deliverables UI is required. */
+function projectMoveKind(from: string, to: string): "request-completion" | "approve" | "complete" | "overlay" {
   if (to === "review" && (from === "in_progress" || from === "revision")) return "request-completion";
+  if (from === "planned" && to === "in_progress") return "approve";
+  if (from === "review" && to === "done") return "complete";
   return "overlay";
+}
+
+function initials(name?: string) {
+  return (name || "?").trim().slice(0, 1).toUpperCase() || "?";
 }
 
 type BoardCard =
@@ -147,7 +153,9 @@ type BoardCard =
       due_date?: string | null;
       brand: string;
       assignee: { id?: string; name: string };
+      collaborators?: { id: string; name: string }[];
       projectId: string;
+      projectName?: string;
       projectStatus?: string;
       projectArchived?: boolean;
     };
@@ -320,8 +328,10 @@ export function ProjectsPage() {
     due_date?: string | null;
     status: string;
     projectId: string;
+    projectName?: string;
     brand?: string;
     assignee?: { id?: string; name: string };
+    collaborators?: { id: string; name: string }[];
     projectStatus?: string;
     projectArchived?: boolean;
   }[]>([]);
@@ -333,6 +343,7 @@ export function ProjectsPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [boardKind, setBoardKind] = useState<"all" | "projects" | "tasks">("all");
   const [employeeFilter, setEmployeeFilter] = useState("");
+  const [boardBrand, setBoardBrand] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
   const [boardDrag, setBoardDrag] = useState<BoardCard | null>(null);
@@ -441,7 +452,8 @@ export function ProjectsPage() {
       ),
     );
     try {
-      await runProjectAction(project.id, "request-completion");
+      const action = kind === "approve" ? "approve" : kind === "complete" ? "complete" : "request-completion";
+      await runProjectAction(project.id, action);
       const column = sortProjects(
         snapshot
           .map((row) =>
@@ -457,6 +469,8 @@ export function ProjectsPage() {
     } catch (error) {
       setRows(snapshot);
       catchError(error, toast);
+      // MFA / revision UI still needs the overlay.
+      openProject(project.id);
     }
   }
 
@@ -471,8 +485,10 @@ export function ProjectsPage() {
         due_date: row.due_date,
         status: row.status,
         projectId: row.project.id || "",
+        projectName: row.project.name,
         brand: row.project.brand,
         assignee: { id: row.assignee.id, name: row.assignee.name },
+        collaborators: row.collaborators,
         projectStatus: row.project.status,
         projectArchived: row.project.archived,
       })));
@@ -540,10 +556,18 @@ export function ProjectsPage() {
     return activeRows;
   }, [statusFilter, completedRows, scoped, showCompleted, view, activeRows, sortKey]);
 
+  const boardBrandOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) if (row.brand?.name) map.set(row.brand.name, row.brand.name);
+    for (const task of tasks) if (task.brand) map.set(task.brand, task.brand);
+    return Array.from(map.keys()).sort((a, b) => a.localeCompare(b));
+  }, [rows, tasks]);
+
   const boardCards = useMemo(() => {
     const cards: BoardCard[] = [];
     if (boardKind !== "tasks") {
       for (const row of visible) {
+        if (boardBrand && row.brand.name !== boardBrand) continue;
         cards.push({ kind: "project", id: row.id, status: row.status, row });
       }
     }
@@ -552,8 +576,10 @@ export function ProjectsPage() {
       for (const task of tasks) {
         if (task.projectArchived) continue;
         if (!matches(task.brand || "")) continue;
-        if (employeeFilter && task.assignee?.id !== employeeFilter) continue;
-        if (needle && ![task.title, task.brand, task.assignee?.name].join(" ").toLowerCase().includes(needle)) continue;
+        if (boardBrand && task.brand !== boardBrand) continue;
+        if (employeeFilter && task.assignee?.id !== employeeFilter
+          && !(task.collaborators || []).some((person) => person.id === employeeFilter)) continue;
+        if (needle && ![task.title, task.brand, task.projectName, task.assignee?.name].join(" ").toLowerCase().includes(needle)) continue;
         cards.push({
           kind: "task",
           id: task.id,
@@ -562,14 +588,16 @@ export function ProjectsPage() {
           due_date: task.due_date,
           brand: task.brand || "",
           assignee: task.assignee || { name: "—" },
+          collaborators: task.collaborators,
           projectId: task.projectId,
+          projectName: task.projectName,
           projectStatus: task.projectStatus,
           projectArchived: task.projectArchived,
         });
       }
     }
     return cards;
-  }, [boardKind, visible, tasks, matches, employeeFilter, query]);
+  }, [boardKind, visible, tasks, matches, employeeFilter, query, boardBrand]);
 
   const ganttDays = monthLength(ganttYear, ganttMonth);
   const today = new Date();
@@ -677,6 +705,16 @@ export function ProjectsPage() {
                 </button>
               ))}
             </div>
+            <select
+              value={boardBrand}
+              onChange={(event) => setBoardBrand(event.target.value)}
+              aria-label="Брэнд шүүх"
+            >
+              <option value="">Бүх брэнд</option>
+              {boardBrandOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
             <select
               value={employeeFilter}
               onChange={(event) => setEmployeeFilter(event.target.value)}
@@ -822,8 +860,14 @@ export function ProjectsPage() {
                             <strong title={card.title}>{card.title}</strong>
                           </button>
                           <Status value={card.status} map={taskStatus} />
-                          <p className="muted" title={card.brand}>{card.brand} · {card.assignee.name}</p>
+                          <p className="muted" title={card.projectName}>{card.projectName || "—"} · {card.brand}</p>
                           <p className="muted date-one-line">{formatYyMmDd(card.due_date)}</p>
+                          <div className="mementos-avatar-stack" aria-label={card.assignee.name}>
+                            <span className="mementos-person-avatar" title={card.assignee.name}>{initials(card.assignee.name)}</span>
+                            {(card.collaborators || []).slice(0, 3).map((person) => (
+                              <span key={person.id} className="mementos-person-avatar" title={person.name}>{initials(person.name)}</span>
+                            ))}
+                          </div>
                         </article>
                       );
                     }
@@ -866,6 +910,9 @@ export function ProjectsPage() {
                         <Status value={row.status} map={projectStatus} />
                         <p className="muted" title={row.brand.name}>{row.brand.name}</p>
                         <p className="muted date-one-line">{formatYyMmDd(row.due_date)} · {row.progress}%</p>
+                        <div className="mementos-avatar-stack" title={row.manager.name}>
+                          <span className="mementos-person-avatar">{initials(row.manager.name)}</span>
+                        </div>
                         <div className="mementos-status-bar" style={{ color: accent }} aria-hidden="true">
                           <i style={{ width: `${Math.max(0, Math.min(100, row.progress))}%` }} />
                         </div>
