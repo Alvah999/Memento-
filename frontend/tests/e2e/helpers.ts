@@ -130,6 +130,7 @@ export function totp(secret: string, now = Date.now()): string {
 /**
  * Sign in through the real login form. Completes TOTP enroll/challenge when shown.
  * Local DEV loopback may skip login MFA for employee/manager; CEO/SA still enroll.
+ * CI always requires the MFA modal (VITE_LOCAL_MFA_LOGIN=required / VITE_CI=1).
  * Requires tests/e2e/seed.sql to have cleared MFA factors when enrollment is required.
  */
 export async function signInWithMfa(page: Page, email: string): Promise<void> {
@@ -139,9 +140,15 @@ export async function signInWithMfa(page: Page, email: string): Promise<void> {
   await page.locator("#gk-submit").click();
 
   const dialog = page.locator(".sa-mfa-modal");
+  const requireMfa = process.env.CI === "1";
   try {
-    await dialog.waitFor({ state: "visible", timeout: 12_000 });
+    await dialog.waitFor({ state: "visible", timeout: requireMfa ? 20_000 : 12_000 });
   } catch {
+    if (requireMfa) {
+      throw new Error(
+        `Expected MFA modal for ${email} under CI. Check VITE_LOCAL_MFA_LOGIN=required and seed MFA cleanup.`,
+      );
+    }
     await page.waitForURL((url) => url.pathname === "/", { timeout: 20_000 });
     await expect(page.locator("aside.side")).toBeVisible({ timeout: 20_000 });
     return;

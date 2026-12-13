@@ -174,6 +174,16 @@ where user_id in (
   '10000000-0000-4000-8000-000000000005'
 );
 
+-- Clear intake drafts so autosave version races cannot leak across suite runs.
+delete from public.project_intake_drafts
+where owner_id in (
+  '10000000-0000-4000-8000-000000000001',
+  '10000000-0000-4000-8000-000000000002',
+  '10000000-0000-4000-8000-000000000003',
+  '10000000-0000-4000-8000-000000000004',
+  '10000000-0000-4000-8000-000000000005'
+);
+
 insert into public.brands (
   id, organization_id, name, description, status, primary_manager_id, created_by_id
 )
