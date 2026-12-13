@@ -192,9 +192,10 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
     // Employee: execute from My Tasks without leaving the Dashboard.
     // -----------------------------------------------------------------------
     await employee.page.goto("/");
-    const taskRow = employee.page.locator("button.linkish").filter({ hasText: briefTitle });
+    // DashboardFinal renders My work rows as button.mdf-row (not MyTasksPanel linkish).
+    const taskRow = employee.page.locator("button.mdf-row").filter({ hasText: briefTitle });
     await expect(taskRow).toBeVisible({ timeout: 30_000 });
-    await expect(employee.page.locator("button.linkish").filter({ hasText: referencesTitle })).toBeVisible();
+    await expect(employee.page.locator("button.mdf-row").filter({ hasText: referencesTitle })).toBeVisible();
     await taskRow.click();
 
     const drawer = employee.page.locator(`aside.drawer[aria-label="${briefTitle}"]`);
