@@ -54,6 +54,11 @@
   display: none;
 }
 
+.more-sheet,
+.more-sheet-backdrop {
+  display: none;
+}
+
 .nav-section-label {
   margin: 4px 12px 6px;
   font-size: 10px;
@@ -408,7 +413,8 @@
     bottom: calc(var(--bottom-nav-height) + 16px + env(safe-area-inset-bottom));
   }
 
-  .bottom-navigation a {
+  .bottom-navigation a,
+  .bottom-navigation > button {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -417,24 +423,127 @@
     justify-content: center;
     gap: 2px;
     padding: 6px 4px;
+    min-height: 48px;
+    border: 0;
     border-radius: 12px;
+    background: transparent;
     text-decoration: none;
     color: var(--text-secondary);
+    font: inherit;
     font-size: 11px;
     font-weight: 500;
     line-height: 1.2;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .bottom-navigation a span {
+  .bottom-navigation a span,
+  .bottom-navigation > button span {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .bottom-navigation a.active {
+  .bottom-navigation a.active,
+  .bottom-navigation > button.active {
     color: var(--accent);
     background: var(--accent-soft);
+  }
+
+  .more-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 26;
+    border: 0;
+    background: rgba(20, 18, 28, 0.28);
+  }
+
+  .more-sheet {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+    z-index: 27;
+    max-height: min(62dvh, 520px);
+    overflow: auto;
+    padding: 8px 12px 14px;
+    background: var(--mementos-surface, var(--bg-surface));
+    border: 1px solid var(--border-hairline, var(--line));
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -8px 28px rgba(21, 20, 28, 0.12);
+  }
+
+  .more-sheet-handle {
+    width: 36px;
+    height: 4px;
+    margin: 4px auto 12px;
+    border-radius: 999px;
+    background: var(--border-strong, var(--line));
+  }
+
+  .more-sheet-nav {
+    display: grid;
+    gap: 4px;
+  }
+
+  .more-sheet-nav a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    text-decoration: none;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .more-sheet-nav a:hover,
+  .more-sheet-nav a.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* Full-height editable overlays on phones */
+  .workspace-overlay {
+    padding: 0;
+    place-items: stretch;
+  }
+
+  .workspace-overlay-card,
+  .workspace-overlay-card.wd-overlay-shell,
+  .workspace-overlay-card.wd-overlay-shell.is-wide {
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .modal-back {
+    padding: 0;
+    place-items: stretch;
+  }
+
+  .modal,
+  .modal-wide {
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .pc-date-input,
+  .wd-date-range input[type="date"] {
+    min-height: 44px;
+    font-size: 16px; /* avoid iOS zoom */
   }
 
   .mementos-dashboard-grid {

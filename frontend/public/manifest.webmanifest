@@ -1,0 +1,20 @@
+{
+  "name": "MEMENTOS",
+  "short_name": "MEMENTOS",
+  "description": "MEMENTOS workspace",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F7F5FB",
+  "theme_color": "#7955BD",
+  "lang": "mn",
+  "icons": [
+    {
+      "src": "/brand/m-os-stack.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

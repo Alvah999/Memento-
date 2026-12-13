@@ -14,9 +14,11 @@ import {
 import { registerSessionMfaElevator } from "./lib/supabase/mfaAssurance";
 import {
   Briefcase,
+  CheckSquare,
   Clock3,
   BarChart3,
   CalendarDays,
+  Ellipsis,
   History,
   Trash2,
   Wallet,
@@ -340,6 +342,7 @@ function Shell() {
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; kind: string }[]>([]);
   const [searchState, setSearchState] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -360,6 +363,7 @@ function Shell() {
 
   useEffect(() => {
     setDrawerOpen(false);
+    setMoreOpen(false);
     setQ("");
     setHits([]);
     setSearchState("idle");
@@ -447,11 +451,36 @@ function Shell() {
     );
   }
 
-  const bottomItems: NavItem[] = [
-    home,
-    ...workspace.filter((item) => item.path !== "/calendar"),
+  const projectsNav: NavItem = {
+    path: "/projects",
+    label: t("nav.projects"),
+    shortLabel: t("nav.projectsShort"),
+    icon: Briefcase,
+  };
+  const tasksNav: NavItem = {
+    path: "/tasks",
+    label: t("nav.tasks"),
+    shortLabel: t("nav.tasksShort"),
+    icon: CheckSquare,
+  };
+  const scheduleNav: NavItem = {
+    path: "/calendar",
+    label: t("nav.calendar"),
+    shortLabel: t("nav.calendarShort"),
+    icon: CalendarDays,
+  };
+  const bottomTabs: NavItem[] = [home, projectsNav, tasksNav, scheduleNav];
+  const morePrimary: NavItem[] = [
+    ...workspace.filter((item) => item.path !== "/projects" && item.path !== "/calendar"),
+    ...ops,
+    ...team,
     configuration,
+    ...history,
+    ...(admin ? [admin] : []),
   ];
+  const moreActive = morePrimary.some(
+    (item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`),
+  );
 
   return (
     <div className={`shell app-shell${collapsed ? " is-collapsed" : ""}${drawerOpen ? " is-drawer-open" : ""}`}>
@@ -461,6 +490,14 @@ function Shell() {
           className="shell-backdrop"
           aria-label={t("nav.menu")}
           onClick={() => setDrawerOpen(false)}
+        />
+      )}
+      {moreOpen && (
+        <button
+          type="button"
+          className="more-sheet-backdrop"
+          aria-label={t("nav.moreMenu")}
+          onClick={() => setMoreOpen(false)}
         />
       )}
       <aside className={`side${drawerOpen ? " open" : ""}`} aria-label={t("nav.menu")}>
@@ -630,8 +667,31 @@ function Shell() {
         </Routes>
       </section>
 
+      {moreOpen && (
+        <div id="mementos-more-sheet" className="more-sheet" role="dialog" aria-modal="true" aria-label={t("nav.moreMenu")}>
+          <div className="more-sheet-handle" aria-hidden="true" />
+          <nav className="more-sheet-nav" aria-label={t("nav.moreMenu")}>
+            {morePrimary.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={`more-${item.path}`}
+                  to={item.path}
+                  end={item.end}
+                  className={({ isActive }) => (isActive ? "active" : undefined)}
+                  onClick={() => setMoreOpen(false)}
+                >
+                  <Icon size={18} strokeWidth={1.9} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
+      )}
+
       <nav className="bottom-navigation" aria-label={t("nav.menu")}>
-        {bottomItems.map((item) => {
+        {bottomTabs.map((item) => {
           const Icon = item.icon;
           const active =
             item.path === "/"
@@ -643,13 +703,24 @@ function Shell() {
               to={item.path}
               end={item.path === "/"}
               className={active ? "active" : undefined}
-              aria-label={item.label}
+              aria-label={item.shortLabel || item.label}
             >
               <Icon size={20} strokeWidth={1.9} aria-hidden="true" />
               <span>{item.shortLabel || item.label}</span>
             </NavLink>
           );
         })}
+        <button
+          type="button"
+          className={moreOpen || moreActive ? "active" : undefined}
+          aria-label={t("nav.more")}
+          aria-expanded={moreOpen}
+          aria-controls="mementos-more-sheet"
+          onClick={() => setMoreOpen((open) => !open)}
+        >
+          <Ellipsis size={20} strokeWidth={1.9} aria-hidden="true" />
+          <span>{t("nav.more")}</span>
+        </button>
       </nav>
     </div>
   );

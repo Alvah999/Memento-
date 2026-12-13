@@ -82,7 +82,12 @@
  .mementos-work-final .wf-list-status{grid-column:2;grid-row:2;margin-bottom:5px}
  .mementos-work-final .wf-task-nest{margin-left:12px;padding:3px 6px}
  .mementos-work-final .wf-list-task-open{gap:6px;flex-wrap:wrap}
- .mementos-work-final :is(.mementos-project-kanban,.kanban){grid-template-columns:repeat(5,minmax(230px,78vw))}
+ .mementos-work-final :is(.mementos-project-kanban,.kanban){grid-template-columns:repeat(5,minmax(230px,78vw));-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;padding-bottom:4px}
+ .mementos-work-final :is(.mementos-project-column,.kanban>.col){scroll-snap-align:start;min-width:min(78vw,280px)}
+ .mementos-work-final [data-work-card]{touch-action:none;min-height:52px;padding:12px}
+ .mementos-work-final :is(.timeline-date-handle,.schedule-resize){width:18px;touch-action:none}
+ .mementos-work-final .cal-chip{min-height:28px;padding:4px 6px;font-size:12px}
+ .mementos-work-final :is(.wf-expand,.wf-project-open,.wf-list-task-open,.wf-add-task){min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){.mementos-work-final [data-work-card]{transition:none}}
 /* Keep existing authorized move menus readable on saturated project cards. */
