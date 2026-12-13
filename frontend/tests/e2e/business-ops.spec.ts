@@ -385,7 +385,7 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
     await manager.page.reload();
     await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
-    await timeline.getByRole("button", { name: projectName }).click();
+    await timeline.locator("button.mwr-name-button").click();
     await manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true }).click();
     await expect(manager.page.getByRole("button", { name: "Дуусгах хүсэлт", exact: true })).toHaveCount(0);
     await ceo.page.reload();
