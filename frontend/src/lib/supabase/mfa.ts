@@ -199,6 +199,8 @@ export function isLocalMfaLoginOptional(): boolean {
   const flag = String(import.meta.env.VITE_LOCAL_MFA_LOGIN || "").trim().toLowerCase();
   if (flag === "required") return false;
   if (flag === "optional") return true;
+  // CI E2E must exercise real login AAL2; never treat the runner as optional-MFA DEV.
+  if (String(import.meta.env.VITE_CI || "").trim() === "1") return false;
   const url = String(import.meta.env.VITE_SUPABASE_URL || "");
   return Boolean(import.meta.env.DEV) && /^(https?:\/\/)?(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(url);
 }

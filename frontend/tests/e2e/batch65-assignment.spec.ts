@@ -134,7 +134,8 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
       totals: { people: number; tasks: number; assigned: number; unassigned: number };
       people: { id: string; name: string; task_count: number; workload_percent: number }[];
     };
-    expect(Number(summaryData.project.proposed_budget)).toBe(5000);
+    // Batch 66: CEO overlay proposed_budget is expense_budget, not contract revenue.
+    expect(Number(summaryData.project.proposed_budget)).toBe(1500);
     expect(summaryData.totals).toMatchObject({ people: 2, tasks: 2, assigned: 2, unassigned: 0 });
     expect(summaryData.people).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: EMPLOYEE, name: "E2E Employee", task_count: 2 }),
@@ -164,7 +165,7 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
 
     const overlay = ceo.page.getByRole("dialog", { name: new RegExp(`Төсөл батлах · ${projectName}`) });
     await expect(overlay).toBeVisible({ timeout: 30_000 });
-    await expect(overlay.getByText("Санал болгосон төсөв", { exact: true })).toBeVisible();
+    await expect(overlay.getByText("Санал болгосон зардал (MNT)", { exact: true })).toBeVisible();
     await expect(overlay.getByText("E2E Employee", { exact: true }).first()).toBeVisible();
     await expect(overlay.getByText(briefTitle, { exact: true })).toBeVisible();
     await expect(overlay.getByText(referencesTitle, { exact: true })).toBeVisible();
@@ -191,9 +192,10 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
     // Employee: execute from My Tasks without leaving the Dashboard.
     // -----------------------------------------------------------------------
     await employee.page.goto("/");
-    const taskRow = employee.page.locator("button.linkish").filter({ hasText: briefTitle });
+    // DashboardFinal renders My work rows as button.mdf-row (not MyTasksPanel linkish).
+    const taskRow = employee.page.locator("button.mdf-row").filter({ hasText: briefTitle });
     await expect(taskRow).toBeVisible({ timeout: 30_000 });
-    await expect(employee.page.locator("button.linkish").filter({ hasText: referencesTitle })).toBeVisible();
+    await expect(employee.page.locator("button.mdf-row").filter({ hasText: referencesTitle })).toBeVisible();
     await taskRow.click();
 
     const drawer = employee.page.locator(`aside.drawer[aria-label="${briefTitle}"]`);

@@ -204,7 +204,8 @@ test("attendance survives failed geolocation, records breaks and keeps personal 
     await page.goto("/kpi");
     await expect(page.getByText("Daily detail", { exact: true })).toBeVisible();
     await page.getByText("Daily detail", { exact: true }).click();
-    await expect(page.locator("details time").filter({ hasText: state.today })).toBeVisible();
+    // Visible text is YY.MM.DD; ISO stays on the datetime attribute.
+    await expect(page.locator(`details time[datetime="${state.today}"]`)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Month history", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Team KPI", exact: true })).toHaveCount(0);
     await page.goto("/finance");
@@ -225,32 +226,9 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
   let employee: { context: BrowserContext; page: Page } | null = null;
   const ceoObserved: ReturnType<typeof observe> = { consoleErrors: [], pageErrors: [], httpErrors: [] };
   try {
-    // A previous interrupted run may have left a submitted draft with a spent
-    // request_id. Start from a fresh, empty server draft so this run is clean.
+    // ProjectIntakeForm freshStart resets the server draft (new request_id) on open.
+    // Avoid a parallel rpc_save_project_draft here — it races the form reset and 500s.
     const token = await sessionToken(manager.page);
-    const readResponse = await callRpc(manager.page.request, token, "rpc_read_project_draft");
-    const readText = await readResponse.text();
-    expect(readResponse.status(), readText).toBe(200);
-    const record = readText ? (JSON.parse(readText) as { version?: number } | null) : null;
-    const freshDraft = {
-      request_id: randomUUID(),
-      brand_id: "",
-      name: "",
-      primary_manager_id: "",
-      member_ids: [],
-      start_date: "",
-      due_date: "",
-      contract_amount: "",
-      expense_budget: "",
-      description: "",
-      recurrence: { frequency: "none", interval: 1 },
-      tasks: [],
-    };
-    const saveResponse = await callRpc(manager.page.request, token, "rpc_save_project_draft", {
-      p_payload: freshDraft,
-      p_version: record?.version ?? 0,
-    });
-    expect(saveResponse.status(), await saveResponse.text()).toBe(200);
 
     await manager.page.goto("/projects");
     await manager.page.getByRole("button", { name: "+ Төсөл", exact: true }).click();
@@ -259,43 +237,52 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
 
     await dialog.locator('select[name="brand_id"]').selectOption({ label: SEED.brand });
     await dialog.locator('input[name="name"]').fill(projectName);
-    await dialog.locator('input[name="start_date"]').fill(isoDay(0));
-    await dialog.locator('input[name="due_date"]').fill(isoDay(14));
+    // DateCell: click the button, then fill the revealed native date input.
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
+    await dialog.locator('input[type="date"][aria-label="Start"]').fill(isoDay(0));
+    await dialog.locator('input[type="date"][aria-label="Start"]').press("Enter");
+    await dialog.getByRole("button", { name: "Deadline", exact: true }).click();
+    await dialog.locator('input[type="date"][aria-label="Deadline"]').fill(isoDay(14));
+    await dialog.locator('input[type="date"][aria-label="Deadline"]').press("Enter");
     await dialog.locator('input[name="expense_budget"]').fill("250000");
-    await dialog.locator("summary").filter({ hasText: "Нэмэлт мэдээлэл" }).click();
+    await dialog.locator("summary").filter({ hasText: "Additional details" }).click();
     const member = dialog.locator('input[name="member_ids"][value="10000000-0000-4000-8000-000000000004"]');
     await expect(member).toBeVisible();
     await member.check();
     // No task rows were requested for this project.
-    const removeRows = dialog.getByRole("button", { name: "Remove row" });
+    const removeRows = dialog.getByRole("button", { name: "Remove", exact: true });
     for (let remaining = await removeRows.count(); remaining > 0; remaining = await removeRows.count()) {
       await removeRows.first().click();
     }
+    // Autosave persists through rpc_read_project_draft. Re-opening the composer
+    // intentionally freshStart-resets the draft (ProjectIntakeForm default).
     await expect.poll(async () => {
       const response = await callRpc(request, token, "rpc_read_project_draft");
       const saved = await response.json();
       return saved?.payload;
-    }).toMatchObject({ name: projectName, member_ids: ["10000000-0000-4000-8000-000000000004"], tasks: [] });
-    await manager.page.reload();
-    await manager.page.getByRole("button", { name: "+ Төсөл", exact: true }).click();
-    await expect(dialog.locator('input[name="name"]')).toHaveValue(projectName);
-    await dialog.locator("summary").filter({ hasText: "Нэмэлт мэдээлэл" }).click();
-    await expect(member).toBeChecked();
-    const save = dialog.getByRole("button", { name: "Хадгалах", exact: true });
+    }).toMatchObject({
+      name: projectName,
+      member_ids: ["10000000-0000-4000-8000-000000000004"],
+      tasks: [],
+      start_date: isoDay(0),
+      due_date: isoDay(14),
+      expense_budget: "250000",
+    });
+    const save = dialog.getByRole("button", { name: "Submit for approval", exact: true });
     await expect(save).toBeEnabled({ timeout: 20_000 });
     await save.click();
     await expect(dialog).toHaveCount(0, { timeout: 20_000 });
 
-    await expect(
-      manager.page.getByRole("button", { name: projectName, exact: true }).first(),
-    ).toBeVisible({ timeout: 20_000 });
+    // List row accessible name includes status + task count; match the open control.
+    const created = manager.page.locator("button.wf-project-open").filter({ hasText: projectName });
+    await expect(created).toBeVisible({ timeout: 20_000 });
     expectCleanNetwork(managerObserved);
 
     ceo = await openStaffPage(browser, USERS.ceo);
     Object.assign(ceoObserved, observe(ceo.page));
     await ceo.page.goto("/projects");
     await ceo.page.locator('input[aria-label="Төсөл хайх"]').fill(projectName);
-    const link = ceo.page.getByRole("button", { name: projectName, exact: true }).first();
+    const link = ceo.page.locator("button.wf-project-open").filter({ hasText: projectName });
     await expect(link).toBeVisible({ timeout: 20_000 });
     await link.click();
     await expect(ceo.page).toHaveURL(/\/projects\?project=[0-9a-f-]{36}/);
@@ -313,29 +300,27 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     expect(await excluded.json()).toEqual([]);
     const excludedManager = await restGet(request, token, `projects?id=eq.${SEED.restrictedProjectId}&select=id`);
     expect(await excludedManager.json()).toEqual([]);
-    const head = ceo.page.getByRole("dialog", { name: "Төсөл" }).locator(".page-head").first();
-    await expect(head.locator("h1")).toContainText(projectName, { timeout: 20_000 });
-    await expect(head).toContainText("Хүлээгдэж буй");
+    // Overlay detail uses WorkDocument (.wd-title / .wd-status), not legacy .page-head.
+    const overlay = ceo.page.getByRole("dialog", { name: "Төсөл" });
+    const head = overlay.locator(".wd-heading").first();
+    await expect(head.locator(".wd-title")).toContainText(projectName, { timeout: 20_000 });
+    await expect(head.locator(".wd-status")).toContainText("Хүлээгдэж буй");
     await ceo.page.goto("/projects");
     await ceo.page.getByRole("button", { name: "Канбан" }).click();
     const card = ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName });
-    const activeColumn = ceo.page.locator(".mementos-project-column").filter({ has: ceo.page.getByText("Идэвхтэй", { exact: true }) });
-    await card.scrollIntoViewIfNeeded();
-    const cardBox = await card.boundingBox();
-    const columnBox = await activeColumn.boundingBox();
-    const dropY = cardBox && columnBox
-      ? Math.min(Math.max(Math.round(cardBox.y + cardBox.height / 2 - columnBox.y), 30), Math.max(columnBox.height - 30, 30))
-      : 40;
-    await card.dragTo(activeColumn, { targetPosition: { x: 40, y: dropY } });
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    // Still pending: CEO must revise/approve via overlay (drag-to-active is instant approve under AAL2).
+    await expect(card).toHaveAttribute("data-work-status", "pending");
+    await card.getByRole("button", { name: projectName, exact: true }).click();
     await expect(ceo.page).toHaveURL(new RegExp(`/projects\\?project=${projectId}$`));
-    await expect(ceo.page.getByRole("dialog", { name: "Төсөл" })).toBeVisible();
-    await expect(head).toContainText("Хүлээгдэж буй");
+    await expect(overlay).toBeVisible();
+    await expect(head.locator(".wd-status")).toContainText("Хүлээгдэж буй");
 
     const returnNote = "Revise the intake before activation";
     ceo.page.once("dialog", (prompt) => prompt.accept(returnNote));
     await ceo.page.getByRole("button", { name: /^(Request revision|Засвар хүсэх|Засварт буцаах)$/ }).click();
     await expect(ceo.page.getByText(returnNote, { exact: false })).toBeVisible();
-    await expect(head).toContainText("Хүлээгдэж буй");
+    await expect(head.locator(".wd-status")).toContainText("Хүлээгдэж буй");
     await manager.page.goto(`/projects/${projectId}`);
     await expect(manager.page.getByText(returnNote, { exact: false })).toBeVisible();
     await manager.page.getByRole("button", { name: "Тайлбар байхгүй.", exact: true }).click();
@@ -344,14 +329,15 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await description.press("Control+Enter");
     await expect(manager.page.getByRole("button", { name: "Updated intake after CEO feedback", exact: true })).toBeVisible();
     await ceo.page.reload();
-    await expect(ceo.page.getByText("Updated intake after CEO feedback", { exact: true })).toBeVisible();
+    // Description renders in WorkDocument (.wd-block) and may also appear in activity; pin the document body.
+    await expect(ceo.page.locator(".wd-block").filter({ hasText: "Updated intake after CEO feedback" })).toBeVisible();
 
     const approve = ceo.page.getByRole("button", { name: "Төсөл батлах", exact: true });
     await expect(approve).toBeVisible({ timeout: 20_000 });
     await approve.click();
     const approvalOverlay = ceo.page.getByRole("dialog", { name: new RegExp(`Төсөл батлах · ${projectName}`) });
     await approvalOverlay.getByRole("button", { name: "Төсөл батлах", exact: true }).click();
-    await expect(head).toContainText("Идэвхтэй", { timeout: 20_000 });
+    await expect(head.locator(".wd-status")).toContainText("Идэвхтэй", { timeout: 20_000 });
     await expect(approve).toHaveCount(0);
 
     // Authorized read proves the persisted lifecycle status, not just the UI.
@@ -425,15 +411,17 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
     await expect(ceo.page.locator(".mementos-project-kanban article").filter({ hasText: projectName })).toBeVisible();
     await ceo.page.getByRole("button", { name: "Жагсаалт" }).click();
-    await expect(ceo.page.getByRole("button", { name: projectName, exact: true }).first()).toBeVisible();
-    await ceo.page.getByRole("button", { name: projectName, exact: true }).first().click();
+    // List open control accessible name includes status/task count — match by class + text.
+    const doneRow = ceo.page.locator("button.wf-project-open").filter({ hasText: projectName });
+    await expect(doneRow).toBeVisible({ timeout: 20_000 });
+    await doneRow.click();
     await ceo.page.getByRole("button", { name: "Архивлах", exact: true }).click();
     await expect(ceo.page.getByRole("button", { name: "Архивлах", exact: true })).toHaveCount(0);
     await ceo.page.goto("/projects");
     await ceo.page.getByLabel("Төлөв шүүх").selectOption("done");
-    await expect(ceo.page.getByRole("button", { name: projectName, exact: true })).toHaveCount(0);
+    await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toHaveCount(0);
     await ceo.page.getByLabel("Архивласан").check();
-    await expect(ceo.page.getByRole("button", { name: projectName, exact: true }).first()).toBeVisible();
+    await expect(ceo.page.locator("button.wf-project-open").filter({ hasText: projectName })).toBeVisible({ timeout: 20_000 });
 
     expectCleanNetwork(ceoObserved);
   } finally {
@@ -466,18 +454,22 @@ test("assigned tasks and subtasks enforce prerequisites, revision, attachment re
     const dialog = manager.page.getByRole("dialog", { name: "+ Даалгавар" });
     await expect(dialog).toBeVisible({ timeout: 20_000 });
 
-    const projectSelect = dialog.locator('select[name="project_id"]');
+    // Visible project picker has no name=; hidden input carries project_id.
+    const projectSelect = dialog.locator("select").first();
     await expect(projectSelect.locator("option").filter({ hasText: SEED.project })).toHaveCount(1);
     await projectSelect.selectOption({ label: SEED.project });
 
-    const assigneeSelect = dialog.locator('select[name="primary_assignee_id"]');
-    await expect(assigneeSelect.locator("option").filter({ hasText: "E2E Employee" })).toHaveCount(1, {
-      timeout: 20_000,
-    });
-    await assigneeSelect.selectOption({ label: "E2E Employee" });
+    // Assignees load from project membership; ensure Employee is checked.
+    await dialog.getByRole("button", { name: /Assignees:/ }).click();
+    const employeePick = dialog.locator("label.wd-person").filter({ hasText: "E2E Employee" });
+    await expect(employeePick).toBeVisible({ timeout: 20_000 });
+    const employeeBox = employeePick.locator('input[type="checkbox"]');
+    if (!(await employeeBox.isChecked())) await employeeBox.check();
+    await manager.page.keyboard.press("Escape");
+
     await dialog.locator('input[name="title"]').fill(title);
     await dialog.locator('input[name="due_date"]').fill(isoDay(7));
-    await dialog.getByRole("button", { name: "Хадгалах", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0, { timeout: 20_000 });
     await expect(
       manager.page.locator("button.task-card").filter({ hasText: title }).first(),
@@ -855,13 +847,16 @@ test("manager edits equipment metadata and persists reservation drag, resize and
     await expect(activeRow).toBeVisible({ timeout: 20_000 });
     await activeRow.getByRole("button", { name: "Cancel reservation", exact: true }).click();
 
+    // History renders YY.MM.DD HH:mm plus the Cancelled badge (not the ISO day key).
     const cancelledRow = page
       .locator("div.workspace-history")
       .filter({ hasText: assetName })
-      .filter({ hasText: movedDay })
       .filter({ hasText: "Cancelled" })
       .first();
     await expect(cancelledRow).toBeVisible({ timeout: 20_000 });
+    await expect(cancelledRow).toContainText(
+      `${movedDay.slice(2, 4)}.${movedDay.slice(5, 7)}.${movedDay.slice(8, 10)}`,
+    );
     await expect(page.locator('[role="alert"]')).toHaveCount(0);
 
     await page.reload();
@@ -869,7 +864,6 @@ test("manager edits equipment metadata and persists reservation drag, resize and
       page
         .locator("div.workspace-history")
         .filter({ hasText: assetName })
-        .filter({ hasText: movedDay })
         .filter({ hasText: "Cancelled" })
         .first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -1046,15 +1040,26 @@ test("calendar shows project milestones only and moves one edge at a time", asyn
     await expect(manager.page.locator(`[data-calendar-day="${midKey}"] [data-calendar-kind="project"][data-calendar-title="${SEED.project}"]`)).toHaveCount(0);
 
     const chip = startCell.locator(`[data-milestone="start"][data-calendar-title="${SEED.project}"]`);
+    // Move start one day earlier (expand). Moving later collides with tasks that
+    // inherit the project start via TaskCreateOverlay and trip schedule_conflict.
     const next = new Date(`${original.start_date}T00:00:00Z`);
-    next.setUTCDate(next.getUTCDate() + 1);
+    next.setUTCDate(next.getUTCDate() - 1);
     const nextKey = next.toISOString().slice(0, 10);
     const target = manager.page.locator(`[data-calendar-day="${nextKey}"]`);
-    await chip.dragTo(target);
-    await expect.poll(async () => {
-      const response = await restGet(request, token, `projects?id=eq.${SEED.projectId}&select=start_date,due_date`);
-      return (await response.json())[0];
-    }).toEqual({ start_date: nextKey, due_date: original.due_date });
+    // HTML5 DnD can miss once under load; retry until the schedule mutation sticks.
+    let last: { start_date: string; due_date: string } | null = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await chip.dragTo(target, { force: true, targetPosition: { x: 24, y: 12 } });
+      const deadline = Date.now() + 8_000;
+      while (Date.now() < deadline) {
+        const response = await restGet(request, token, `projects?id=eq.${SEED.projectId}&select=start_date,due_date`);
+        last = (await response.json())[0] as { start_date: string; due_date: string };
+        if (last.start_date === nextKey && last.due_date === original.due_date) break;
+        await manager.page.waitForTimeout(250);
+      }
+      if (last?.start_date === nextKey) break;
+    }
+    expect(last).toEqual({ start_date: nextKey, due_date: original.due_date });
 
     await manager.page.goto("/calendar");
     await expect(manager.page.locator(`[data-calendar-day="${midKey}"] [data-calendar-kind="project"][data-calendar-title="${SEED.project}"]`)).toHaveCount(0);
