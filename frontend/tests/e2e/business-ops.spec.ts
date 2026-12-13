@@ -226,32 +226,9 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
   let employee: { context: BrowserContext; page: Page } | null = null;
   const ceoObserved: ReturnType<typeof observe> = { consoleErrors: [], pageErrors: [], httpErrors: [] };
   try {
-    // A previous interrupted run may have left a submitted draft with a spent
-    // request_id. Start from a fresh, empty server draft so this run is clean.
+    // ProjectIntakeForm freshStart resets the server draft (new request_id) on open.
+    // Avoid a parallel rpc_save_project_draft here — it races the form reset and 500s.
     const token = await sessionToken(manager.page);
-    const readResponse = await callRpc(manager.page.request, token, "rpc_read_project_draft");
-    const readText = await readResponse.text();
-    expect(readResponse.status(), readText).toBe(200);
-    const record = readText ? (JSON.parse(readText) as { version?: number } | null) : null;
-    const freshDraft = {
-      request_id: randomUUID(),
-      brand_id: "",
-      name: "",
-      primary_manager_id: "",
-      member_ids: [],
-      start_date: "",
-      due_date: "",
-      contract_amount: "",
-      expense_budget: "",
-      description: "",
-      recurrence: { frequency: "none", interval: 1 },
-      tasks: [],
-    };
-    const saveResponse = await callRpc(manager.page.request, token, "rpc_save_project_draft", {
-      p_payload: freshDraft,
-      p_version: record?.version ?? 0,
-    });
-    expect(saveResponse.status(), await saveResponse.text()).toBe(200);
 
     await manager.page.goto("/projects");
     await manager.page.getByRole("button", { name: "+ Төсөл", exact: true }).click();
@@ -296,16 +273,16 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await save.click();
     await expect(dialog).toHaveCount(0, { timeout: 20_000 });
 
-    await expect(
-      manager.page.getByRole("button", { name: projectName, exact: true }).first(),
-    ).toBeVisible({ timeout: 20_000 });
+    // List row accessible name includes status + task count; match the open control.
+    const created = manager.page.locator("button.wf-project-open").filter({ hasText: projectName });
+    await expect(created).toBeVisible({ timeout: 20_000 });
     expectCleanNetwork(managerObserved);
 
     ceo = await openStaffPage(browser, USERS.ceo);
     Object.assign(ceoObserved, observe(ceo.page));
     await ceo.page.goto("/projects");
     await ceo.page.locator('input[aria-label="Төсөл хайх"]').fill(projectName);
-    const link = ceo.page.getByRole("button", { name: projectName, exact: true }).first();
+    const link = ceo.page.locator("button.wf-project-open").filter({ hasText: projectName });
     await expect(link).toBeVisible({ timeout: 20_000 });
     await link.click();
     await expect(ceo.page).toHaveURL(/\/projects\?project=[0-9a-f-]{36}/);
@@ -1062,14 +1039,16 @@ test("calendar shows project milestones only and moves one edge at a time", asyn
     await expect(manager.page.locator(`[data-calendar-day="${midKey}"] [data-calendar-kind="project"][data-calendar-title="${SEED.project}"]`)).toHaveCount(0);
 
     const chip = startCell.locator(`[data-milestone="start"][data-calendar-title="${SEED.project}"]`);
+    // Move start one day earlier (expand). Moving later collides with tasks that
+    // inherit the project start via TaskCreateOverlay and trip schedule_conflict.
     const next = new Date(`${original.start_date}T00:00:00Z`);
-    next.setUTCDate(next.getUTCDate() + 1);
+    next.setUTCDate(next.getUTCDate() - 1);
     const nextKey = next.toISOString().slice(0, 10);
     const target = manager.page.locator(`[data-calendar-day="${nextKey}"]`);
-    // CI pointer drag can miss once; retry until the schedule mutation sticks.
+    // HTML5 DnD can miss once under load; retry until the schedule mutation sticks.
     let last: { start_date: string; due_date: string } | null = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      await chip.dragTo(target, { force: true });
+      await chip.dragTo(target, { force: true, targetPosition: { x: 24, y: 12 } });
       const deadline = Date.now() + 8_000;
       while (Date.now() < deadline) {
         const response = await restGet(request, token, `projects?id=eq.${SEED.projectId}&select=start_date,due_date`);

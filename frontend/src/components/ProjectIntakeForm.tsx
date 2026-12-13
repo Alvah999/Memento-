@@ -117,17 +117,18 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError, fre
   const queue = useRef(Promise.resolve());
   const submitLock = useRef(false);
   const mounted = useRef(false);
+  const boot = useRef(0);
   const errorHandler = useRef(onError);
   errorHandler.current = onError;
 
-  async function reload() {
+  async function reload(ticket: number) {
     const record = await readProjectDraft();
-    if (!mounted.current) return;
+    if (!mounted.current || ticket !== boot.current) return;
     revision.current = record?.version ?? 0;
     const brandId = brands[0]?.id ?? "";
     if (freshStart) {
       const reset = await resetProjectDraft(brandId, revision.current);
-      if (!mounted.current) return;
+      if (!mounted.current || ticket !== boot.current) return;
       revision.current = reset.version;
       current.current = reset.payload;
       saved.current = JSON.stringify(reset.payload);
@@ -166,11 +167,15 @@ export function ProjectIntakeForm({ me, brands, onClose, onCreated, onError, fre
 
   useEffect(() => {
     mounted.current = true;
-    void reload().catch((error) => {
-      if (mounted.current) setProblem(error instanceof Error ? error.message : String(error));
+    const ticket = ++boot.current;
+    void reload(ticket).catch((error) => {
+      if (mounted.current && ticket === boot.current) {
+        setProblem(error instanceof Error ? error.message : String(error));
+      }
     });
     return () => {
       mounted.current = false;
+      boot.current += 1;
       if (!submitLock.current) void flush().catch(() => undefined);
     };
   }, [owner]);
