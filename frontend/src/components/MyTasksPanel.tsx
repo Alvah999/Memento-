@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "./WorkTypeIcon";
 import { Status } from "../ui";
 import { formatYyMmDd } from "../lib/displayDate";
 import { groupMyTasks, MY_TASK_BUCKETS, remainingLabel, type MyTaskBucket } from "../lib/taskGroups";
@@ -74,7 +75,7 @@ export function MyTasksPanel({
                   {bucketRows.map((row) => (
                     <div key={row.id}>
                       <button type="button" className="linkish" onClick={() => onOpen(row.id)}>
-                        <strong>{row.title}</strong>
+                        <strong className="mfp-typed-title"><WorkTypeIcon kind="task"/><span>{row.title}</span></strong>
                       </button>
                       <span>{[row.project?.name, row.project?.brand].filter(Boolean).join(" · ")}</span>
                       <span>{formatYyMmDd(row.due_date)} · {remainingLabel(row.due_date, today, locale)}</span>

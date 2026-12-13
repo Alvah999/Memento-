@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "../components/WorkTypeIcon";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, Columns3, GanttChart, List } from "lucide-react";
@@ -15,6 +16,7 @@ import {
   listDirectoryPeople,
   listProjects,
   listTasks,
+  patchTaskDates,
   removeProjectMember,
   reorderProjects,
   runProjectAction,
@@ -23,7 +25,7 @@ import {
   updateProjectSchedule,
   type AttachmentListRow,
 } from "../lib/data";
-import { LIFECYCLE_COLUMNS, lifecycleColor, lifecycleColorForKind } from "../lib/statusPalette";
+import { LIFECYCLE_COLUMNS } from "../lib/statusPalette";
 import { conflictKind, mn, payLabel, projectStatus, taskStatus } from "../lib/mn";
 import { useLocale, useT } from "../lib/i18n";
 import { dataBackend } from "../lib/supabase/client";
@@ -34,6 +36,7 @@ import {
   canAssignTasks,
   canCreateProject,
   canManage,
+  canSetScheduleDirectly,
   canUpdateSchedule,
 } from "../lib/authz";
 import { CompactDeliverables, deliverableIds, type DeliverableRef } from "../components/CompactDeliverables";
@@ -541,7 +544,7 @@ export function ProjectsPage() {
           status: task.status,
           start: task.start_date || task.due_date,
           due: task.due_date || task.start_date,
-          editable: false,
+          editable: canSetScheduleDirectly(me) && task.status !== "done" && !task.projectArchived,
         });
       }
     }
@@ -719,7 +722,6 @@ export function ProjectsPage() {
               <section
                 key={column.key}
                 className={`mementos-project-column${dropColumn === projectStatusKey ? " is-drop" : ""}`}
-                style={{ borderTop: `3px solid ${lifecycleColor(projectStatusKey)}` }}
                 data-work-status={workStatus(projectStatusKey)}
                 data-work-drop={allowDrop ? "valid" : undefined}
                 data-work-dragging={boardDrag ? "true" : undefined}
@@ -744,7 +746,6 @@ export function ProjectsPage() {
                 <div className="mementos-project-column-body">
                   {columnCards.map((card) => {
                     if (card.kind === "task") {
-                      const accent = lifecycleColorForKind(card.status, "task");
                       const people = [
                         ...(card.assignee?.id ? [{ id: card.assignee.id, name: card.assignee.name }] : []),
                         ...((card.collaborators || []).map((person) => ({ id: person.id, name: person.name }))),
@@ -754,7 +755,6 @@ export function ProjectsPage() {
                           key={`task-${card.id}`}
                           className="mementos-project-card compact is-task"
                           title={card.title}
-                          style={{ borderLeft: `3px solid ${accent}` }}
                           data-work-status={workStatus(card.status)}
                           data-work-kind="task"
                           data-work-card
@@ -784,9 +784,12 @@ export function ProjectsPage() {
                             }}
                           >
                             <WorkCardContent
+                              kind="task"
                               title={card.title}
                               context={card.projectName || card.brand}
                               date={card.due_date}
+                              overdue={Boolean(card.due_date && card.status !== "done" && card.due_date < todayKey)}
+                              soon={Boolean(card.due_date && card.status !== "done" && card.due_date === todayKey)}
                               people={people}
                               locale={locale === "en" ? "en" : "mn"}
                             />
@@ -795,13 +798,11 @@ export function ProjectsPage() {
                       );
                     }
                     const row = card.row;
-                    const accent = lifecycleColorForKind(row.status, "project");
                     return (
                       <article
                         key={`project-${row.id}`}
                         className="mementos-project-card compact is-project"
                         title={row.name}
-                        style={{ borderLeft: `3px solid ${accent}` }}
                         data-work-status={workStatus(row.status)}
                         data-work-kind="project"
                         data-work-card
@@ -844,6 +845,7 @@ export function ProjectsPage() {
                           openProject(row.id);
                         }}>
                           <WorkCardContent
+                            kind="project"
                             title={row.name}
                             context={row.brand.name}
                             date={row.due_date}
@@ -884,7 +886,13 @@ export function ProjectsPage() {
             else setOpenTask(row.id);
           }}
           onSave={async (row, next, previous) => {
-            if (row.kind !== "project") return;
+            if (row.kind === "task") {
+              if (!canSetScheduleDirectly(me)) return;
+              await patchTaskDates(row.id, next.start, next.due, previous);
+              toast(mn.toast.saved);
+              await load();
+              return;
+            }
             const project = rows.find((item) => item.id === row.id);
             if (!project) return;
             await schedule(project, next, previous);
@@ -1099,8 +1107,8 @@ export function ProjectDetailPage({
         <ProjectDocument
           locale="mn"
           context={project.brand.name}
-          title={<InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
-            save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} />}
+          title={<span className="mfp-typed-title"><WorkTypeIcon kind="project"/><InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
+            save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} /></span>}
           status={<Status value={project.status} map={projectStatus} />}
           dates={<>
             <InlineField type="date" label={mn.field.start} value={project.start_date || ""}
@@ -1125,7 +1133,7 @@ export function ProjectDetailPage({
       <div className="page-head">
         <div>
           <p className="muted">{project.brand.name}</p>
-          <h1><InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
+          <h1 className="mfp-typed-title"><WorkTypeIcon kind="project"/><InlineField label={mn.field.name} value={project.name} enabled={canEditProperties}
             save={(value, previous) => editField("name", value, previous)} onError={(error) => catchError(error, toast)} /></h1>
         </div>
         <Status value={project.status} map={projectStatus} />

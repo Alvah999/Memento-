@@ -21,7 +21,7 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     const side = sidebar(page);
     for (const [group, links] of [
       ["Home", ["Dashboard"]],
-      ["Work", ["Projects & Tasks", "Calendar", "Chat", "Materials"]],
+      ["Work", ["Projects & Tasks", "Chat", "Materials"]],
       ["Ops", ["Finance", "Equipment"]],
       ["Team", ["People", "Attendance", "KPI"]],
     ] as const) {
@@ -32,6 +32,9 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
         await expect(page.locator("h1").first()).toBeVisible();
       }
     }
+    await expect(side.getByRole("link", { name: "Calendar", exact: true })).toHaveCount(0);
+    await page.goto("/calendar");
+    await expect(page.locator("h1").first()).toBeVisible();
     await expect(side.getByRole("link", { name: "Audit History" })).toHaveCount(0);
     await expect(side.getByRole("link", { name: "Admin Control" })).toHaveCount(0);
     await expect(side.getByRole("button", { name: "Add brand" })).toHaveCount(0);
@@ -98,7 +101,8 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     await page.screenshot({ path: test.info().outputPath("configuration-dark-mn.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".top .menu-btn").click();
-    await expect(side.locator('a[href="/calendar"]')).toBeVisible();
+    await expect(side.locator('a[href="/calendar"]')).toHaveCount(0);
+    await expect(page.locator("nav.bottom-navigation a[href='/calendar']")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("navigation-mobile-dark-mn.png") });
   } finally {
     await cleanupMfa(page);

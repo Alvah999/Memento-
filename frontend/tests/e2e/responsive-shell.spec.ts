@@ -30,7 +30,7 @@ test("responsive shell bottom nav and desktop sidebar at release breakpoints", a
         await expect(bottom.getByRole("link", { name: "Нүүр" })).toBeVisible();
         await expect(bottom.getByRole("link", { name: "Төсөл" })).toBeVisible();
         await expect(bottom.getByRole("link", { name: "Ажил" })).toBeVisible();
-        await expect(bottom.getByRole("link", { name: "Хуваарь" })).toBeVisible();
+        await expect(bottom.getByRole("link", { name: "Хуваарь" })).toHaveCount(0);
         await expect(bottom.getByRole("button", { name: "Бусад" })).toBeVisible();
         await page.screenshot({ path: path.join(SHOT_DIR, `dash-${width}.png`) });
 

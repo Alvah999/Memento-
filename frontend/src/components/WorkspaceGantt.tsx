@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "./WorkTypeIcon";
 import {useState,type CSSProperties} from "react";
 import {ChevronDown,ChevronRight,Folder,CheckCircle2} from "lucide-react";
 import {clipToMonth,monthLength} from "../lib/calendarOccupancy";
@@ -32,7 +33,7 @@ export function WorkspaceGantt({rows,today,onOpen,onSave,onError,locale="mn"}:{
     <div className="mwr-gantt-name mementos-timeline-label">
      {row.kind==="project"?<button type="button" aria-expanded={!closed.has(row.id)} aria-label={L("Дэлгэх / хураах","Expand / collapse")+" "+row.title} onClick={()=>toggle(row.id)}>{closed.has(row.id)?<ChevronRight size={14}/>:<ChevronDown size={14}/>}</button>:<span className="mwr-gantt-indent"/>}
      {row.kind==="project"?<Folder size={15}/>:<CheckCircle2 size={14}/>}
-     <button type="button" className="mwr-name-button linkish" onClick={()=>onOpen(row)}>{row.title}</button>
+     <button type="button" className="mwr-name-button linkish" onClick={()=>onOpen(row)}><span className="mfp-typed-title"><WorkTypeIcon kind={row.kind}/><span title={row.title}>{row.title}</span></span></button>
     </div>
     <div className="mwr-gantt-track mementos-timeline-track">
       {currentDay&&<span className="mwr-today" style={{left:((currentDay-.5)/days)*100+"%"}}/>}

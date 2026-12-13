@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "./WorkTypeIcon";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatYyMmDd } from "../lib/displayDate";
@@ -69,7 +70,7 @@ export function DashboardFinal(props: DashboardFinalProps) {
                     <button type="button" className="mdf-row" onClick={() => task.kind==="project"?onOpenProject(task.id):onOpenTask(task.id)}
                       aria-label={[task.title, t[urgency], date].filter(Boolean).join(" · ")}
                       data-urgency={urgency}>
-                      <span className="mdf-dot" data-kind={task.kind} aria-hidden="true" />
+                      <WorkTypeIcon kind={task.kind}/>
                       <span className="mdf-name" >{task.title}</span>
                       <time className="mdf-date" dateTime={days === null ? undefined : task.due!} title={t[urgency]}>{date}</time>
                     </button>
@@ -87,7 +88,7 @@ export function DashboardFinal(props: DashboardFinalProps) {
                     ? Math.min(100, Math.max(0, project.progress)) : null;
                   return <li key={project.id}>
                     <button className="mdf-row mdf-project" type="button" onClick={() => onOpenProject(project.id)}>
-                      <span className="mdf-name">{project.name}</span>
+                      <span className="mdf-name mfp-typed-title"><WorkTypeIcon kind="project"/><span>{project.name}</span></span>
                       <span className="mdf-percent">{progress === null ? "—" : Math.round(progress) + "%"}</span>
                       {progress !== null && <progress max={100} value={progress} aria-label={project.name} />}
                     </button>

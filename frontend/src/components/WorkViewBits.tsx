@@ -1,3 +1,4 @@
+import { WorkTypeIcon } from "./WorkTypeIcon";
 import type { ReactNode } from "react";
 import { formatYyMmDd } from "../lib/displayDate";
 import { safeProgress,workStatus,type WorkPerson } from "./workModel";
@@ -43,13 +44,12 @@ export function WorkProgress({value,locale="mn"}:{value?:number|null;locale?:Wor
   </span>;
 }
 /** Use inside EXISTING draggable card root. Keep all root handlers and controls. */
-export function WorkCardContent({title,context,date,people,progress,overdue,soon,taskCount,locale="mn"}:{
-  title:string;context?:string;date?:string|null;people?:readonly WorkPerson[];progress?:number|null;overdue?:boolean;soon?:boolean;taskCount?:number;locale?:WorkLocale;
+export function WorkCardContent({kind,title,context,date,people,progress,overdue,soon,taskCount,locale="mn"}:{
+  kind?:"project"|"task";title:string;context?:string;date?:string|null;people?:readonly WorkPerson[];progress?:number|null;overdue?:boolean;soon?:boolean;taskCount?:number;locale?:WorkLocale;
 }) {
   return <span className="wf-card-content">
-    <strong className="wf-title">{title}</strong>
-    {context&&<span className="wf-context" title={context}>{context}</span>}
-    {taskCount!==undefined&&<span className="wf-context">{taskCount} {locale==="mn"?"даалгавар":"tasks"}</span>}
+    <strong className="wf-title">{kind&&<WorkTypeIcon kind={kind}/>}<span className="mfp-title-text" title={title}>{title}</span></strong>
+    {(context||taskCount!==undefined)&&<span className="wf-context" title={context}>{context}{context&&taskCount!==undefined?" · ":""}{taskCount!==undefined?`${taskCount} ${locale==="mn"?"ажил":"tasks"}`:""}</span>}
     {progress!==undefined&&<WorkProgress value={progress} locale={locale}/>}
     <span className="wf-card-footer">{people!==undefined&&<WorkPeople people={people} locale={locale}/>}<WorkDate date={date} overdue={overdue} soon={soon} locale={locale}/></span>
   </span>;
