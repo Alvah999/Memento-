@@ -3,7 +3,7 @@ import {
   type FormEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronDown, Copy, GripVertical, Plus, Search, Users, X } from "lucide-react";
+import { Folder, CircleCheck, CalendarDays, ChevronDown, Copy, GripVertical, Plus, Search, Users, X } from "lucide-react";
 import type { AssignmentPerson, IntakeTask, ProjectIntake } from "../lib/projectIntake";
 import "./project-composer.css";
 
@@ -208,10 +208,10 @@ export function TaskAssignmentGrid({ tasks, people, projectStart, projectDue, on
               aria-label={`${l.up}/${l.down}`} onDragStart={e => { e.dataTransfer.setData("text/plain",row.key); e.dataTransfer.effectAllowed="move";setDrag(row.key); }}
               onDragEnd={() => setDrag(null)} onKeyDown={e => { if (!e.altKey) return; const to = e.key === "ArrowUp" ? index-1 : e.key === "ArrowDown" ? index+1 : -1; if(to >= 0 && to < tasks.length) { e.preventDefault();onReorder(row.key,tasks[to].key); } }}><GripVertical size={16}/></button>
           </div>
-          <input className="pc-input pc-task-title" value={row.title} maxLength={200}
+          <span className="op-draft-task"><CircleCheck size={15} aria-hidden="true"/><input className="pc-input pc-task-title" value={row.title} maxLength={200}
             autoComplete="off" aria-label={`${l.task} ${index+1}`} placeholder={l.task} disabled={disabled}
             onChange={e => onChange(row.key,{title:e.target.value})}
-            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (row.title.trim()) add(); } }}/>
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (row.title.trim()) add(); } }}/></span>
           <AssigneePicker people={eligible} value={selectedPeople(row)} onChange={ids => onChange(row.key,assignmentPatch(row,ids))}
             locale={locale} disabled={disabled} label={l.assign}/>
           <DateCell value={row.due_date || ""} min={row.start_date || projectStart} max={projectDue} label={l.due} disabled={disabled} onChange={v => onChange(row.key,{due_date:v})}/>
@@ -250,8 +250,8 @@ export function ProjectComposerView({ draft, brands, managers, managerId, edit, 
   return <form className="pc-compose" onSubmit={onSubmit}>
     <fieldset className="pc-body" disabled={submitting}>
       <label className="pc-name-label"><span>{l.name} *</span>
-        <input required name="name" maxLength={200} className="pc-project-name" placeholder={l.name}
-          value={draft.name} onChange={e => edit({name:e.target.value})}/>
+        <span className="op-draft-title"><Folder size={22} aria-hidden="true"/><input required name="name" maxLength={200} className="pc-project-name" placeholder={l.name}
+          value={draft.name} onChange={e => edit({name:e.target.value})}/></span>
       </label>
       <div className="pc-properties">
         <label><span>{l.brand}</span><select name="brand_id" required value={draft.brand_id} onChange={e => onBrandChange(e.target.value)}>{brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>

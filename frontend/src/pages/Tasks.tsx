@@ -1,4 +1,3 @@
-import { WorkTypeIcon } from "../components/WorkTypeIcon";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { formatYyMmDd, formatYyMmDdTime } from "../lib/displayDate";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -589,13 +588,13 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
 
   return (
     <div className="drawer-back" onMouseDown={onClose}>
-      <aside className="drawer wd-document" onMouseDown={(event) => event.stopPropagation()} aria-label={task.title}>
-        <button className="btn ghost" style={{ position: "absolute", top: 8, right: 8 }} onClick={onClose} aria-label="Хаах">×</button>
+      <aside className="drawer wd-document op-task-detail" onMouseDown={(event) => event.stopPropagation()} aria-label={task.title}>
+        <button className="btn ghost op-task-close" onClick={onClose} aria-label="Хаах">×</button>
         <TaskDetailDocument
           locale={locale === "en" ? "en" : "mn"}
           context={`${task.project.brand} · ${task.project.name}`}
-          title={<span className="mfp-typed-title"><WorkTypeIcon kind="task"/><InlineField label={t("field.name")} value={task.title} enabled={canRename}
-            save={(value, previous) => editField("title", value, previous)} onError={(error) => catchError(error, toast)} /></span>}
+          title={<InlineField label={t("field.name")} value={task.title} enabled={canRename}
+            save={(value, previous) => editField("title", value, previous)} onError={(error) => catchError(error, toast)} />}
           status={<Status value={task.status} />}
           people={canAssignTasks(me) && members.length > 0 ? (
             <DocumentAssignees
@@ -626,7 +625,7 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
             <InlineField type="date" label={mn.field.due} value={task.due_date || ""}
               enabled={dateEnabled}
               save={(value, previous) => editDate("due", value, previous)} onError={(error) => catchError(error, toast)} />
-            {task.overdue && <span className="overdue-flag" style={{ color: "#DC2626" }}>Хоцорсон</span>}
+            {task.overdue && <span className="overdue-flag">Хоцорсон</span>}
           </>}
           priority={<InlineField label={mn.field.priority} value={task.priority} enabled={canRename}
             options={Object.entries(priorityLabel).map(([value, label]) => ({ value, label }))}
