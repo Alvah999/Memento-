@@ -302,7 +302,11 @@ html.dark .mementos-logo-stack .logo-mark{fill:#141414}
 .mementos-widget-buttons button{width:24px;height:26px;border:1px solid var(--line);border-radius:7px;background:var(--mementos-soft)}
 .mementos-widget-buttons button:disabled{opacity:.3}
 @media(max-width:1100px){.mementos-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:640px){.mementos-dashboard-grid{grid-template-columns:1fr}.mementos-dashboard-widget.wide{grid-column:span 1}}
+@media(max-width:640px){
+  .mementos-dashboard-grid{grid-template-columns:1fr}
+  .mementos-dashboard-widget.wide{grid-column:span 1}
+  .page{padding:16px 14px calc(24px + env(safe-area-inset-bottom))}
+}
 
 /* Projects */
 .mementos-check{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-soft);white-space:nowrap}

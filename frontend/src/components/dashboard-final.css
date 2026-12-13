@@ -48,8 +48,10 @@
 .mementos-dashboard-final .mdf-empty,.mementos-dashboard-final .mdf-muted,.mementos-dashboard-final .mdf-error { margin:0; padding:13px 4px; color:var(--text-secondary); font-size:13px; }
 .mementos-dashboard-final .mdf-error { color:var(--status-danger); }
 @media(max-width:560px) {
-  .mementos-dashboard-final { gap:18px; }
-  .mementos-dashboard-final .mdf-surface { padding:3px 10px; border-radius:16px; }
-  .mementos-dashboard-final .mdf-row { gap:9px; }
+  .mementos-dashboard-final { gap:14px; }
+  .mementos-dashboard-final .mdf-greeting h1 { font-size:clamp(22px,6vw,28px); }
+  .mementos-dashboard-final .mdf-section h2 { font-size:16px; }
+  .mementos-dashboard-final .mdf-surface { padding:2px 10px; border-radius:16px; }
+  .mementos-dashboard-final .mdf-row { gap:9px; min-height:48px; padding:11px 2px; }
 }
 @media(prefers-reduced-motion:reduce) { .mementos-dashboard-final .mdf-row { transition:none; } }
