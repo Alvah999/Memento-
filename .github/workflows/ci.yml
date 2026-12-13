@@ -92,7 +92,8 @@ jobs:
       - name: Install frontend + browsers
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
+          sudo npx playwright install-deps chromium || true
       - name: Start Vite
         run: |
           npm run dev -- --host 127.0.0.1 --port 5173 &
