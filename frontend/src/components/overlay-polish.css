@@ -5,11 +5,18 @@
 html[data-mementos-theme="midnight"],html[data-theme="midnight"],html.dark{
   --op-folder:#c4abf4;--op-task:#a8c9ff;--op-danger:#ffb0b0;
 }
+html[data-mementos-theme="lavender"],html[data-theme="lavender"]{--op-folder:#6b3fa0;--op-task:#3b5bb5}
+html[data-mementos-theme="sage"],html[data-theme="sage"]{--op-folder:#5a4a7a;--op-task:#2f5d8a}
+html[data-mementos-theme="warm_sand"],html[data-theme="warm_sand"]{--op-folder:#6a4a2e;--op-task:#2f5f7a}
+html[data-mementos-theme="ocean"],html[data-theme="ocean"]{--op-folder:#4a3d7a;--op-task:#1a5f8a}
 .workspace-overlay:has(> .workspace-overlay-card .op-document),
+.workspace-overlay:has(> .workspace-overlay-card .op-project-detail),
 .drawer-back:has(> .op-task-detail){
-  display:grid;place-items:center;padding:24px;overflow:auto;
+  display:grid;place-items:center;justify-content:center;align-items:center;
+  padding:24px;overflow:auto;
 }
 .workspace-overlay-card:has(.op-document),
+.workspace-overlay-card:has(.op-project-detail),
 .modal:has(.pc-compose),.drawer.op-task-detail{
   width:min(680px,100%);max-width:100%;
   background:var(--bg-surface);color:var(--text-primary);
@@ -17,21 +24,39 @@ html[data-mementos-theme="midnight"],html[data-theme="midnight"],html.dark{
   box-shadow:var(--card-shadow-hover);max-height:calc(100dvh - 48px);
 }
 .workspace-overlay-card:has(.op-project-detail),.modal:has(.pc-compose){width:min(900px,100%)}
-.workspace-overlay-card:has(.op-document),.drawer.op-task-detail{
-  position:relative;padding:28px;height:auto;overflow:auto;overscroll-behavior:contain;min-width:0;
+.workspace-overlay-card:has(.op-document),
+.workspace-overlay-card:has(.op-project-detail),
+.drawer.op-task-detail{
+  position:relative;padding:28px;height:auto;min-height:0;overflow:auto;overscroll-behavior:contain;min-width:0;
 }
-.drawer.op-task-detail{display:grid;align-content:start;gap:16px}
-.modal:has(.pc-compose){overflow:hidden}
-.modal:has(.pc-compose) .modal-head{background:var(--bg-surface);color:var(--text-primary);padding:18px 24px;border-bottom:1px solid var(--border-hairline)}
-.modal:has(.pc-compose) .modal-body{padding:22px 26px;overflow:auto;min-height:0}
+.drawer.op-task-detail{
+  display:grid;align-content:start;gap:16px;
+  border-left:0;margin:0;align-self:center;
+}
+.modal:has(.pc-compose){overflow:hidden;display:flex;flex-direction:column}
+.modal:has(.pc-compose) .modal-head{
+  background:var(--bg-surface);color:var(--text-primary);
+  padding:14px 20px;border-bottom:1px solid var(--border-hairline);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.modal:has(.pc-compose) .modal-head h2{
+  margin:0;font-size:14px;font-weight:650;color:var(--text-secondary);letter-spacing:.01em;
+}
+.modal:has(.pc-compose) .modal-close,
 .workspace-overlay-card:has(.op-document)>.workspace-overlay-close,
+.workspace-overlay-card:has(.op-project-detail)>.workspace-overlay-close,
 .op-task-detail>.op-task-close{
-  position:sticky;top:0;justify-self:end;float:right;z-index:5;
   width:36px;height:36px;min-width:36px;display:grid;place-items:center;
-  padding:0;margin:0 0 -36px 0;border:1px solid var(--border-hairline);
+  padding:0;border:1px solid var(--border-hairline);
   border-radius:9px;background:var(--bg-surface);color:var(--text-primary);
-  font-size:23px;line-height:1;
+  font-size:23px;line-height:1;flex:none;
 }
+.workspace-overlay-card:has(.op-document)>.workspace-overlay-close,
+.workspace-overlay-card:has(.op-project-detail)>.workspace-overlay-close,
+.op-task-detail>.op-task-close{
+  position:sticky;top:0;justify-self:end;float:right;z-index:5;margin:0 0 -36px 0;
+}
+.modal:has(.pc-compose) .modal-body{padding:22px 26px;overflow:auto;min-height:0}
 .op-project-detail{width:100%;max-width:none;display:grid;gap:18px;padding:0;min-width:0}
 .op-project-detail .mementos-project-links{display:flex;flex-wrap:wrap;gap:7px;padding-inline-end:42px}
 .op-project-detail .mementos-project-links>a{
@@ -44,7 +69,7 @@ html[data-mementos-theme="midnight"],html[data-theme="midnight"],html.dark{
   background:transparent;color:var(--text-secondary);padding:9px 5px;white-space:nowrap;
 }
 .op-project-detail .mementos-detail-tabs button[aria-selected="true"]{color:var(--text-primary);border-bottom-color:var(--accent);font-weight:650}
-.op-document{padding:0;gap:12px;color:var(--text-primary)}
+.op-document{display:grid;padding:0;gap:12px;color:var(--text-primary);min-width:0}
 .op-document .wd-context{color:var(--text-secondary);font-size:12px;font-weight:550}
 .op-document .wd-heading{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;padding-right:44px;min-width:0}
 .op-document .wd-title{display:flex;align-items:center;gap:12px;flex:1 1 230px;min-width:0;font-size:clamp(22px,3.5vw,28px);font-weight:700}
@@ -124,11 +149,17 @@ html[data-mementos-theme="midnight"],html[data-theme="midnight"],html.dark{
 .op-document .wd-footer{background:var(--bg-surface);border-color:var(--border-hairline)}
 .op-document .wd-primary,.pc-compose .pc-footer .btn{border-radius:9px;min-height:42px}
 @media(max-width:740px){
-  .workspace-overlay:has(> .workspace-overlay-card .op-document),.drawer-back:has(> .op-task-detail){padding:8px}
-  .workspace-overlay-card:has(.op-document),.drawer.op-task-detail,.modal:has(.pc-compose){
-    width:100%;max-height:calc(100dvh - 16px);border-radius:14px;
+  .workspace-overlay:has(> .workspace-overlay-card .op-document),
+  .workspace-overlay:has(> .workspace-overlay-card .op-project-detail),
+  .drawer-back:has(> .op-task-detail){padding:8px}
+  .workspace-overlay-card:has(.op-document),
+  .workspace-overlay-card:has(.op-project-detail),
+  .drawer.op-task-detail,.modal:has(.pc-compose){
+    width:100%;max-height:calc(100dvh - 16px);border-radius:14px;min-height:0;
   }
-  .workspace-overlay-card:has(.op-document),.drawer.op-task-detail{padding:16px}
+  .workspace-overlay-card:has(.op-document),
+  .workspace-overlay-card:has(.op-project-detail),
+  .drawer.op-task-detail{padding:16px}
   .modal:has(.pc-compose) .modal-head,.modal:has(.pc-compose) .modal-body{padding:14px}
   .op-document .wd-title{font-size:22px}
   .op-document .wd-property{grid-template-columns:minmax(80px,105px) minmax(0,1fr);gap:7px}
