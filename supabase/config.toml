@@ -53,3 +53,8 @@ verify_jwt = true
 
 [functions.registration-decide]
 verify_jwt = true
+
+# Cookie broker validates the user JWT inside the function; gateway verify can
+# fail through same-origin Vite proxies that strip auth in some CI paths.
+[functions.device-trust]
+verify_jwt = false

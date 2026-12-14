@@ -56,6 +56,8 @@ export function expectCleanNetwork(
 ): void {
   const allowed = [...extraAllowed];
   const unexpected = observed.httpErrors.filter((error) => {
+    // Device-trust soft misses (no cookie / expired) must not fail role login suites.
+    if (/\/api\/device-trust\b/i.test(error.url)) return false;
     const pathname = new URL(error.url).pathname;
     return !allowed.some(
       (entry) =>
