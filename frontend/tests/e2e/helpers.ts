@@ -88,13 +88,13 @@ export function observe(page: Page): Observed {
   return observed;
 }
 
-/** Force the English catalog and skip the first-visit door intro. */
-export async function prepare(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("mementos.locale", "en");
+/** Select the catalog and skip the first-visit door intro. */
+export async function prepare(page: Page, locale: "en" | "mn" = "en"): Promise<void> {
+  await page.addInitScript((language) => {
+    window.localStorage.setItem("mementos.locale", language);
     // LivingDoorLayout/BeyondTheDoor gates the login form behind this key.
     window.sessionStorage.setItem("mementos.auth.openingSeen", "1");
-  });
+  }, locale);
 }
 
 function base32Decode(input: string): Buffer {

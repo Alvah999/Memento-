@@ -245,7 +245,6 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await dialog.locator('input[type="date"][aria-label="Deadline"]').fill(isoDay(14));
     await dialog.locator('input[type="date"][aria-label="Deadline"]').press("Enter");
     await dialog.locator('input[name="expense_budget"]').fill("250000");
-    await dialog.locator("summary").filter({ hasText: "Additional details" }).click();
     const member = dialog.locator('input[name="member_ids"][value="10000000-0000-4000-8000-000000000004"]');
     await expect(member).toBeVisible();
     await member.check();
@@ -363,10 +362,12 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await manager.page.goto("/projects");
     await manager.page.getByRole("button", { name: "Гантт" }).click();
     const timeline = manager.page.locator(".mementos-timeline-row").filter({ hasText: projectName });
+    // A pending range shows optimistic dates before accepting the next keyboard or drag edit.
+    const savedBar = timeline.locator(".mementos-timeline-bar:not([data-pending])");
     await timeline.locator('[data-date-edge="start"]').press("ArrowLeft");
-    await expect(timeline.locator("[data-schedule-start]")).toHaveAttribute("data-schedule-start", isoDay(-1));
+    await expect(savedBar).toHaveAttribute("data-schedule-start", isoDay(-1));
     await timeline.locator('[data-date-edge="due"]').press("ArrowRight");
-    await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
+    await expect(savedBar).toHaveAttribute("data-schedule-due", isoDay(15));
     const bar = timeline.locator(".mementos-timeline-bar");
     const track = timeline.locator(".mementos-timeline-track");
     const barBox = await bar.boundingBox();
@@ -377,12 +378,12 @@ test("project draft, scoped membership, CEO decisions, schedule and completion p
     await manager.page.mouse.down();
     await manager.page.mouse.move((barBox?.x || 0) + (barBox?.width || 0) / 2 + dayPx, (barBox?.y || 0) + (barBox?.height || 0) / 2);
     await manager.page.mouse.up();
-    await expect(timeline.locator("[data-schedule-start]")).toHaveAttribute("data-schedule-start", isoDay(0));
-    await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(16));
+    await expect(savedBar).toHaveAttribute("data-schedule-start", isoDay(0));
+    await expect(savedBar).toHaveAttribute("data-schedule-due", isoDay(16));
     await timeline.locator('[data-date-edge="start"]').press("ArrowLeft");
+    await expect(savedBar).toHaveAttribute("data-schedule-start", isoDay(-1));
     await timeline.locator('[data-date-edge="due"]').press("ArrowLeft");
-    await expect(timeline.locator("[data-schedule-start]")).toHaveAttribute("data-schedule-start", isoDay(-1));
-    await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
+    await expect(savedBar).toHaveAttribute("data-schedule-due", isoDay(15));
     await manager.page.reload();
     await expect(timeline.locator("[data-schedule-due]")).toHaveAttribute("data-schedule-due", isoDay(15));
     await timeline.locator("button.mwr-name-button").click();
@@ -490,8 +491,8 @@ test("assigned tasks and subtasks enforce prerequisites, revision, attachment re
       const response = await restGet(request, managerToken, `tasks?id=eq.${parentId}&select=priority`);
       return (await response.json())[0]?.priority;
     }).toBe("high");
-    await managerDrawer.locator("details").filter({ has: manager.page.locator('input[name="title"]') }).locator("summary").click();
     const subtaskForm = managerDrawer.locator("form").filter({ has: manager.page.locator('input[name="title"]') });
+    await expect(subtaskForm).toBeVisible();
     await subtaskForm.locator('input[name="title"]').fill(childTitle);
     await subtaskForm.locator('select[name="primary_assignee_id"]').selectOption({ label: "E2E Employee" });
     await subtaskForm.locator('input[name="due_date"]').fill(isoDay(7));

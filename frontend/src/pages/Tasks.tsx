@@ -453,6 +453,7 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
   const [task, setTask] = useState<Task | null>(null);
   const [comment, setComment] = useState("");
   const [check, setCheck] = useState("");
+  const [checklistBusy, setChecklistBusy] = useState(false);
   const [addingSubtask, setAddingSubtask] = useState(false);
   const [dependencyBusy, setDependencyBusy] = useState(false);
   const [draggedChild, setDraggedChild] = useState<Task["subtasks"][number] | null>(null);
@@ -651,8 +652,8 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
         {task.revisionReason && <p><strong>{t("field.reason")}</strong> · {task.revisionReason}</p>}
         {task.requires_deliverable && <p className="muted">Илгээх материал заавал.</p>}
         {assignmentHistory.length > 0 && (
-          <details>
-            <summary>Оноолтын түүх</summary>
+          <section>
+            <h3>Оноолтын түүх</h3>
             <ul className="compact-deliverables-list">
               {assignmentHistory.map((entry) => (
                 <li key={entry.id}>
@@ -665,20 +666,28 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
                 </li>
               ))}
             </ul>
-          </details>
+          </section>
         )}
-        {task.checklist.map((item) => (
-          <label key={item.id} className="check">
-            <input type="checkbox" checked={item.is_done} onChange={async (event) => {
-              try {
-                await toggleChecklistItem(task.id, item.id, event.target.checked);
-                load();
-              } catch (error) { catchError(error, toast); }
-            }} />
-            {item.title}{item.required ? " *" : ""}
-          </label>
-        ))}
-        <form className="composer" onSubmit={async (event) => {
+        {task.checklist.length > 0 && <ul className="op-checklist">
+          {task.checklist.map((item) => (
+            <li key={item.id}>
+              <button type="button" className="op-checklist-item" aria-pressed={item.is_done}
+                aria-disabled={checklistBusy} onClick={async () => {
+                  if (checklistBusy) return;
+                  setChecklistBusy(true);
+                  try {
+                    await toggleChecklistItem(task.id, item.id, !item.is_done);
+                    await load();
+                  } catch (error) { catchError(error, toast); }
+                  finally { setChecklistBusy(false); }
+                }}>
+                <span>{item.title}{item.required ? " *" : ""}</span>
+                {item.is_done && <span className="op-checklist-done" aria-hidden="true">✓</span>}
+              </button>
+            </li>
+          ))}
+        </ul>}
+        <form className="composer op-checklist-add" onSubmit={async (event) => {
           event.preventDefault();
           try {
             await addChecklistItem(task.id, check);
@@ -687,8 +696,9 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
             load();
           } catch (error) { catchError(error, toast); }
         }}>
-          <input value={check} onChange={(event) => setCheck(event.target.value)} placeholder="+" aria-label="Шалгах" />
-          <button className="btn ghost" type="submit">+</button>
+          <input value={check} onChange={(event) => setCheck(event.target.value)}
+            placeholder={locale === "en" ? "Checklist item" : "Шалгах зүйл"} aria-label={locale === "en" ? "Checklist item" : "Шалгах зүйл"} />
+          <button className="btn ghost" type="submit" aria-label={locale === "en" ? "Add checklist item" : "Шалгах зүйл нэмэх"}>+</button>
         </form>
         {task.subtasks.length > 0 && (
           <div>{task.subtasks.map((row, index) => {
@@ -733,9 +743,9 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
           })}</div>
         )}
         {canAssignTasks(me) && members.length > 0 && !["in_review", "done"].includes(task.status) && (
-          <details>
-            <summary>{t("tasks.addSubtask")}</summary>
-            <form onSubmit={addSubtask}>
+          <section>
+            <h3>{t("tasks.addSubtask")}</h3>
+            <form className="op-popup-fields" onSubmit={addSubtask}>
               <Field label={t("field.name")}><input name="title" required /></Field>
               <Field label={t("field.assignee")}>
                 <select name="primary_assignee_id" defaultValue={task.assignee.id} required>
@@ -745,7 +755,7 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
               <Field label={t("field.due")}><input type="date" name="due_date" defaultValue={task.due_date} required /></Field>
               <button className="btn" disabled={addingSubtask} type="submit">{t("action.save")}</button>
             </form>
-          </details>
+          </section>
         )}
         {(canEditDependencies || dependencies.length > 0) && (
           <section>
@@ -763,12 +773,12 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
               ))}
             </ul>
             {canEditDependencies && dependencyOptions.length > 0 && (
-              <Field label={t("tasks.addDependency")}>
+              <div className="op-popup-fields"><Field label={t("tasks.addDependency")}>
                 <select value="" disabled={dependencyBusy} onChange={(event) => void changeDependency(event.target.value)}>
                   <option value="">—</option>
                   {dependencyOptions.map((option) => <option key={option.id} value={option.id}>{option.title}</option>)}
                 </select>
-              </Field>
+              </Field></div>
             )}
           </section>
         )}
@@ -785,8 +795,8 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
             />
           )}
           {versions.length > 0 && (
-            <details open>
-              <summary>Хувилбарууд</summary>
+            <section>
+              <h4>Хувилбарууд</h4>
               <ul className="compact-deliverables-list">
                 {versions.map((version) => (
                   <li key={version.version_number}>
@@ -808,7 +818,7 @@ export function TaskDrawer({ id, onClose, onChange }: { id: string; onClose: () 
                   </li>
                 ))}
               </ul>
-            </details>
+            </section>
           )}
           {materials.length > 0 && (
             <ul className="compact-deliverables-list">

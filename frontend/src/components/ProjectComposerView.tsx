@@ -163,7 +163,6 @@ type GridProps = {
 export function TaskAssignmentGrid({ tasks, people, projectStart, projectDue, onChange, onAdd, onRemove, onDuplicate, onReorder, renderDetails, disabled, locale = "mn" }: GridProps) {
   const l = words[locale];
   const [checked, setChecked] = useState<string[]>([]);
-  const [details, setDetails] = useState<string | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulk, setBulk] = useState<string[]>([]);
@@ -196,7 +195,7 @@ export function TaskAssignmentGrid({ tasks, people, projectStart, projectDue, on
     </div>}
     <div className="pc-task-grid">
       <div className="pc-task-header">
-        <span/><span>{l.task}</span><span>{l.employees}</span><span>{l.due}</span><span/>
+        <span/><span>{l.task}</span><span>{l.employees}</span><span>{l.due}</span>
       </div>
       {tasks.map((row, index) => <div key={row.key} className="pc-task-wrap" data-intake-task={row.key} data-dragging={drag === row.key || undefined}
         onDragOver={e => { if (drag && drag !== row.key) e.preventDefault(); }}
@@ -215,9 +214,8 @@ export function TaskAssignmentGrid({ tasks, people, projectStart, projectDue, on
           <AssigneePicker people={eligible} value={selectedPeople(row)} onChange={ids => onChange(row.key,assignmentPatch(row,ids))}
             locale={locale} disabled={disabled} label={l.assign}/>
           <DateCell value={row.due_date || ""} min={row.start_date || projectStart} max={projectDue} label={l.due} disabled={disabled} onChange={v => onChange(row.key,{due_date:v})}/>
-          <button className="pc-icon pc-more" type="button" aria-label={l.more} aria-expanded={details === row.key} onClick={() => setDetails(v => v === row.key ? null : row.key)}><ChevronDown size={17}/></button>
         </div>
-        {details === row.key && <div className="pc-row-details">
+        <div className="pc-row-details op-popup-fields">
           <div className="pc-row-actions">
             <button type="button" className="btn ghost" disabled={disabled || index===0} onClick={() => onReorder(row.key,tasks[index-1].key)}>↑ {l.up}</button>
             <button type="button" className="btn ghost" disabled={disabled || index===tasks.length-1} onClick={() => onReorder(row.key,tasks[index+1].key)}>↓ {l.down}</button>
@@ -225,7 +223,7 @@ export function TaskAssignmentGrid({ tasks, people, projectStart, projectDue, on
             <button type="button" className="btn ghost" disabled={disabled} onClick={() => onRemove(row.key)}>{l.remove}</button>
           </div>
           {renderDetails?.(row)}
-        </div>}
+        </div>
       </div>)}
       <button type="button" className="pc-new-row" disabled={disabled || tasks.length >= 100} onClick={add}><Plus size={16}/>{l.add}</button>
     </div>
@@ -262,7 +260,7 @@ export function ProjectComposerView({ draft, brands, managers, managerId, edit, 
       </div>
       <label className="pc-description"><span>{l.description}</span><textarea rows={2} maxLength={4000} value={draft.description} onChange={e => edit({description:e.target.value})} placeholder={l.description}/></label>
       {canAssign && <TaskAssignmentGrid {...grid} tasks={draft.tasks} projectStart={draft.start_date} projectDue={draft.due_date} disabled={submitting}/>}
-      {extraFields && <details className="pc-extra"><summary>{l.optional}</summary>{extraFields}</details>}
+      {extraFields && <section className="pc-extra op-popup-fields"><h3>{l.optional}</h3>{extraFields}</section>}
     </fieldset>
     {error && <div className="pc-error" role="alert"><span>{error}</span>{onRetry && <button type="button" className="btn ghost" onClick={onRetry}>{l.retry}</button>}</div>}
     <div className="pc-footer">
