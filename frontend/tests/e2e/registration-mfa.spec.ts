@@ -56,11 +56,11 @@ for (const role of ["ceo", "manager", "employee"] as const) {
       expect(new URLSearchParams(landing.hash.slice(1)).has("access_token")).toBe(true);
 
       await expect.poll(async () => {
-        await admin.reload();
         const board = await (await callRpc(request, adminToken, "rpc_admin_control_board_with_enrollment")).json();
         const row = board.pending_registrations.find((item: { email: string }) => item.email === email);
         return row?.approval_ready === true && row?.enrollment !== "email_pending";
       }).toBe(true);
+      await admin.goto("/admin/requests");
       const row = admin.getByRole("row").filter({ hasText: email });
       await expect(row.getByRole("button", { name: "Approve" })).toBeEnabled();
 
