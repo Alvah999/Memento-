@@ -75,21 +75,39 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [pendingMe, setPendingMe] = useState<Me | null>(null);
   const [pendingRecoveryPassword, setPendingRecoveryPassword] = useState<string | null>(null);
   useEffect(() => {
+    if (me && mode === "login" && !isPasswordRecoveryPending()) {
+      navigate("/", { replace: true });
+    }
+  }, [me, mode, navigate]);
+
+  useEffect(() => {
     if (mode !== "login" || me || isPasswordRecoveryPending()) return;
     let cancelled = false;
-    // Confirmed-but-pending applicants: show approval wait (no MFA until approved).
-    const timer = window.setTimeout(() => {
+    // Confirmed session: show pending wait, then hydrate after Super Admin approve.
+    const syncSession = async () => {
       if (isPasswordRecoveryPending()) return;
-      void prepareSignupMfa().then((signup) => {
-        if (cancelled || isPasswordRecoveryPending() || !signup) return;
-        if (signup.kind === "pending") setMessage(t("auth.pendingApproval"));
-      }).catch(() => undefined);
-    }, 0);
+      const signup = await prepareSignupMfa().catch(() => null);
+      if (cancelled || isPasswordRecoveryPending()) return;
+      if (signup?.kind === "pending") {
+        setMessage(t("auth.pendingApproval"));
+        return;
+      }
+      setMessage("");
+      const client = tryGetSupabase();
+      if (!client) return;
+      const { data } = await client.auth.getSession();
+      if (cancelled || !data.session) return;
+      await refresh().catch(() => undefined);
+    };
+    void syncSession();
+    const interval = window.setInterval(() => {
+      void syncSession();
+    }, 2000);
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      window.clearInterval(interval);
     };
-  }, [mode, me, t]);
+  }, [mode, me, t, refresh]);
 
   useEffect(() => {
     // Keep forgot/recovery panels until the user navigates away.
