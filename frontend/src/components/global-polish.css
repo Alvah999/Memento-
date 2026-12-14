@@ -218,7 +218,6 @@ html[data-mementos-theme] .ui-theme-option[aria-pressed="true"] { background: va
 
 @media (max-width: 740px) {
   .top .top-search { flex-shrink: 1; max-width: 200px; }
-  .top .top-actions { overflow: visible; }
   .op-document .wd-property { grid-template-columns: minmax(80px, 105px) minmax(0, 1fr); }
   .op-document .wd-date-range { flex-wrap: wrap; }
   html[data-mementos-theme] .op-document .wd-date-range input { flex-basis: 130px; }

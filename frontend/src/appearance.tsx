@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Moon, Palette, Sun } from "lucide-react";
 import {
   ACCENT_ORDER,
@@ -20,6 +20,7 @@ const SURFACE_ORDER: ThemePreviewId[] = ["classic", "midnight", "lavender"];
 const STORAGE_KEY = "mementos.appearance.theme";
 const ACCENT_KEY = "mementos.appearance.accentId";
 const LEGACY_ACCENT_KEY = "mementos.appearance.accent";
+const SYSTEM_DARK_QUERY = "(prefers-color-scheme: dark)";
 
 const LEGACY_THEME_MAP: Record<string, MementosTheme> = {
   white: "classic",
@@ -31,7 +32,7 @@ const LEGACY_THEME_MAP: Record<string, MementosTheme> = {
   dark: "midnight",
   light: "classic",
   pure_white: "classic",
-  memento_light: "classic",
+  memento_light: "lavender",
 };
 
 type AppearanceValue = {
@@ -85,10 +86,16 @@ function savedAccentId(): AccentColorId {
 
 export function resolveTheme(theme: MementosTheme): ThemePreviewId {
   if (theme !== "system") return theme;
-  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+  if (typeof window !== "undefined" && window.matchMedia(SYSTEM_DARK_QUERY).matches) {
     return "midnight";
   }
   return "classic";
+}
+
+function subscribeToSystemTheme(onChange: () => void) {
+  const media = window.matchMedia(SYSTEM_DARK_QUERY);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
 }
 
 function themeToMode(theme: MementosTheme, resolved: ThemePreviewId): ColorMode {
@@ -108,18 +115,10 @@ function applyResolved(resolvedTheme: ThemePreviewId) {
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<MementosTheme>(savedTheme);
   const [accentId, setAccentIdState] = useState<AccentColorId>(savedAccentId);
-  const [resolvedTheme, setResolvedTheme] = useState<ThemePreviewId>(() => resolveTheme(savedTheme()));
+  const systemTheme = useSyncExternalStore(subscribeToSystemTheme, () => resolveTheme("system"));
+  const resolvedTheme = theme === "system" ? systemTheme : theme;
 
-  useEffect(() => {
-    const apply = () => setResolvedTheme(resolveTheme(theme));
-    apply();
-    if (theme !== "system") return;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [theme]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyResolved(resolvedTheme);
     applyAccentTokens(accentId);
     try {
