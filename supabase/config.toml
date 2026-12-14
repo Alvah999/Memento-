@@ -25,6 +25,10 @@ additional_redirect_urls = [
   "https://mementosadmin.vercel.app/**",
   "https://mementos-app.vercel.app",
   "https://mementos-app.vercel.app/**",
+  # Local Playwright / Vite (CI sets APP_URL=http://127.0.0.1:5173 for recovery E2E).
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5173/**",
+  "http://127.0.0.1:5173/login",
 ]
 
 [auth.email]

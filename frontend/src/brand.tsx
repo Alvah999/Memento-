@@ -42,10 +42,13 @@ function readStoredId(userId: string | null): string {
 export function BrandProvider({
   children,
   authUserId,
+  workspaceReady = true,
 }: {
   children: ReactNode;
   /** Reloads brand list when the signed-in user changes (login/logout). */
   authUserId: string | null;
+  /** False while MFA enrollment/assurance is still required — skip protected brand reads. */
+  workspaceReady?: boolean;
 }) {
   const [brands, setBrands] = useState<BrandChoice[]>([ALL]);
   const [brandId, setBrandIdState] = useState<string>(() => readStoredId(authUserId));
@@ -70,11 +73,12 @@ export function BrandProvider({
       setBrandIdState(readStoredId(authUserId));
     }
     (async () => {
-      if (!authUserId) {
+      if (!authUserId || !workspaceReady) {
         setBrands([ALL]);
-        setBrandIdState("all");
+        if (!authUserId) setBrandIdState("all");
         setLoadedFor(null);
         setLoading(false);
+        setLoadFailed(false);
         return;
       }
       setLoading(true);
@@ -101,7 +105,7 @@ export function BrandProvider({
     return () => {
       cancelled = true;
     };
-  }, [authUserId, refreshKey]);
+  }, [authUserId, refreshKey, workspaceReady]);
 
   const available = loadedFor === authUserId ? brands : [ALL];
   const selected = available.find((row) => row.id === brandId) || ALL;

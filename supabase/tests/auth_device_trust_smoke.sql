@@ -150,6 +150,30 @@ begin
     end if;
   end;
 
+  -- Approved applicant with retained aal1 and no TOTP must not open workspace RLS.
+  perform set_config(
+    'request.jwt.claims',
+    json_build_object('sub', applicant, 'role', 'authenticated', 'aal', 'aal1', 'session_id', 'applicant-pre-mfa')::text,
+    true
+  );
+  if public.workspace_session_allowed() then
+    failures := failures || array['applicant aal1 incorrectly allowed workspace before MFA'];
+  end if;
+  if exists (select 1 from public.current_membership()) then
+    failures := failures || array['applicant current_membership visible before MFA'];
+  end if;
+  if not exists (select 1 from public.current_membership_identity()) then
+    failures := failures || array['applicant identity membership missing after approve'];
+  end if;
+  begin
+    trust_status := public.rpc_me();
+    if coalesce((trust_status ->> 'mfa_workspace_ready')::boolean, true) then
+      failures := failures || array['rpc_me reported workspace ready before MFA'];
+    end if;
+  exception when others then
+    failures := failures || ('applicant rpc_me before MFA: ' || sqlerrm);
+  end;
+
   perform public.auth_device_trust_revoke_user(sa);
   if exists (select 1 from public.auth_device_trust where user_id = sa and revoked_at is null) then
     failures := failures || array['revoke_user left active trust rows'];

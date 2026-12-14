@@ -2,7 +2,7 @@ import { WorkTypeIcon } from "./components/WorkTypeIcon";
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { MfaGateModal } from "./components/MfaGateModal";
-import { dataBackend } from "./lib/supabase/client";
+import { dataBackend, tryGetSupabase } from "./lib/supabase/client";
 import {
   ensureSessionMfa,
   MfaSessionPendingError,
@@ -47,7 +47,7 @@ import {
 import { globalSearch, listNotifications } from "./lib/data";
 import { mn, roleLabel } from "./lib/mn";
 import { useT } from "./lib/i18n";
-import { BrandProvider, BrandSwitcher, BrandCreateButton } from "./brand";
+import { BrandProvider, BrandSwitcher, BrandCreateButton, useBrand } from "./brand";
 import { AppearanceSwitcher } from "./appearance";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { MementosLogo } from "./components/brand/MementosLogo";
@@ -167,7 +167,7 @@ export function App() {
 
   return (
     <Ctx.Provider value={value}>
-      <BrandProvider authUserId={me?.id ?? null}>
+      <BrandProvider authUserId={me?.id ?? null} workspaceReady={me?.mfa_workspace_ready !== false}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -190,18 +190,49 @@ function ControlToAdminRedirect() {
 
 function Guard({ children }: { children: ReactNode }) {
   const { me, refresh, toast } = useApp();
+  const { refreshBrands } = useBrand();
+  const location = useLocation();
   const t = useT();
   const isClient = me?.permissions.client ?? false;
   const [mfaGate, setMfaGate] = useState<Extract<MfaGateNeed, { kind: "enroll" | "challenge" }> | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaBusy, setMfaBusy] = useState(false);
   const [mfaCheckFailed, setMfaCheckFailed] = useState(false);
+  /** Re-hydrate after pending→approved while the email-confirm session is still in the tab. */
+  const [sessionHydrating, setSessionHydrating] = useState(() => dataBackend() === "supabase");
   /** Block workspace until session assurance (7-day trust or fresh-enough AAL2) is confirmed. */
   const [mfaReady, setMfaReady] = useState(() => dataBackend() !== "supabase");
   const elevatorsRef = useRef<{
     resolve: (() => void) | null;
     reject: ((error: unknown) => void) | null;
   }>({ resolve: null, reject: null });
+
+  useEffect(() => {
+    if (me || dataBackend() !== "supabase" || isPasswordRecoveryPending()) {
+      setSessionHydrating(false);
+      return;
+    }
+    let cancelled = false;
+    setSessionHydrating(true);
+    void (async () => {
+      const client = tryGetSupabase();
+      if (!client) {
+        if (!cancelled) setSessionHydrating(false);
+        return;
+      }
+      const { data } = await client.auth.getSession();
+      if (cancelled) return;
+      if (!data.session) {
+        setSessionHydrating(false);
+        return;
+      }
+      await refresh().catch(() => undefined);
+      if (!cancelled) setSessionHydrating(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [me?.id, location.pathname, refresh]);
 
   useEffect(() => {
     setMfaCheckFailed(false);
@@ -257,6 +288,11 @@ function Guard({ children }: { children: ReactNode }) {
     };
   }, [me?.id, me?.role, isClient]);
 
+  // BrandProvider may have queried RLS before enrollment; reload once workspace unlocks.
+  useEffect(() => {
+    if (mfaReady && me && !isClient) refreshBrands();
+  }, [mfaReady, me?.id, isClient, refreshBrands]);
+
   async function completeSessionMfa() {
     if (!mfaGate) return;
     setMfaBusy(true);
@@ -273,6 +309,7 @@ function Guard({ children }: { children: ReactNode }) {
       elevatorsRef.current = { resolve: null, reject: null };
       resolve?.();
       await refresh();
+      refreshBrands();
     } catch (error) {
       catchError(error, toast);
     } finally {
@@ -297,6 +334,7 @@ function Guard({ children }: { children: ReactNode }) {
   }
 
   if (isPasswordRecoveryPending()) return <Navigate to="/login" replace />;
+  if (!me && sessionHydrating) return <div className="page" role="status">{mn.toast.loading}</div>;
   if (!me) return <Navigate to="/login" replace />;
   if (isClient) return <Navigate to="/login" replace />;
   if (mfaCheckFailed) return <Navigate to="/login" replace />;
