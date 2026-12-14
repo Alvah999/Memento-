@@ -1,0 +1,176 @@
+[
+  {
+    "role": "manager",
+    "area": "login+MFA",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "manager",
+    "area": "Dashboard render",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "manager",
+    "area": "Projects list seed",
+    "status": "FAIL",
+    "detail": "seed project missing"
+  },
+  {
+    "role": "manager",
+    "area": "Projects Kanban",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "manager",
+    "area": "Project create/intake open",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "manager",
+    "area": "Tasks page",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "manager",
+    "area": "Task create UI",
+    "status": "FAIL",
+    "detail": "add task control missing"
+  },
+  {
+    "role": "manager",
+    "area": "390px screenshots",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "ceo",
+    "area": "login+MFA",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "ceo",
+    "area": "Dashboard render",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "ceo",
+    "area": "Projects list seed",
+    "status": "FAIL",
+    "detail": "seed project missing"
+  },
+  {
+    "role": "ceo",
+    "area": "Projects Kanban",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "ceo",
+    "area": "Project create/intake open",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "ceo",
+    "area": "Tasks page",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "ceo",
+    "area": "390px screenshots",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "employee",
+    "area": "login+MFA",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "employee",
+    "area": "Dashboard render",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "employee",
+    "area": "Projects list seed",
+    "status": "FAIL",
+    "detail": "seed project missing"
+  },
+  {
+    "role": "employee",
+    "area": "Projects Kanban",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "employee",
+    "area": "Project create/intake open",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "employee",
+    "area": "Tasks page",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "employee",
+    "area": "390px screenshots",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "super_admin",
+    "area": "login+MFA",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "super_admin",
+    "area": "Dashboard render",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "super_admin",
+    "area": "Projects list seed",
+    "status": "FAIL",
+    "detail": "seed project missing"
+  },
+  {
+    "role": "super_admin",
+    "area": "Projects Kanban",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "super_admin",
+    "area": "Project create/intake open",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "super_admin",
+    "area": "Tasks page",
+    "status": "PASS",
+    "detail": ""
+  },
+  {
+    "role": "super_admin",
+    "area": "390px screenshots",
+    "status": "PASS",
+    "detail": ""
+  }
+]

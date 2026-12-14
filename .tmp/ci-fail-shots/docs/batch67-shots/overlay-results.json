@@ -1,0 +1,18 @@
+[
+  {
+    "s": "PASS",
+    "d": "list add-task opened composer (E2E Project Phoenix)"
+  },
+  {
+    "s": "PASS",
+    "d": "project create composer"
+  },
+  {
+    "s": "PASS",
+    "d": "project detail overlay"
+  },
+  {
+    "s": "PASS",
+    "d": "390 add-task"
+  }
+]

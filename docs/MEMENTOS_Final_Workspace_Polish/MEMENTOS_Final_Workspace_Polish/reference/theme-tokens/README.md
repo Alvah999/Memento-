@@ -1,0 +1,16 @@
+# MEMENTOS — Complete themes (frontend integration reference)
+
+Targets the actual integration/master-system files inspected on 2026-12-13:
+`frontend/src/lib/designTokens.ts`, `appearance.tsx`, `main.tsx`, `mementos-design.css`, `pages/Calendar.tsx`, `components/workspace-refinement.css`.
+
+## Apply
+1. Compare the supplied designTokens.ts with current source; merge its theme/contrast changes without removing newer exports. Existing six IDs, System, saved theme aliases, accent IDs and AppearanceProvider stay unchanged. The independently selected accent remains independent and is contrast-adjusted (theme surfaces change regardless of accent choice).
+2. Copy complete-themes.css to frontend/src/components/ and import it LAST in main.tsx after workspace-refinement.css. Reconcile conflicting old surface rules into one source of truth rather than adding more overrides. Use semantic pairs for status/priority text, not raw status hue on arbitrary backgrounds. Change hardcoded white text on accent-filled controls to --accent-fg; distinguish actual white media from legacy --white surfaces.
+3. Apply Calendar-readability.patch (or its one-line equivalent if changed). Existing Calendar already has data-calendar-kind; both routes must use the same paired tokens, including Month, Week, Day, Workload and unscheduled tasks. Remove any residual inline color/opacity that defeats text contrast, keep all click/drag handlers and date logic. Logo plate, mark, wrapper border and background are theme-aware; keep geometry. Existing brand colors, lifecycle meanings and approval permissions stay.
+4. Audit dashboard, projects/tasks List/Kanban/Gantt/Calendar, overlays, menus, forms, login/signup, settings, files, people, finance and equipment for hardcoded colors, including icons, placeholders, hover/focus/selected states, tooltips and mobile nav. Keep typography/layout/functionality intact. Only modify frontend presentation and tests. Fix reproducible conflicts using these tokens, not global !important or a second provider.
+
+## Gates
+- Package contrast test: from this directory run `node --test tests/contrast.test.mjs` with Node 22.18+ (or Node 24). Six themes × six accent choices; calendar pairs; body/panel text; controls. Foundational palette tests only, not app QA.
+- Run existing typecheck, build, complete Playwright/CI (no skips/removal). Include browser assertions for visible contrast of *rendered* text in all six themes, desktop and 390px; Calendar all four modes and both entry routes, names/dates/events, hover and drag, app navigation, persistence on refresh and system preference. Test 36 theme+accent combinations for tokens, focus and filled controls. Check logo and critical forms in screenshots. Validate 4.5:1 normal text, 3:1 meaningful control boundaries and large text. Do not hide real labels with opacity.
+- Deploy only when all required gates pass, on exact verified SHA through existing GitHub/Vercel flow. Keep Supabase/Django/database untouched. No credentials exposed, no live test-data writes. Verify both official domains and authenticated read-only UI; rollback to prior known-good frontend if critical regression.
+- Report SHA, test counts, screenshots, live URLs, GO/NO-GO; stop on unresolved failure.
