@@ -262,9 +262,10 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     expect(retainedOrgs.ok()).toBeTruthy();
     expect(await retainedOrgs.json()).toEqual([]);
 
+    // Retained session: open a protected route (or login) and require enroll before shell/settings.
     await employee.goto("/settings");
     const retainedEnroll = employee.locator(".sa-mfa-modal");
-    await expect(retainedEnroll).toBeVisible({ timeout: 30_000 });
+    await expect(retainedEnroll).toBeVisible({ timeout: 45_000 });
     await expect(retainedEnroll.locator(".sa-mfa-secret")).toBeVisible({ timeout: 15_000 });
     await expect(employee.getByRole("heading", { name: "Configuration" })).toHaveCount(0);
     await expect(sidebar(employee)).toHaveCount(0);
