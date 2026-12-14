@@ -1911,12 +1911,24 @@ def _visible_calendar_event(membership, event_id):
     return event
 
 
+def _require_calendar_event_mutate(membership, event):
+    """Project-less org events: only organizer or SA/CEO may mutate/delete."""
+    if event.project_id is not None:
+        return
+    if membership.role in {"super_admin", "ceo"}:
+        return
+    if event.organizer_id == membership.user_id:
+        return
+    raise ApiError(403, "forbidden", "Энэ үйл явдлыг засах эрхгүй.")
+
+
 class EventDetailView(APIView):
     @guard
     def patch(self, request, event_id):
         membership = membership_for(request.user)
         require_permission(membership, "calendar.update")
         event = _visible_calendar_event(membership, event_id)
+        _require_calendar_event_mutate(membership, event)
         if "title" in request.data:
             title = (request.data.get("title") or "").strip()
             if not title:
@@ -1963,6 +1975,7 @@ class EventDetailView(APIView):
         membership = membership_for(request.user)
         require_permission(membership, "calendar.update")
         event = _visible_calendar_event(membership, event_id)
+        _require_calendar_event_mutate(membership, event)
         audit(membership, "calendar.delete", "calendar_event", event.id, event.title)
         event.delete()
         return Response({"id": str(event_id), "deleted": True})

@@ -4,7 +4,9 @@
 **Scanned commit:** `fee276b56affa40d1ad8567b5ac09dec507cdc4d` (`Release the theme switching fix`)  
 **Run:** `bc-4088d49b-d2f4-4665-a5c0-13b72f2b37e4`  
 **Scan time (PST):** 2026-12-14T01:33:29-08:00  
-**Mode:** Read-only audit. No application source was patched.
+**Mode:** Read-only audit originally. Remediation landed in
+`supabase/migrations/20261214120000_security_scan_vuln_remediation.sql` and
+Django `_require_calendar_event_mutate` (VULN-001–004).
 
 ## 1. Executive summary
 
@@ -136,11 +138,10 @@ Chats, written reports, completion-file binding, and client portal material IDs 
 
 ## 9. Remediation priority
 
-1. **Immediately:** `REVOKE ALL ON FUNCTION public.rpc_process_task_recurrences(date) FROM public, anon, authenticated;` (keep `service_role` / cron). Same for `rpc_notify_overdue_tasks`.
-2. **Immediately:** Confirm whether Batch 06.7 is applied on Singapore; if yes, revoke on the live database now, do not wait for a migration-only fix.
-3. **High:** Tighten `task_dependencies` SELECT to `can_view_project` on both task IDs.
-4. **Medium:** Require a project on calendar create, or restrict project-less mutate/delete to the organizer (Django + native RLS/RPC).
-5. **Backlog (already filed):** lockout keyed by IP+email; throttle register; client-hide org contacts; brand_members self-insert; materials host allowlist / require project on upload.
+1. **Done (VULN-001/002):** Revoke `authenticated` on `rpc_process_task_recurrences` / `rpc_notify_overdue_tasks`; grant `service_role` only (`20261214120000_security_scan_vuln_remediation.sql`). Live Singapore already has Batch 06.7; apply this migration (no history reset).
+2. **Done (VULN-003):** `task_dependencies` SELECT requires `can_view_project` on both ends.
+3. **Done (VULN-004):** Project-less calendar mutate/delete = organizer or SA/CEO (Django + RLS/RPC).
+4. **Backlog (already filed):** lockout keyed by IP+email; throttle register; client-hide org contacts; brand_members self-insert; materials host allowlist / require project on upload.
 
 ## 10. Limitations and unscanned areas
 
