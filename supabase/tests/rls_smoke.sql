@@ -49,8 +49,8 @@ begin
     (33, $$link_completion_anon_false$$, not has_function_privilege('anon', 'public.rpc_link_project_completion_files(uuid, uuid[], text)', 'execute')),
     (34, $$list_deliverables_auth_true$$, has_function_privilege('authenticated', 'public.rpc_list_deliverable_submissions(uuid, uuid)', 'execute')),
     (35, $$list_deliverables_anon_false$$, not has_function_privilege('anon', 'public.rpc_list_deliverable_submissions(uuid, uuid)', 'execute')),
-    (36, $$send_chat_auth_true$$, has_function_privilege('authenticated', 'public.rpc_send_chat_message(uuid, text, uuid[])', 'execute')),
-    (37, $$send_chat_anon_false$$, not has_function_privilege('anon', 'public.rpc_send_chat_message(uuid, text, uuid[])', 'execute')),
+    (36, $$send_chat_auth_true$$, has_function_privilege('authenticated', 'public.rpc_send_chat_message(uuid, text, uuid[], uuid)', 'execute')),
+    (37, $$send_chat_anon_false$$, not has_function_privilege('anon', 'public.rpc_send_chat_message(uuid, text, uuid[], uuid)', 'execute')),
     (38, $$rename_attachment_auth_true$$, has_function_privilege('authenticated', 'public.rpc_rename_attachment(uuid, text)', 'execute')),
     (39, $$rename_attachment_anon_false$$, not has_function_privilege('anon', 'public.rpc_rename_attachment(uuid, text)', 'execute'))
   ) as t(ordinal, label, ok)
