@@ -167,7 +167,7 @@
   --ld-ink: var(--text-primary);
   --ld-muted: var(--text-secondary);
   --ld-line: var(--control-border);
-  --ld-surface: var(--bg-surface);
+  --ld-surface: var(--bg-surface-subtle);
   background: var(--ld-canvas);
   font-family: var(--font-ui, Inter, "Noto Sans", system-ui, sans-serif);
 }
@@ -762,7 +762,7 @@
   border: 0;
   border-radius: 12px;
   background: var(--ld-accent);
-  color: #fff;
+  color: var(--accent-fg);
   font: inherit;
   font-size: 14px;
   font-weight: 700;
@@ -787,7 +787,7 @@
 .living-door .gk-error,
 .living-door .ld-error {
   margin: 0;
-  color: #a42642;
+  color: var(--error-ink);
   font-size: 12px;
   font-weight: 600;
 }
