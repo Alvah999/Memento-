@@ -169,7 +169,9 @@ export async function fetchMe(): Promise<Me | null> {
       return me;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 400)) {
-        if (await supabaseRegistrationPending().catch(() => false)) return null;
+        // Keep the Auth session available for enrollment if registration status
+        // cannot be checked. Workspace identity still requires a successful rpc_me.
+        if (await supabaseRegistrationPending().catch(() => true)) return null;
         await supabaseSignOut().catch(() => undefined);
         await clearLegacyDjangoSession();
       }
@@ -237,7 +239,7 @@ export async function registerAccount(payload: {
   phone?: string;
   password: string;
   password_confirm: string;
-}): Promise<{ message: string }> {
+}): Promise<{ message: string; emailConfirmationRequired?: boolean }> {
   if (dataBackend() === "supabase") {
     return supabaseRegister(payload);
   }

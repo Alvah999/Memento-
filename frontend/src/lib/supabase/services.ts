@@ -2,6 +2,7 @@ import { ApiError, type Me } from "../../api";
 import { isPasswordPolicySatisfied, mapPasswordErrorMn } from "../passwordPolicy";
 import { getSupabase, passwordVerificationClient } from "./client";
 import { mapSupabaseError } from "./errors";
+import { ensureSessionMfa, MfaSessionPendingError, supabaseMfaStartEnroll, supabaseMfaStatus } from "./mfa";
 
 type Sb = ReturnType<typeof getSupabase>;
 function from(table: string) {
@@ -78,15 +79,19 @@ async function registrationGateMessage(): Promise<string> {
 
 export async function supabaseRegistrationPending(): Promise<boolean> {
   const { data, error } = await getSupabase().rpc("rpc_registration_status");
-  return !error && (data as { status?: string } | null)?.status === "pending";
+  if (error) mapSupabaseError(error);
+  return (data as { status?: string } | null)?.status === "pending";
 }
 
 export async function supabaseSignupMfaGate() {
-  const { data } = await getSupabase().auth.getSession();
-  if (!data.session?.user.email_confirmed_at || !(await supabaseRegistrationPending())) return null;
-  const { supabaseMfaStatus, supabaseMfaStartEnroll } = await import("./mfa");
+  const client = getSupabase();
+  const { data } = await client.auth.getSession();
+  if (!data.session || !(await supabaseRegistrationPending())) return null;
+  const { data: identity, error } = await client.auth.getUser();
+  if (error) mapSupabaseError(error);
+  if (!identity.user?.email_confirmed_at) return null;
   const status = await supabaseMfaStatus();
-  if (status.enrolled || status.aal === "aal2") return null;
+  if (status.enrolled) return { kind: "pending" as const };
   return { kind: "enroll" as const, status, enroll: await supabaseMfaStartEnroll() };
 }
 
@@ -141,33 +146,28 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
     await recordLoginAttempt(normalizedEmail, false);
     throw mapAuthSignInError(error);
   }
+  let me: Me;
   try {
-    const me = await supabaseMe();
-    if (me.permissions.client) {
-      throw new ApiError(403, "Workspace access is restricted to staff.", "workspace_client_excluded");
-    }
-    // Session MFA for all roles: enroll once / challenge to aal2 before workspace.
-    const { ensureSessionMfa } = await import("./mfa");
-    await ensureSessionMfa(me);
-    await recordLoginAttempt(normalizedEmail, true);
-    return me;
+    me = await supabaseMe();
   } catch (error) {
-    const { MfaSessionPendingError } = await import("./mfa");
-    if (error instanceof MfaSessionPendingError) {
-      // Keep the password session so Login can complete enroll/challenge.
-      throw error;
-    }
-    if (error instanceof ApiError && error.code === "workspace_client_excluded") {
-      await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
-      throw error;
-    }
-    const signupGate = await supabaseSignupMfaGate().catch(() => null);
-    if (signupGate) throw new MfaSessionPendingError(signupGate, undefined, true);
+    if (!(error instanceof ApiError) || error.status !== 403) throw error;
+    const signup = await supabaseSignupMfaGate().catch(() => {
+      throw new ApiError(503, "Authenticator setup is temporarily unavailable.", "signup_mfa_unavailable");
+    });
+    if (signup?.kind === "enroll") throw new MfaSessionPendingError(signup, undefined, true);
+    if (signup?.kind === "pending") throw new ApiError(403, "Registration pending approval.", "registration_pending");
     const message = await registrationGateMessage();
     await recordLoginAttempt(normalizedEmail, false);
-    await getSupabase().auth.signOut().catch(() => undefined);
+    await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
     throw new ApiError(403, message);
   }
+  if (me.permissions.client) {
+    await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
+    throw new ApiError(403, "Workspace access is restricted to staff.", "workspace_client_excluded");
+  }
+  await ensureSessionMfa(me);
+  await recordLoginAttempt(normalizedEmail, true);
+  return me;
 }
 
 export async function supabaseRequestPasswordReset(email: string): Promise<{ message: string }> {
@@ -213,7 +213,7 @@ export async function supabaseRegister(payload: {
   phone?: string;
   password: string;
   password_confirm: string;
-}): Promise<{ message: string }> {
+}): Promise<{ message: string; emailConfirmationRequired?: boolean }> {
   if (payload.password !== payload.password_confirm) {
     throw new ApiError(400, "Нууц үг таарахгүй байна.");
   }
@@ -254,8 +254,9 @@ export async function supabaseRegister(payload: {
     return { message };
   }
   return {
+    emailConfirmationRequired: true,
     message:
-      "Бүртгэл үүслээ. Имэйлээ баталгаажуулсны дараа Super Admin зөвшөөрлийг хүлээнэ үү.",
+      "Имэйлээ баталгаажуулж, баталгаажуулагчаа тохируулна уу.",
   };
 }
 

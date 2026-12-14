@@ -29,6 +29,8 @@ export const auth = {
   loginFailed: "Could not sign in.",
   registerFailed: "Could not register.",
   pendingApproval: "Your registration is pending approval.",
+  signupMfaRetry: "Authenticator setup is temporarily unavailable. Sign in again to resume setup.",
+  confirmEmailForSetup: "Confirm your email, then set up your authenticator before approval. You can return here and sign in to resume setup.",
   rejectedAccess: "Your registration was rejected.",
   emailExists: "That email is already registered.",
   passwordUpdated: "Your password was updated.",

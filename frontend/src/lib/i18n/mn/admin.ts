@@ -1,6 +1,11 @@
 export const admin = {
   title: "Админ",
   approvals: "Зөвшөөрөл",
+  registrationEnrollment: {
+    email_pending: "Имэйл баталгаажуулахыг хүлээж байна",
+    setup_required: "Баталгаажуулагч тохируулах шаардлагатай",
+    verified: "Баталгаажуулагч баталгаажсан",
+  },
   needSupabase: "Admin console requires Supabase.",
   mfaElevateHint:
     "Гишүүдийн жагсаалт, утас, нэвтрэлтийн бүртгэл, аудитын мэдээлэлд MFA шаардлагатай. Хүлээгдэж буй бүртгэлийн хяналт нээлттэй.",

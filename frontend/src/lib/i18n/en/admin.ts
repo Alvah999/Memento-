@@ -1,6 +1,11 @@
 export const admin = {
   title: "Admin",
   approvals: "Approvals",
+  registrationEnrollment: {
+    email_pending: "Awaiting email confirmation",
+    setup_required: "Authenticator setup required",
+    verified: "Authenticator verified",
+  },
   needSupabase: "Admin console requires Supabase.",
   mfaElevateHint:
     "MFA required for member directory, phones, login telemetry, and audit. Pending registration triage stays available.",

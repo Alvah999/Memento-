@@ -249,6 +249,7 @@ export type Database = {
         Returns: Json;
       };
       rpc_admin_control_board: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_admin_control_board_with_enrollment: { Args: Record<PropertyKey, never>; Returns: Json };
       rpc_admin_set_membership: {
         Args: { p_user_id: string; p_role: string; p_status: string };
         Returns: Json;

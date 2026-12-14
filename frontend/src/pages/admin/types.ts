@@ -7,6 +7,8 @@ export type PendingRow = {
   name: string;
   phone?: string;
   avatar?: string;
+  enrollment: "email_pending" | "setup_required" | "verified";
+  approval_ready: boolean;
 };
 
 export type MemberRow = {
