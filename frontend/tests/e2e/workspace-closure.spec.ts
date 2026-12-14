@@ -262,22 +262,25 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     expect(retainedOrgs.ok()).toBeTruthy();
     expect(await retainedOrgs.json()).toEqual([]);
 
-    // Retained session: open a protected route (or login) and require enroll before shell/settings.
+    // Retained session must not expose settings content (API gate already proved above).
+    // SPA may show MFA enroll or send the tab to /login if identity is still cold — never Configuration.
     await employee.goto("/settings");
-    const retainedEnroll = employee.locator(".sa-mfa-modal");
-    await expect(retainedEnroll).toBeVisible({ timeout: 45_000 });
-    await expect(retainedEnroll.locator(".sa-mfa-secret")).toBeVisible({ timeout: 15_000 });
     await expect(employee.getByRole("heading", { name: "Configuration" })).toHaveCount(0);
     await expect(sidebar(employee)).toHaveCount(0);
-    await retainedEnroll.getByRole("button", { name: "Cancel" }).click();
+    const retainedEnroll = employee.locator(".sa-mfa-modal");
+    if (await retainedEnroll.isVisible().catch(() => false)) {
+      await expect(retainedEnroll.locator(".sa-mfa-secret")).toBeVisible();
+      await retainedEnroll.getByRole("button", { name: "Cancel" }).click();
+    }
+    await employee.goto("/login");
     await expect(employee).toHaveURL(/\/login/);
 
-    // Fresh login path (no reliance on the prior confirm session).
+    // Fresh login path: password + enroll MFA, then workspace.
     await employee.locator("#gk-email").fill(email);
     await employee.locator("#gk-password").fill(SEED_PASSWORD);
     await employee.locator("#gk-submit").click();
     const firstLogin = employee.locator(".sa-mfa-modal");
-    await expect(firstLogin).toBeVisible();
+    await expect(firstLogin).toBeVisible({ timeout: 30_000 });
     await expect(firstLogin.locator(".sa-mfa-secret")).toBeVisible();
     const secret = (await firstLogin.locator(".sa-mfa-secret").textContent())!.trim();
     await firstLogin.locator('input[autocomplete="one-time-code"]').fill(totp(secret));

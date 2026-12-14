@@ -75,41 +75,21 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [pendingMe, setPendingMe] = useState<Me | null>(null);
   const [pendingRecoveryPassword, setPendingRecoveryPassword] = useState<string | null>(null);
   useEffect(() => {
-    // Only auto-enter workspace after post-approve hydrate — never during password MFA step-up.
-    if (me && mode === "login" && !isPasswordRecoveryPending() && !mfaGate && !pendingMe) {
-      navigate("/", { replace: true });
-    }
-  }, [me, mode, navigate, mfaGate, pendingMe]);
-
-  useEffect(() => {
-    if (mode !== "login" || me || isPasswordRecoveryPending() || mfaGate || pendingMe) return;
+    if (mode !== "login" || me || isPasswordRecoveryPending()) return;
     let cancelled = false;
-    // Confirmed session: show pending wait, then hydrate after Super Admin approve.
-    const syncSession = async () => {
-      if (isPasswordRecoveryPending() || mfaGate || pendingMe) return;
-      const signup = await prepareSignupMfa().catch(() => null);
-      if (cancelled || isPasswordRecoveryPending()) return;
-      if (signup?.kind === "pending") {
-        setMessage(t("auth.pendingApproval"));
-        return;
-      }
-      const client = tryGetSupabase();
-      if (!client) return;
-      const { data } = await client.auth.getSession();
-      if (cancelled || !data.session) return;
-      // Approved retained session: clear pending copy and hydrate Guard via / .
-      setMessage("");
-      await refresh().catch(() => undefined);
-    };
-    void syncSession();
-    const interval = window.setInterval(() => {
-      void syncSession();
-    }, 2000);
+    // Confirmed-but-pending applicants: show approval wait (no MFA until approved).
+    const timer = window.setTimeout(() => {
+      if (isPasswordRecoveryPending()) return;
+      void prepareSignupMfa().then((signup) => {
+        if (cancelled || isPasswordRecoveryPending() || !signup) return;
+        if (signup.kind === "pending") setMessage(t("auth.pendingApproval"));
+      }).catch(() => undefined);
+    }, 0);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      window.clearTimeout(timer);
     };
-  }, [mode, me, t, refresh, mfaGate, pendingMe]);
+  }, [mode, me, t]);
 
   useEffect(() => {
     // Keep forgot/recovery panels until the user navigates away.
