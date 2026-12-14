@@ -29,14 +29,9 @@ export const empty = {
 } as const;
 
 export const theme = {
-  classic: "Сонгодог",
-  midnight: "Шөнийн",
+  classic: "Цайвар",
+  midnight: "Бараан",
   lavender: "Лаванд",
-  sage: "Ногоон",
-  warm_sand: "Элсэн",
-  ocean: "Далай",
-  system: "Систем",
-  light: "Цайвар",
   language: "Хэл",
   colorMode: "Загвар",
   accent: "Өргөлтийн өнгө",

@@ -25,6 +25,7 @@ import "./components/workspace-refinement.css";
 import "./components/complete-themes.css";
 import "./components/final-workspace-polish.css";
 import "./components/overlay-polish.css";
+import "./components/global-polish.css";
 import { AppearanceProvider } from "./appearance";
 import { LocaleProvider } from "./lib/i18n";
 

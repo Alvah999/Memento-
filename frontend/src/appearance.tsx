@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, Moon, Palette, Sun } from "lucide-react";
 import {
   ACCENT_ORDER,
   ACCENT_PALETTES,
@@ -9,25 +10,28 @@ import {
 } from "./lib/designTokens";
 import { useT } from "./lib/i18n";
 
-/** Persisted surface theme — Classic / Lavender / Sage / Warm Sand / Ocean / Midnight (+ System). */
+/** Persisted surface theme — Light / Dark / Lavender, with legacy System preferences. */
 export type MementosTheme = ThemePreviewId | "system";
 
 /** @deprecated Prefer MementosTheme — kept for callers that still pass light/dark. */
 export type ColorMode = "light" | "dark" | "system";
 
-const SURFACE_ORDER: ThemePreviewId[] = ["classic", "lavender", "sage", "warm_sand", "ocean", "midnight"];
+const SURFACE_ORDER: ThemePreviewId[] = ["classic", "midnight", "lavender"];
 const STORAGE_KEY = "mementos.appearance.theme";
 const ACCENT_KEY = "mementos.appearance.accentId";
 const LEGACY_ACCENT_KEY = "mementos.appearance.accent";
 
 const LEGACY_THEME_MAP: Record<string, MementosTheme> = {
   white: "classic",
-  pink: "warm_sand",
+  pink: "classic",
+  sage: "classic",
+  warm_sand: "classic",
+  ocean: "classic",
   purple: "lavender",
   dark: "midnight",
-  light: "lavender",
+  light: "classic",
   pure_white: "classic",
-  memento_light: "lavender",
+  memento_light: "classic",
 };
 
 type AppearanceValue = {
@@ -47,18 +51,18 @@ type AppearanceValue = {
 const Ctx = createContext<AppearanceValue | null>(null);
 
 function normalizeTheme(stored: string | null): MementosTheme {
-  if (!stored) return "lavender";
+  if (!stored) return "classic";
   const migrated = LEGACY_THEME_MAP[stored] ?? stored;
   if (migrated === "system") return "system";
   if (SURFACE_ORDER.includes(migrated as ThemePreviewId)) return migrated as ThemePreviewId;
-  return "lavender";
+  return "classic";
 }
 
 function savedTheme(): MementosTheme {
   try {
     return normalizeTheme(localStorage.getItem(STORAGE_KEY));
   } catch {
-    return "lavender";
+    return "classic";
   }
 }
 
@@ -84,7 +88,7 @@ export function resolveTheme(theme: MementosTheme): ThemePreviewId {
   if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
     return "midnight";
   }
-  return "lavender";
+  return "classic";
 }
 
 function themeToMode(theme: MementosTheme, resolved: ThemePreviewId): ColorMode {
@@ -97,6 +101,8 @@ function applyResolved(resolvedTheme: ThemePreviewId) {
   root.dataset.mementosTheme = resolvedTheme;
   root.dataset.theme = resolvedTheme;
   root.classList.toggle("dark", THEME_PREVIEWS[resolvedTheme].isDark);
+  const canvas = getComputedStyle(root).getPropertyValue("--bg-canvas").trim();
+  if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
 }
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
@@ -115,7 +121,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     applyResolved(resolvedTheme);
-    applyAccentTokens(resolvedTheme, accentId);
+    applyAccentTokens(accentId);
     try {
       localStorage.setItem(STORAGE_KEY, theme);
       localStorage.setItem(ACCENT_KEY, accentId);
@@ -126,25 +132,11 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   }, [theme, accentId, resolvedTheme]);
 
   function setTheme(next: MementosTheme | ColorMode) {
-    if (next === "light") {
-      setThemeState("lavender");
-      return;
-    }
-    if (next === "dark") {
-      setThemeState("midnight");
-      return;
-    }
-    if (next === "system") {
-      setThemeState("system");
-      return;
-    }
     setThemeState(normalizeTheme(next));
   }
 
   function setMode(next: ColorMode) {
-    if (next === "light") setThemeState("lavender");
-    else if (next === "dark") setThemeState("midnight");
-    else setThemeState(next);
+    setTheme(next);
   }
 
   function setAccentId(next: AccentColorId) {
@@ -185,81 +177,60 @@ export function useAppearance() {
   return value;
 }
 
-const THEME_LABEL_KEYS: Record<
-  ThemePreviewId,
-  "theme.classic" | "theme.midnight" | "theme.lavender" | "theme.sage" | "theme.warm_sand" | "theme.ocean"
-> = {
-  classic: "theme.classic",
-  midnight: "theme.midnight",
-  lavender: "theme.lavender",
-  sage: "theme.sage",
-  warm_sand: "theme.warm_sand",
-  ocean: "theme.ocean",
-};
+const THEME_ICONS = { classic: Sun, midnight: Moon, lavender: Palette } as const;
 
-/** Compact header control + comfortable Settings cards for surface themes. */
 export function AppearanceSwitcher({ size = "compact" }: { size?: "compact" | "comfortable" }) {
-  const { theme, setTheme, resolvedTheme } = useAppearance();
+  const { resolvedTheme, setTheme } = useAppearance();
   const t = useT();
-  const selected = theme === "system" ? resolvedTheme : theme;
+  const root = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  const CurrentIcon = THEME_ICONS[resolvedTheme];
 
-  if (size === "comfortable") {
-    return (
-      <div className="mementos-theme-grid" role="radiogroup" aria-label={t("theme.colorMode")}>
+  function closeAndFocus() {
+    if (root.current) root.current.open = false;
+    trigger.current?.focus();
+  }
+
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      const selector = root.current;
+      if (selector?.open && !selector.contains(event.target as Node)) selector.open = false;
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
+
+  return (
+    <details ref={root} className={`ui-theme-selector ${size}`}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          event.currentTarget.open = false;
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && root.current?.open) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeAndFocus();
+        }
+      }}>
+      <summary ref={trigger} className="ui-theme-trigger" aria-label={t("theme.colorMode")} title={t(`theme.${resolvedTheme}`)}>
+        <CurrentIcon size={18} strokeWidth={1.8} aria-hidden="true" />
+      </summary>
+      <div className="ui-theme-menu">
         {SURFACE_ORDER.map((id) => {
-          const preview = THEME_PREVIEWS[id];
-          const label = t(THEME_LABEL_KEYS[id]);
-          const active = selected === id && theme !== "system";
+          const Icon = THEME_ICONS[id];
           return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              className={`mementos-theme-card${active ? " active" : ""}`}
-              onClick={() => setTheme(id)}
-            >
-              <span
-                className="mementos-theme-swatch"
-                style={{
-                  background: `linear-gradient(135deg, ${preview.previewBg} 0%, ${preview.previewSurface} 55%, ${preview.previewBorder} 100%)`,
-                }}
-                aria-hidden="true"
-              />
-              <span>{label}</span>
+            <button key={id} type="button" className="ui-theme-option" aria-pressed={resolvedTheme === id}
+              onClick={() => { setTheme(id); closeAndFocus(); }}>
+              <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+              <span>{t(`theme.${id}`)}</span>
+              {resolvedTheme === id && <Check size={15} aria-hidden="true" />}
             </button>
           );
         })}
       </div>
-    );
-  }
-
-  return (
-    <div className="theme-mode-switch" role="radiogroup" aria-label={t("theme.colorMode")}>
-      {SURFACE_ORDER.map((id) => {
-        const preview = THEME_PREVIEWS[id];
-        const label = t(THEME_LABEL_KEYS[id]);
-        const active = selected === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            aria-label={label}
-            title={label}
-            className={active ? "is-selected" : undefined}
-            onClick={() => setTheme(id)}
-          >
-            <span
-              className="theme-mode-swatch"
-              style={{ background: preview.previewSurface, boxShadow: `inset 0 0 0 1px ${preview.previewBorder}` }}
-              aria-hidden="true"
-            />
-          </button>
-        );
-      })}
-    </div>
+    </details>
   );
 }
 

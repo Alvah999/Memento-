@@ -29,14 +29,9 @@ export const empty = {
 } as const;
 
 export const theme = {
-  classic: "Classic",
-  midnight: "Midnight",
+  classic: "Light",
+  midnight: "Dark",
   lavender: "Lavender",
-  sage: "Sage",
-  warm_sand: "Warm Sand",
-  ocean: "Ocean",
-  system: "System",
-  light: "Light",
   language: "Language",
   colorMode: "Theme",
   accent: "Accent color",

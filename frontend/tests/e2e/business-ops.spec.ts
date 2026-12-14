@@ -822,6 +822,7 @@ test("manager edits equipment metadata and persists reservation drag, resize and
     await timeline.locator('input[type="date"]').fill(day);
     const lane = timeline.locator(".workspace-reservation-lane").filter({ hasText: assetName });
     const bar = lane.locator("[data-schedule-start]");
+    const savedBar = lane.locator("[data-schedule-start]:not([data-pending])");
     await expect(bar).toHaveAttribute("data-schedule-start", day);
     const [track, handle] = await Promise.all([lane.boundingBox(), bar.boundingBox()]);
     if (!track || !handle) throw new Error("Equipment reservation is outside the rendered timeline");
@@ -832,12 +833,12 @@ test("manager edits equipment metadata and persists reservation drag, resize and
     await page.mouse.move(x + track.width / 7, y, { steps: 4 });
     await page.mouse.up();
     const movedDay = new Date(base.getTime() + 86_400_000).toISOString().slice(0, 10);
-    await expect(bar).toHaveAttribute("data-schedule-start", movedDay);
-    const dueHandle = bar.locator('[data-date-edge="due"]');
+    await expect(savedBar).toHaveAttribute("data-schedule-start", movedDay);
+    const dueHandle = savedBar.locator('[data-date-edge="due"]');
     await dueHandle.focus();
     await dueHandle.press("ArrowRight");
     const resizedEnd = new Date(base.getTime() + 4 * 86_400_000).toISOString().slice(0, 10);
-    await expect(bar).toHaveAttribute("data-schedule-due", resizedEnd, { timeout: 20_000 });
+    await expect(savedBar).toHaveAttribute("data-schedule-due", resizedEnd, { timeout: 20_000 });
     await page.reload();
     await timeline.locator('input[type="date"]').fill(day);
     await expect(bar).toHaveAttribute("data-schedule-start", movedDay);

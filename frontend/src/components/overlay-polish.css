@@ -6,9 +6,6 @@ html[data-mementos-theme="midnight"],html[data-theme="midnight"],html.dark{
   --op-folder:#c4abf4;--op-task:#a8c9ff;--op-danger:#ffb0b0;
 }
 html[data-mementos-theme="lavender"],html[data-theme="lavender"]{--op-folder:#6b3fa0;--op-task:#3b5bb5}
-html[data-mementos-theme="sage"],html[data-theme="sage"]{--op-folder:#5a4a7a;--op-task:#2f5d8a}
-html[data-mementos-theme="warm_sand"],html[data-theme="warm_sand"]{--op-folder:#6a4a2e;--op-task:#2f5f7a}
-html[data-mementos-theme="ocean"],html[data-theme="ocean"]{--op-folder:#4a3d7a;--op-task:#1a5f8a}
 .workspace-overlay:has(> .workspace-overlay-card .op-document),
 .workspace-overlay:has(> .workspace-overlay-card .op-project-detail),
 .drawer-back:has(> .op-task-detail){
@@ -165,11 +162,10 @@ html[data-mementos-theme="ocean"],html[data-theme="ocean"]{--op-folder:#4a3d7a;-
 .pc-compose .pc-properties :is(input,select,.pc-date),
 .op-popup-fields .field>:is(input:not([type="checkbox"]),select),
 .op-task-detail .op-checklist-add>input{
-  box-sizing:border-box;width:180px;min-width:0;max-width:100%;height:34px;min-height:34px;
-  padding:4px 8px;font-size:13px;border-radius:6px;color:var(--text-primary);
+  box-sizing:border-box;width:var(--ui-select-width);min-width:0;max-width:100%;height:var(--ui-control-height);min-height:var(--ui-control-height);
 }
 .op-task-detail .op-checklist-add>button{height:34px;min-height:34px;padding-block:0}
-.op-document .wd-property-content input[type="date"],.pc-compose .pc-properties :is(.pc-date,.pc-date-input){width:140px}
+.op-document .wd-property-content input[type="date"],.pc-compose .pc-properties :is(.pc-date,.pc-date-input){width:var(--ui-date-width)}
 .op-popup-fields .field:has(>:is(input:not([type="checkbox"]),select)){
   display:grid;grid-template-columns:minmax(80px,120px) minmax(0,180px);align-items:center;gap:6px;
 }
