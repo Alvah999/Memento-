@@ -83,8 +83,9 @@ export async function supabaseRegistrationPending(): Promise<boolean> {
 
 export async function supabaseSignupMfaGate() {
   const { data } = await getSupabase().auth.getSession();
-  if (!data.session?.user.email_confirmed_at || !(await supabaseRegistrationPending())) return null;
-  const { supabaseMfaStatus, supabaseMfaStartEnroll } = await import("./mfa");
+  if (!data.session?.user.email_confirmed_at) return null;
+  const { supabaseWorkspaceMfaStatus, supabaseMfaStatus, supabaseMfaStartEnroll } = await import("./mfa");
+  if (await supabaseWorkspaceMfaStatus() || !(await supabaseRegistrationPending())) return null;
   const status = await supabaseMfaStatus();
   if (status.enrolled || status.aal === "aal2") return null;
   return { kind: "enroll" as const, status, enroll: await supabaseMfaStartEnroll() };
@@ -141,18 +142,19 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
     await recordLoginAttempt(normalizedEmail, false);
     throw mapAuthSignInError(error);
   }
+  const { ensureSessionMfa, MfaSessionPendingError, supabaseWorkspaceMfaStatus } = await import("./mfa");
+  const workspace = await supabaseWorkspaceMfaStatus();
+  if (workspace?.active && !workspace.verified) await ensureSessionMfa();
   try {
     const me = await supabaseMe();
     if (me.permissions.client) {
       throw new ApiError(403, "Workspace access is restricted to staff.", "workspace_client_excluded");
     }
     // Session MFA for all roles: enroll once / challenge to aal2 before workspace.
-    const { ensureSessionMfa } = await import("./mfa");
-    await ensureSessionMfa(me);
+    if (!workspace) await ensureSessionMfa(me);
     await recordLoginAttempt(normalizedEmail, true);
     return me;
   } catch (error) {
-    const { MfaSessionPendingError } = await import("./mfa");
     if (error instanceof MfaSessionPendingError) {
       // Keep the password session so Login can complete enroll/challenge.
       throw error;
@@ -161,11 +163,12 @@ export async function supabaseSignIn(email: string, password: string): Promise<M
       await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
       throw error;
     }
-    const signupGate = await supabaseSignupMfaGate().catch(() => null);
+    if (error instanceof ApiError && error.code === "mfa_required") throw error;
+    const signupGate = workspace ? null : await supabaseSignupMfaGate().catch(() => null);
     if (signupGate) throw new MfaSessionPendingError(signupGate, undefined, true);
     const message = await registrationGateMessage();
     await recordLoginAttempt(normalizedEmail, false);
-    await getSupabase().auth.signOut().catch(() => undefined);
+    await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
     throw new ApiError(403, message);
   }
 }

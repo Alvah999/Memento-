@@ -5,7 +5,7 @@
  */
 import { ApiError } from "../../api";
 
-export type SessionMfaElevator = () => Promise<void>;
+export type SessionMfaElevator = (fresh: boolean) => Promise<void>;
 
 let elevator: SessionMfaElevator | null = null;
 let inflight: Promise<void> | null = null;
@@ -26,13 +26,13 @@ export function isMfaRequiredError(error: unknown): boolean {
  * Prompt the registered UI to raise the session to AAL2 (enroll or challenge).
  * Concurrent callers share one in-flight elevation.
  */
-export async function elevateSessionMfa(): Promise<void> {
+export async function elevateSessionMfa(fresh = false): Promise<void> {
   if (!elevator) {
     throw new ApiError(403, "MFA шаардлагатай. Баталгаажуулаад дахин оролдоно уу.", "mfa_required");
   }
   if (!inflight) {
     inflight = Promise.resolve()
-      .then(() => elevator!())
+      .then(() => elevator!(fresh))
       .finally(() => {
         inflight = null;
       });
@@ -46,7 +46,7 @@ export async function withSessionMfa<T>(operation: () => Promise<T>): Promise<T>
     return await operation();
   } catch (error) {
     if (!isMfaRequiredError(error)) throw error;
-    await elevateSessionMfa();
+    await elevateSessionMfa(error instanceof ApiError && error.code === "fresh_mfa_required");
     return await operation();
   }
 }

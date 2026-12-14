@@ -55,6 +55,7 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/batch3_workspace_smoke.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/phase4_attendance_smoke.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/cross_brand_isolation_smoke.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/weekly_workspace_mfa_smoke.sql
 
       - name: Auth + role synthetic verification
         run: |
@@ -91,13 +92,20 @@ jobs:
             exit 1
           fi
           TOKEN=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<<"$LOGIN")
-          # rpc_me as authenticated role (VOLATILE — may seed role_permissions)
+          # A password-only Super Admin session can be identified for enrollment
+          # but must never load workspace identity.
+          GATE=$(curl -sS -X POST "$API_URL/rest/v1/rpc/rpc_workspace_mfa_status" \
+            -H "apikey: $ANON_KEY" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          python3 -c 'import json,sys; gate=json.load(sys.stdin); assert gate["active"] and not gate["verified"]' <<<"$GATE"
           ME=$(curl -sS -X POST "$API_URL/rest/v1/rpc/rpc_me" \
             -H "apikey: $ANON_KEY" \
             -H "Authorization: Bearer $TOKEN" \
             -H "Content-Type: application/json" \
             -d '{}')
-          if ! echo "$ME" | grep -q super_admin; then
+          if ! echo "$ME" | grep -q mfa_required; then
             echo "RPC_ME_FAILED=$ME"
             exit 1
           fi

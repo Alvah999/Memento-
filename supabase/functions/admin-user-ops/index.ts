@@ -60,6 +60,10 @@ Deno.serve(async (req: Request) => {
 
   const { error: assuranceError } = await userClient.rpc("require_privileged_mfa");
   if (assuranceError) return json(403, { error: "mfa_required" });
+  const { error: freshnessError } = await userClient.rpc("require_recent_workspace_mfa");
+  if (freshnessError && freshnessError.code !== "PGRST202") {
+    return json(403, { error: "fresh_mfa_required" });
+  }
 
   const { data: membership } = await admin
     .from("memberships")

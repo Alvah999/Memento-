@@ -5,6 +5,10 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL } from "./tests/e2e/env";
 export { SUPABASE_ANON_KEY, SUPABASE_URL };
 
 const skipWebServer = process.env.PLAYWRIGHT_NO_WEBSERVER === "1";
+const baseURL = new URL(process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:5173");
+if (baseURL.protocol !== "http:" || baseURL.hostname !== "127.0.0.1") {
+  throw new Error("Playwright requires an isolated loopback frontend.");
+}
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -14,7 +18,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: baseURL.origin,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -23,8 +27,8 @@ export default defineConfig({
     ? {}
     : {
         webServer: {
-          command: "npm run dev -- --host 127.0.0.1 --port 5173",
-          url: "http://127.0.0.1:5173",
+          command: `npm run dev -- --host 127.0.0.1 --port ${baseURL.port || "80"}`,
+          url: baseURL.origin,
           reuseExistingServer: true,
           timeout: 180_000,
           stdout: "pipe",

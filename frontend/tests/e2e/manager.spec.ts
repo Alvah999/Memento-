@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
-  apiLogin,
+  sessionToken,
   callRpc,
   cleanupMfa,
   expectCleanNetwork,
@@ -37,7 +37,7 @@ test("manager signs in with MFA and gets the first-stage attendance review by ro
     await expect(page.getByText("Location review", { exact: true })).toHaveCount(0);
 
     // The RPC must independently enforce the same role binding.
-    const token = await apiLogin(request, USERS.manager);
+    const token = await sessionToken(page);
     const workspace = await callRpc(request, token, "rpc_attendance_workspace");
     expect(workspace.status(), await workspace.text()).toBe(200);
     const data = (await workspace.json()) as {

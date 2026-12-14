@@ -39,6 +39,7 @@ import {
   type MfaGateNeed,
 } from "../../lib/supabase/mfa";
 import { callRpc } from "../../lib/supabase/rpc";
+import { withSessionMfa } from "../../lib/supabase/mfaAssurance";
 import { AppearanceSwitcher } from "../../appearance";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { MfaGateModal } from "../../components/MfaGateModal";
@@ -566,22 +567,20 @@ function UsersPanel({
   const [busy, setBusy] = useState(false);
 
   async function setMembership(userId: string, role: string, status: string) {
-    const { error } = await getSupabase().rpc("rpc_admin_set_membership", {
+    await callRpc("rpc_admin_set_membership", {
       p_user_id: userId,
       p_role: role,
       p_status: status,
     });
-    if (error) mapSupabaseError(error);
   }
 
   async function userAction(userId: string, action: string, confirm = "") {
-    const { error } = await getSupabase().rpc("rpc_admin_user_action", {
+    await callRpc("rpc_admin_user_action", {
       p_user_id: userId,
       p_action: action,
       p_brand_id: null,
       p_confirm: confirm,
     });
-    if (error) mapSupabaseError(error);
   }
 
   async function sendPasswordReset(userId: string) {
@@ -600,7 +599,13 @@ function UsersPanel({
       },
       body: JSON.stringify({ action: "reset_password", user_id: userId }),
     });
-    if (!res.ok) throw new Error(t("admin.resetFailed"));
+    if (!res.ok) {
+      const body = await res.json().catch(() => null) as { error?: string } | null;
+      if (body?.error === "mfa_required" || body?.error === "fresh_mfa_required") {
+        mapSupabaseError({ message: body.error });
+      }
+      throw new Error(t("admin.resetFailed"));
+    }
   }
 
   async function run(action: string, row: MemberRow) {
@@ -619,7 +624,7 @@ function UsersPanel({
       }
       if (action === "suspend") await setMembership(row.user_id, row.role, "suspended");
       if (action === "restore") await setMembership(row.user_id, row.role, "active");
-      if (action === "reset_password") await sendPasswordReset(row.user_id);
+      if (action === "reset_password") await withSessionMfa(() => sendPasswordReset(row.user_id));
       if (action === "revoke_sessions") await callRpc("rpc_admin_revoke_workspace_sessions", { p_user_id: row.user_id });
       if (action === "delete") {
         if (!window.confirm(t("admin.confirmDeactivate").replace("{email}", row.email))) return;
@@ -847,12 +852,11 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
 
   async function removeRow(id: string) {
     try {
-      const { error } = await getSupabase().rpc("rpc_admin_table_delete", {
+      await callRpc("rpc_admin_table_delete", {
         p_table: table,
         p_id: id,
         p_confirm: "DELETE",
       });
-      if (error) mapSupabaseError(error);
       toast(t("admin.toast.saved"));
       await loadRows(offset);
     } catch (error) {
@@ -868,12 +872,11 @@ function DatabasePanel({ toast, t }: { toast: (text: string, bad?: boolean) => v
       row[key] = String(value);
     });
     try {
-      const { error } = await getSupabase().rpc("rpc_admin_table_upsert", {
+      await callRpc("rpc_admin_table_upsert", {
         p_table: table,
         p_row: row,
         p_id: editing?.id ? String(editing.id) : null,
       });
-      if (error) mapSupabaseError(error);
       toast(t("admin.toast.saved"));
       setAdding(false);
       setEditing(null);
@@ -1261,8 +1264,7 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
     if (saving) return;
     setSaving(true);
     try {
-      const { error } = await getSupabase().rpc("rpc_admin_set_role_permissions", { p_matrix: matrix });
-      if (error) mapSupabaseError(error);
+      await callRpc("rpc_admin_set_role_permissions", { p_matrix: matrix });
       toast(t("admin.toast.saved"));
       await refresh();
       await load();
@@ -1277,8 +1279,7 @@ function AccessPanel({ toast, t }: { toast: (text: string, bad?: boolean) => voi
     if (saving) return;
     setSaving(true);
     try {
-      const { error } = await getSupabase().rpc("rpc_admin_reset_role_permissions");
-      if (error) mapSupabaseError(error);
+      await callRpc("rpc_admin_reset_role_permissions");
       toast(t("admin.toast.saved"));
       await refresh();
       await load();
