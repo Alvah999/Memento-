@@ -1,13 +1,13 @@
 .sa-console {
   --sa-rail: 64px;
   --sa-rail-open: 188px;
+  --text: var(--text-primary);
+  --border: var(--border-hairline);
   min-height: 100dvh;
   display: grid;
   grid-template-columns: var(--sa-rail) 1fr;
-  background:
-    radial-gradient(1200px 500px at 0% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 55%),
-    var(--bg, #f6f5f8);
-  color: var(--text, #1b1630);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
 }
 
 .sa-console.is-open {
@@ -22,8 +22,7 @@
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.75rem 0.55rem;
-  border-right: 1px solid color-mix(in srgb, var(--border, #ddd) 80%, transparent);
-  background: color-mix(in srgb, var(--surface, #fff) 92%, transparent);
+  background: var(--bg-panel);
   backdrop-filter: blur(10px);
   z-index: 5;
 }
@@ -136,10 +135,9 @@
 }
 
 .sa-stat {
-  border: 1px solid color-mix(in srgb, var(--border, #ddd) 85%, transparent);
-  border-radius: 14px;
+  border-radius: var(--ui-card-radius);
   padding: 0.7rem 0.75rem;
-  background: color-mix(in srgb, var(--surface, #fff) 94%, transparent);
+  background: var(--bg-surface);
 }
 
 .sa-stat strong {
@@ -150,7 +148,7 @@
 
 .sa-stat span {
   font-size: 0.7rem;
-  opacity: 0.65;
+  color: var(--text-secondary);
 }
 
 .sa-settings-stack {
@@ -160,9 +158,8 @@
 
 .sa-table-wrap {
   overflow: auto;
-  border: 1px solid color-mix(in srgb, var(--border, #ddd) 85%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--surface, #fff) 96%, transparent);
+  border-radius: var(--ui-panel-radius);
+  background: var(--bg-surface);
 }
 
 .sa-table {
@@ -183,7 +180,7 @@
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  opacity: 0.62;
+  color: var(--text-secondary);
   font-weight: 600;
 }
 

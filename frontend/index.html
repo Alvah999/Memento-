@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="mn">
+<html lang="mn" data-mementos-theme="classic" data-theme="classic">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#7955BD" />
+    <meta name="theme-color" content="#F4F5F7" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="MEMENTOS" />
@@ -16,45 +16,28 @@
       (function () {
         try {
           var root = document.documentElement;
-          var raw = localStorage.getItem("mementos.appearance.theme") || "lavender";
-          var map = {
-            white: "classic", pink: "warm_sand", purple: "lavender", dark: "midnight",
-            light: "lavender", pure_white: "classic", memento_light: "lavender"
-          };
-          var theme = map[raw] || raw;
-          var surfaces = ["classic", "lavender", "sage", "warm_sand", "ocean", "midnight"];
-          var resolved = "lavender";
-          if (surfaces.indexOf(theme) >= 0) resolved = theme;
-          else if (theme === "system") {
-            resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "midnight" : "lavender";
+          var raw = localStorage.getItem("mementos.appearance.theme");
+          var resolved = "classic";
+          if (raw === "midnight" || raw === "dark" ||
+              (raw === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+            resolved = "midnight";
+          } else if (raw === "lavender" || raw === "purple" || raw === "memento_light") {
+            resolved = "lavender";
           }
-          var dark = resolved === "midnight";
           root.dataset.mementosTheme = resolved;
           root.dataset.theme = resolved;
-          root.classList.toggle("dark", dark);
+          root.classList.toggle("dark", resolved === "midnight");
+          var canvases = { classic: "#F4F5F7", midnight: "#15161A", lavender: "#EEEAF5" };
+          document.querySelector('meta[name="theme-color"]').content = canvases[resolved];
 
-          var accents = {
-            lavender: { a: "#7955BD", h: "#6845A8", fg: "#FFFFFF", softL: "#EEE7FA", softD: "rgba(139,108,232,.22)" },
-            iris: { a: "#545AE8", h: "#4349D6", fg: "#FFFFFF", softL: "#ECEEFE", softD: "rgba(94,100,236,.22)" },
-            sage: { a: "#188664", h: "#136E52", fg: "#FFFFFF", softL: "#E8F6F1", softD: "rgba(34,154,116,.22)" },
-            amber: { a: "#C46E13", h: "#A95C0E", fg: "#FFFFFF", softL: "#FBF2E6", softD: "rgba(217,123,24,.22)" },
-            rose: { a: "#CF3A63", h: "#B52D53", fg: "#FFFFFF", softL: "#FCECF1", softD: "rgba(223,72,114,.22)" },
-            slate: { a: "#3F485E", h: "#2E3648", fg: "#FFFFFF", softL: "#EEF0F4", softD: "rgba(148,163,184,.22)" }
-          };
-          var accentId = localStorage.getItem("mementos.appearance.accentId") || "lavender";
-          var p = accents[accentId] || accents.lavender;
-          var soft = dark ? p.softD : p.softL;
+          var accentId = localStorage.getItem("mementos.appearance.accentId");
+          var ids = ["lavender", "iris", "sage", "amber", "rose", "slate"];
+          if (ids.indexOf(accentId) < 0) {
+            var legacy = (localStorage.getItem("mementos.appearance.accent") || "").toUpperCase();
+            var legacyColors = ["#7955BD", "#545AE8", "#188664", "#C46E13", "#CF3A63", "#3F485E"];
+            accentId = ids[legacyColors.indexOf(legacy)] || "lavender";
+          }
           root.dataset.accent = accentId;
-          root.style.setProperty("--accent", p.a);
-          root.style.setProperty("--accent-hover", p.h);
-          root.style.setProperty("--accent-soft", soft);
-          root.style.setProperty("--accent-fg", p.fg);
-          root.style.setProperty("--purple", p.a);
-          root.style.setProperty("--purple-deep", p.h);
-          root.style.setProperty("--purple-light", soft);
-          root.style.setProperty("--logo-plate", dark ? "#F4F4F8" : "#141414");
-          root.style.setProperty("--logo-mark", dark ? "#141414" : "#FFFFFF");
-          root.style.setProperty("--logo-container-bg", "color-mix(in srgb, " + p.a + " 15%, transparent)");
         } catch (e) {}
       })();
     </script>

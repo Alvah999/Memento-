@@ -20,11 +20,11 @@ async function capturePopup(page: Page, popup: Locator, name: string, testInfo: 
     root.dataset.theme = themeId;
     root.classList.toggle("dark", themeId === "midnight");
   }, theme);
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
     expect(await popup.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     if (process.env.E2E_POPUP_SCREENSHOTS === "1") {
-      for (const theme of ["classic", "midnight", "lavender", "sage", "warm_sand", "ocean"]) {
+      for (const theme of ["classic", "midnight", "lavender"]) {
         await applyTheme(theme);
         await popup.screenshot({ path: testInfo.outputPath(`${name}-${viewport.width}-${theme}.png`), animations: "disabled" });
       }
@@ -34,10 +34,9 @@ async function capturePopup(page: Page, popup: Locator, name: string, testInfo: 
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-async function expectCompact(control: Locator) {
+async function expectCompact(control: Locator, width = 170) {
   const box = await control.boundingBox();
-  expect(box?.width).toBeGreaterThanOrEqual(139);
-  expect(box?.width).toBeLessThanOrEqual(181);
+  expect(box?.width).toBeCloseTo(width, 0);
   expect(box?.height).toBeGreaterThanOrEqual(32);
   expect(box?.height).toBeLessThanOrEqual(34);
 }
@@ -81,7 +80,7 @@ test("overlay popups have compact, directly visible properties", async ({ page }
     await expect(taskCreate.locator(".op-type-mark")).toBeVisible();
     await expect(taskCreate.locator(".workspace-overlay-close")).toBeVisible();
     await expectCompact(taskCreate.getByLabel(locale === "mn" ? "Давталт" : "Recurrence"));
-    await expectCompact(taskCreate.getByLabel(locale === "mn" ? "Цаг" : "Estimated hours"));
+    await expectCompact(taskCreate.getByLabel(locale === "mn" ? "Цаг" : "Estimated hours"), 120);
     await capturePopup(page, taskCreate, "task-create", testInfo);
     await taskCreate.locator(".workspace-overlay-close").click();
     await expect(taskCreate).toBeHidden({ timeout: 5_000 });

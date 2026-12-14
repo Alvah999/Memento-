@@ -5,7 +5,7 @@
   --gr-cream: #f5e6c8;
   --gr-purple: var(--purple, #7046e8);
   --gr-surface: var(--white, #ffffff);
-  --gr-mist: var(--purple-mist, #f8f6ff);
+  --gr-mist: var(--bg-surface-subtle);
   --gr-line: var(--line, #efecf7);
   display: grid;
   grid-template-columns: minmax(240px, 300px) 1fr;
@@ -80,9 +80,10 @@
 .gr-drop.is-dragover,
 .gr-drop:focus-visible {
   border-color: var(--gr-purple);
-  background: #f3efff;
-  outline: none;
+  background: var(--bg-surface-hover);
 }
+
+.gr-drop:focus-visible { outline: 2px solid var(--gr-purple); outline-offset: 2px; }
 
 .gr-drop-icon {
   width: 42px;
@@ -92,7 +93,7 @@
   align-items: center;
   justify-content: center;
   color: var(--gr-purple);
-  background: #fff;
+  background: var(--gr-surface);
   border: 1px solid var(--gr-line);
 }
 
@@ -121,8 +122,8 @@
 }
 
 .gr-queue-item.is-active {
-  border-color: #eae4fc;
-  background: #f3efff;
+  border-color: var(--gr-line);
+  background: var(--accent-soft);
 }
 
 .gr-queue-select {
@@ -192,9 +193,7 @@
   cursor: grabbing;
 }
 
-.gr-stage:focus-visible {
-  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--gr-purple);
-}
+.gr-stage:focus-visible { outline: 2px solid var(--gr-purple); outline-offset: 2px; }
 
 .gr-arena-footer {
   display: flex;

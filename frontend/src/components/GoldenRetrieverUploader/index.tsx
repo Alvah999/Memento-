@@ -588,8 +588,8 @@ export function GoldenRetrieverUploader({ onUploaded, onError, onToast, projectI
           onPointerCancel={() => setDragging(false)}
           onKeyDown={onStageKeyDown}
         >
-          <rect width={STAGE.w} height={STAGE.h} rx="16" fill="#FFFFFF" />
-          <rect x="12" y="12" width={STAGE.w - 24} height={STAGE.h - 24} rx="14" fill="#F8F6FF" stroke="#EFECF7" />
+          <rect width={STAGE.w} height={STAGE.h} rx="16" fill="var(--gr-surface)" />
+          <rect x="12" y="12" width={STAGE.w - 24} height={STAGE.h - 24} rx="14" fill="var(--gr-mist)" stroke="var(--gr-line)" />
 
           {rig && !rigFailed ? <foreignObject x={165} y={124} width={190} height={195} aria-hidden="true">
             <rig.Renderer asset={rig.asset} pose={mood} lookX={look.x} lookY={look.y} progress={progress}
