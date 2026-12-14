@@ -75,28 +75,30 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [pendingMe, setPendingMe] = useState<Me | null>(null);
   const [pendingRecoveryPassword, setPendingRecoveryPassword] = useState<string | null>(null);
   useEffect(() => {
-    if (me && mode === "login" && !isPasswordRecoveryPending()) {
+    // Only auto-enter workspace after post-approve hydrate — never during password MFA step-up.
+    if (me && mode === "login" && !isPasswordRecoveryPending() && !mfaGate && !pendingMe) {
       navigate("/", { replace: true });
     }
-  }, [me, mode, navigate]);
+  }, [me, mode, navigate, mfaGate, pendingMe]);
 
   useEffect(() => {
-    if (mode !== "login" || me || isPasswordRecoveryPending()) return;
+    if (mode !== "login" || me || isPasswordRecoveryPending() || mfaGate || pendingMe) return;
     let cancelled = false;
     // Confirmed session: show pending wait, then hydrate after Super Admin approve.
     const syncSession = async () => {
-      if (isPasswordRecoveryPending()) return;
+      if (isPasswordRecoveryPending() || mfaGate || pendingMe) return;
       const signup = await prepareSignupMfa().catch(() => null);
       if (cancelled || isPasswordRecoveryPending()) return;
       if (signup?.kind === "pending") {
         setMessage(t("auth.pendingApproval"));
         return;
       }
-      setMessage("");
       const client = tryGetSupabase();
       if (!client) return;
       const { data } = await client.auth.getSession();
       if (cancelled || !data.session) return;
+      // Approved retained session: clear pending copy and hydrate Guard via / .
+      setMessage("");
       await refresh().catch(() => undefined);
     };
     void syncSession();
@@ -107,7 +109,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [mode, me, t, refresh]);
+  }, [mode, me, t, refresh, mfaGate, pendingMe]);
 
   useEffect(() => {
     // Keep forgot/recovery panels until the user navigates away.
