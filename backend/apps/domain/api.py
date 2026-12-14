@@ -63,6 +63,7 @@ from .models import (
     ClientFeedback,
     Comment,
     Conversation,
+    ConversationParticipant,
     DeliverableSubmission,
     DeliverableSubmissionAttachment,
     Department,
@@ -1527,40 +1528,154 @@ class AttachmentDetailView(APIView):
         return Response({"ok": True})
 
 
+def _chat_id(value):
+    try:
+        return UUID(str(value))
+    except (ValueError, TypeError):
+        raise ApiError(400, "validation", "Чатын мэдээлэл буруу.")
+
+
+def _chat_participants(membership, brand):
+    candidates = Membership.objects.filter(
+        organization=membership.organization, status="active", role__in=INTERNAL,
+    ).filter(
+        Q(role__in=("super_admin", "ceo"))
+        | Q(role="manager", user_id=brand.primary_manager_id)
+        | Q(role="manager", user_id__in=BrandMember.objects.filter(brand=brand).values("user_id"))
+        | Q(role="employee", user_id__in=ProjectMember.objects.filter(project__brand=brand).values("user_id"))
+    )
+    return candidates.select_related("user")
+
+
+def _conversation_qs(membership):
+    return Conversation.objects.filter(
+        Q(project__in=project_detail_qs(membership))
+        | Q(brand__in=brand_qs(membership), participants__user_id=membership.user_id)
+    ).select_related("project__brand", "brand")
+
+
+def _chat_summary(conversation, user):
+    project = conversation.project
+    last = conversation.messages.prefetch_related("attachment_links__attachment").order_by("-created_at", "-id").first()
+    cursor = conversation.cursors.filter(user=user).first()
+    unread = conversation.messages.exclude(sender=user)
+    if cursor and cursor.last_read_at:
+        unread = unread.filter(created_at__gt=cursor.last_read_at)
+    preview = last.body.strip() if last else ""
+    if last and not preview:
+        names = [link.attachment.name for link in _live_attachment_links(last.attachment_links.all())]
+        preview = names[0] if len(names) == 1 else ("файл илгээлээ" if names else "")
+    return {
+        "id": str(conversation.id),
+        "kind": conversation.kind,
+        "title": conversation.title,
+        "brand_id": str(conversation.brand_id or project.brand_id),
+        "project": {"id": str(project.id), "name": project.name, "brand": project.brand.name} if project else None,
+        "read_only": _chat_read_only(conversation),
+        "last_message": preview,
+        "unread": unread.count(),
+    }
+
+
+def _chat_read_only(conversation):
+    project = conversation.project
+    # Private chat writes are enabled with the shared message and attachment contract.
+    return project is None or project.archived or project.status == "done"
+
+
+def _validate_chat_users(membership, brand, values):
+    if not isinstance(values, list) or len(values) > 100:
+        raise ApiError(400, "validation", "Чатын оролцогчид буруу.")
+    ids = {_chat_id(value) for value in values}
+    ids.add(membership.user_id)
+    if set(_chat_participants(membership, brand).filter(user_id__in=ids).values_list("user_id", flat=True)) != ids:
+        raise ApiError(404, "not_found", "Чатын оролцогч олдсонгүй.")
+    return ids
+
+
 class ChatListView(APIView):
     @guard
     def get(self, request):
         membership = membership_for(request.user)
         require_roles(membership, INTERNAL)
-        rows = []
-        conversations = Conversation.objects.filter(project__in=project_detail_qs(membership)).select_related("project__brand")
-        for conversation in conversations:
-            last = conversation.messages.prefetch_related("attachment_links__attachment").order_by("-created_at").first()
-            cursor = ReadCursor.objects.filter(conversation=conversation, user=request.user).first()
-            unread = conversation.messages.exclude(sender=request.user)
-            if cursor and cursor.last_read_at:
-                unread = unread.filter(created_at__gt=cursor.last_read_at)
-            last_message = ""
-            if last:
-                if last.body.strip():
-                    last_message = last.body
-                else:
-                    names = [link.attachment.name for link in _live_attachment_links(last.attachment_links.all())]
-                    last_message = names[0] if len(names) == 1 else ("файл илгээлээ" if names else "")
-            rows.append(
-                {
-                    "id": str(conversation.id),
-                    "project": {
-                        "id": str(conversation.project_id),
-                        "name": conversation.project.name,
-                        "brand": conversation.project.brand.name,
-                    },
-                    "read_only": conversation.project.archived or conversation.project.status == "done",
-                    "last_message": last_message,
-                    "unread": unread.count(),
-                }
-            )
+        rows = [_chat_summary(conversation, request.user) for conversation in _conversation_qs(membership)]
         return Response(page(rows))
+
+    @guard
+    def post(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        kind, title = request.data.get("kind"), request.data.get("title", "")
+        if kind not in ("direct", "group") or not isinstance(title, str):
+            raise ApiError(400, "validation", "Чатын мэдээлэл буруу.")
+        title = title.strip()
+        brand = brand_qs(membership).filter(pk=_chat_id(request.data.get("brand_id"))).first()
+        if brand is None:
+            raise ApiError(404, "not_found", "Брэнд олдсонгүй.")
+        with transaction.atomic():
+            ids = _validate_chat_users(membership, brand, request.data.get("participant_ids"))
+            if kind == "direct" and len(ids) == 2 and not title:
+                key = ":".join([str(membership.organization_id), *sorted(map(str, ids))])
+                conversation, created = Conversation.objects.get_or_create(kind=kind, direct_key=key, defaults={"brand": brand})
+                if not created:
+                    conversation = _conversation(membership, conversation.pk)
+                    _validate_chat_users(membership, conversation.brand, list(ids))
+            elif kind == "group" and len(ids) >= 2 and 0 < len(title) <= 120:
+                conversation = Conversation.objects.create(kind=kind, brand=brand, title=title)
+                created = True
+            else:
+                raise ApiError(400, "validation", "Чатын мэдээлэл буруу.")
+            if created:
+                ConversationParticipant.objects.bulk_create([
+                    ConversationParticipant(conversation=conversation, user_id=user_id, manages_group=kind == "group" and user_id == request.user.id)
+                    for user_id in ids
+                ])
+        return Response(_chat_summary(conversation, request.user), status=201 if created else 200)
+
+
+class ChatCandidatesView(APIView):
+    @guard
+    def get(self, request):
+        membership = membership_for(request.user)
+        require_roles(membership, INTERNAL)
+        brand = brand_qs(membership).filter(pk=_chat_id(request.GET.get("brand_id"))).first()
+        if brand is None:
+            raise ApiError(404, "not_found", "Брэнд олдсонгүй.")
+        return Response(page([
+            {"id": str(row.user_id), "name": row.user.full_name}
+            for row in _chat_participants(membership, brand).exclude(user=request.user).order_by("user__first_name", "user_id")
+        ]))
+
+
+class ChatParticipantsView(APIView):
+    @guard
+    def get(self, request, chat_id):
+        membership = membership_for(request.user)
+        conversation = _conversation(membership, chat_id)
+        if conversation.project_id:
+            raise ApiError(404, "not_found", "Чат олдсонгүй.")
+        eligible = _chat_participants(membership, conversation.brand).values("user_id")
+        return Response(page([
+            {"id": str(row.user_id), "name": row.user.full_name, "manages_group": row.manages_group}
+            for row in conversation.participants.filter(user_id__in=eligible).select_related("user").order_by("joined_at", "user_id")
+        ]))
+
+    @guard
+    def put(self, request, chat_id):
+        membership = membership_for(request.user)
+        with transaction.atomic():
+            conversation = _conversation(membership, chat_id, lock=True)
+            if conversation.kind != "group" or not conversation.participants.filter(user=request.user, manages_group=True).exists():
+                raise ApiError(403, "forbidden", "Чатын оролцогчдыг өөрчлөх эрхгүй.")
+            ids = _validate_chat_users(membership, conversation.brand, request.data.get("participant_ids"))
+            removed = conversation.participants.exclude(user_id__in=ids)
+            conversation.cursors.filter(user_id__in=removed.values("user_id")).delete()
+            removed.delete()
+            existing = set(conversation.participants.values_list("user_id", flat=True))
+            ConversationParticipant.objects.bulk_create([
+                ConversationParticipant(conversation=conversation, user_id=user_id) for user_id in ids - existing
+            ])
+        return Response({"ok": True})
 
 
 class ChatMessageView(APIView):
@@ -1589,13 +1704,13 @@ class ChatMessageView(APIView):
                     ],
                 }
             )
-        return Response({"id": str(conversation.id), "read_only": conversation.project.archived or conversation.project.status == "done", "messages": messages})
+        return Response({"id": str(conversation.id), "read_only": _chat_read_only(conversation), "messages": messages})
 
     @guard
     def post(self, request, chat_id):
         membership = membership_for(request.user)
         conversation = _conversation(membership, chat_id)
-        if conversation.project.archived or conversation.project.status == "done":
+        if _chat_read_only(conversation):
             raise ApiError(422, "read_only", "Дууссан төслийн чат зөвхөн уншина.")
         body = (request.data.get("body") or "").strip()
         attachment_ids = request.data.get("attachment_ids") or []
@@ -1711,9 +1826,12 @@ class ChatReadView(APIView):
         return Response({"ok": True})
 
 
-def _conversation(membership, chat_id):
+def _conversation(membership, chat_id, lock=False):
     require_roles(membership, INTERNAL)
-    conversation = Conversation.objects.filter(id=chat_id, project__in=project_detail_qs(membership)).select_related("project").first()
+    queryset = _conversation_qs(membership).filter(id=chat_id)
+    if lock:
+        queryset = queryset.select_for_update(of=("self",))
+    conversation = queryset.first()
     if conversation is None:
         raise ApiError(404, "not_found", "Чат олдсонгүй.")
     return conversation
@@ -1793,12 +1911,24 @@ def _visible_calendar_event(membership, event_id):
     return event
 
 
+def _require_calendar_event_mutate(membership, event):
+    """Project-less org events: only organizer or SA/CEO may mutate/delete."""
+    if event.project_id is not None:
+        return
+    if membership.role in {"super_admin", "ceo"}:
+        return
+    if event.organizer_id == membership.user_id:
+        return
+    raise ApiError(403, "forbidden", "Энэ үйл явдлыг засах эрхгүй.")
+
+
 class EventDetailView(APIView):
     @guard
     def patch(self, request, event_id):
         membership = membership_for(request.user)
         require_permission(membership, "calendar.update")
         event = _visible_calendar_event(membership, event_id)
+        _require_calendar_event_mutate(membership, event)
         if "title" in request.data:
             title = (request.data.get("title") or "").strip()
             if not title:
@@ -1845,6 +1975,7 @@ class EventDetailView(APIView):
         membership = membership_for(request.user)
         require_permission(membership, "calendar.update")
         event = _visible_calendar_event(membership, event_id)
+        _require_calendar_event_mutate(membership, event)
         audit(membership, "calendar.delete", "calendar_event", event.id, event.title)
         event.delete()
         return Response({"id": str(event_id), "deleted": True})

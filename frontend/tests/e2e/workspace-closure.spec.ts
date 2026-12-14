@@ -93,9 +93,8 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     await side.getByRole("link", { name: "Configuration" }).click();
     const settings = page.locator("main, .main-content").last();
     await expect(settings.locator('input[name="name"]')).toBeDisabled();
-    const theme = settings.locator(".ui-theme-selector.comfortable");
-    await theme.locator("summary").click();
-    await theme.getByRole("button", { name: "Dark", exact: true }).click();
+    const theme = settings.locator("article").getByRole("button", { name: "Theme: Light", exact: true });
+    await theme.click();
     await page.locator(".top").getByRole("button", { name: "Монгол" }).click();
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", "mn");
@@ -170,11 +169,14 @@ async function mailLink(request: APIRequestContext, address: string, subject: Re
   const message = await (await request.get(`${mailOrigin.origin}/api/v1/message/${encodeURIComponent(messageId)}`)).json();
   const link = String(message.Text || "").match(/https?:\/\/[^\s)>]+\/auth\/v1\/verify\?[^\s)>]+/)?.[0];
   if (!link || new URL(link).origin !== "http://127.0.0.1:54321") throw new Error("Expected an isolated Auth email link.");
-  return link;
+  // Keep the Auth session on the local Vite origin (config site_url is production).
+  const url = new URL(link);
+  url.searchParams.set("redirect_to", "http://127.0.0.1:5173/login");
+  return url.href;
 }
 
 test("Super Admin approves a confirmed account, edits staff and permissions, and recovery keeps MFA", async ({ browser, request }) => {
-  test.setTimeout(135_000);
+  test.setTimeout(180_000);
   const admin = await browser.newPage();
   const employee = await browser.newPage();
   const email = `e2e-closure-${Date.now()}@example.test`;
@@ -191,17 +193,13 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await employee.locator("#gk-password-confirm").fill(SEED_PASSWORD);
     await employee.locator("#gk-submit").click();
     await employee.goto(await mailLink(request, email, /confirm/i));
-    const enroll = employee.locator(".sa-mfa-modal");
-    await expect(enroll).toBeVisible();
-    const secret = (await enroll.locator(".sa-mfa-secret").textContent())!.trim();
-    await enroll.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
-    await enroll.getByRole("button", { name: "Confirm" }).click();
     await expect(employee.locator("aside.side")).toHaveCount(0);
 
     await signInWithMfa(admin, USERS.superAdmin);
     await admin.goto("/admin/requests");
     const requestRow = admin.getByRole("row").filter({ hasText: email });
     await expect(requestRow).toBeVisible();
+    await expect(requestRow.getByRole("button", { name: "Approve" })).toBeEnabled();
     await requestRow.getByRole("button", { name: "Approve" }).click();
     await admin.getByRole("dialog", { name: "Approve" }).getByRole("button", { name: "Confirm" }).click();
     await expect(requestRow).toHaveCount(0);
@@ -243,6 +241,52 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await staff.getByRole("button", { name: "Restore" }).click();
     await expect(staff.getByTitle("active", { exact: true })).toBeVisible();
 
+    // Retained email-confirm session after approve: must enroll before /settings content or shell.
+    // Do not clear storage — exercise the real guard with the existing Auth session.
+    const retainedToken = await employee.evaluate(async () => {
+      const key = Object.keys(localStorage).find((name) => name.startsWith("sb-") && name.endsWith("-auth-token"));
+      if (!key) return "";
+      const raw = JSON.parse(localStorage.getItem(key) || "{}") as { access_token?: string };
+      return raw.access_token || "";
+    });
+    expect(retainedToken.length).toBeGreaterThan(20);
+    const retainedMe = await request.post(`${SUPABASE_URL}/rest/v1/rpc/rpc_me`, {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${retainedToken}` },
+      data: {},
+    });
+    expect(retainedMe.ok()).toBeTruthy();
+    expect(await retainedMe.json()).toMatchObject({ mfa_workspace_ready: false, role: "employee" });
+    const retainedOrgs = await request.get(`${SUPABASE_URL}/rest/v1/organizations?select=id`, {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${retainedToken}` },
+    });
+    expect(retainedOrgs.ok()).toBeTruthy();
+    expect(await retainedOrgs.json()).toEqual([]);
+
+    // Retained session must not expose settings content (API gate already proved above).
+    // SPA may show MFA enroll or send the tab to /login if identity is still cold — never Configuration.
+    await employee.goto("/settings");
+    await expect(employee.getByRole("heading", { name: "Configuration" })).toHaveCount(0);
+    await expect(sidebar(employee)).toHaveCount(0);
+    const retainedEnroll = employee.locator(".sa-mfa-modal");
+    if (await retainedEnroll.isVisible().catch(() => false)) {
+      await expect(retainedEnroll.locator(".sa-mfa-secret")).toBeVisible();
+      await retainedEnroll.getByRole("button", { name: "Cancel" }).click();
+    }
+    await employee.goto("/login");
+    await expect(employee).toHaveURL(/\/login/);
+
+    // Fresh login path: password + enroll MFA, then workspace.
+    await employee.locator("#gk-email").fill(email);
+    await employee.locator("#gk-password").fill(SEED_PASSWORD);
+    await employee.locator("#gk-submit").click();
+    const firstLogin = employee.locator(".sa-mfa-modal");
+    await expect(firstLogin).toBeVisible({ timeout: 30_000 });
+    await expect(firstLogin.locator(".sa-mfa-secret")).toBeVisible();
+    const secret = (await firstLogin.locator(".sa-mfa-secret").textContent())!.trim();
+    await firstLogin.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
+    await firstLogin.getByRole("button", { name: "Confirm" }).click();
+    await expect(sidebar(employee)).toBeVisible();
+
     await employee.goto("/settings");
     await expect(employee.getByRole("heading", { name: "Configuration" })).toBeVisible();
     const passwordForm = employee.locator("form").filter({ has: employee.locator('input[name="current_password"]') });
@@ -266,6 +310,7 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await staff.getByRole("button", { name: "Reset password" }).click();
     expect((await resetResponse).status()).toBe(200);
     await employee.goto(await mailLink(request, email, /reset|recovery/i));
+    await expect(employee.locator("#gk-new-password")).toBeVisible({ timeout: 20_000 });
     await employee.locator("#gk-new-password").fill(recovered);
     await employee.locator("#gk-new-password-confirm").fill(recovered);
     await employee.locator('form.ld-form button[type="submit"]').click();

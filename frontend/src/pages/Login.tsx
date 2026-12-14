@@ -30,7 +30,7 @@ import {
 import { MfaGateModal } from "../components/MfaGateModal";
 import { useApp } from "../App";
 import { useT } from "../lib/i18n";
-import { type Me } from "../api";
+import { ApiError, type Me } from "../api";
 
 type AuthMode = "login" | "register" | "forgot" | "recovery";
 type DoorTone = "idle" | "focused" | "typing" | "busy" | "error" | "success";
@@ -50,7 +50,6 @@ function readFormString(form: FormData, key: string): string {
 
 function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const routeMode = useRouteAuthMode();
-  const resumeSignup = new URLSearchParams(useLocation().search).get("mode") === "signup-mfa";
   const [mode, setMode] = useState<AuthMode>(() =>
     isPasswordRecoveryPending() ? "recovery" : forcedMode || routeMode,
   );
@@ -75,27 +74,22 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [mfaCode, setMfaCode] = useState("");
   const [pendingMe, setPendingMe] = useState<Me | null>(null);
   const [pendingRecoveryPassword, setPendingRecoveryPassword] = useState<string | null>(null);
-  const [signupMfa, setSignupMfa] = useState(false);
-
   useEffect(() => {
-    if (!resumeSignup || isPasswordRecoveryPending()) return;
+    if (mode !== "login" || me || isPasswordRecoveryPending()) return;
     let cancelled = false;
-    // Defer until auth has consumed the email confirmation callback.
+    // Confirmed-but-pending applicants: show approval wait (no MFA until approved).
     const timer = window.setTimeout(() => {
-      void prepareSignupMfa().then((gate) => {
-        if (!cancelled && gate) {
-          setSignupMfa(true);
-          setMfaGate(gate);
-        }
-      }).catch((error: unknown) => {
-        if (!cancelled) setError(error instanceof Error ? error.message : String(error));
-      });
+      if (isPasswordRecoveryPending()) return;
+      void prepareSignupMfa().then((signup) => {
+        if (cancelled || isPasswordRecoveryPending() || !signup) return;
+        if (signup.kind === "pending") setMessage(t("auth.pendingApproval"));
+      }).catch(() => undefined);
     }, 0);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [resumeSignup]);
+  }, [mode, me, t]);
 
   useEffect(() => {
     // Keep forgot/recovery panels until the user navigates away.
@@ -214,13 +208,18 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       if (err instanceof MfaSessionPendingError) {
         // Password accepted; complete enroll/challenge before workspace entry.
         setPendingMe(err.me || null);
-        setSignupMfa(err.signup);
         setMfaGate(err.gate);
         setMfaCode("");
         setBusy(false);
         return;
       }
-      setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+      if (err instanceof ApiError && err.code === "registration_pending") {
+        setMessage(t("auth.pendingApproval"));
+      } else if (err instanceof ApiError && err.code === "signup_mfa_unavailable") {
+        setError(t("auth.signupMfaRetry"));
+      } else {
+        setError(err instanceof Error ? err.message : t("auth.loginFailed"));
+      }
       setBusy(false);
     }
   }
@@ -252,12 +251,6 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       }
       setMfaGate(null);
       setMfaCode("");
-      if (signupMfa) {
-        setSignupMfa(false);
-        setMessage(t("auth.pendingApproval"));
-        setBusy(false);
-        return;
-      }
       if (pendingRecoveryPassword !== null) {
         setPendingRecoveryPassword(null);
         await finishPasswordRecovery(pendingRecoveryPassword);
@@ -284,7 +277,6 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       setPendingRecoveryPassword(null);
       return;
     }
-    setSignupMfa(false);
     setPendingMe(null);
     await signOut().catch(() => undefined);
     setBusy(false);
@@ -324,14 +316,12 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
         password: nextPassword,
         password_confirm: confirm,
       });
-      const gate = await prepareSignupMfa();
-      if (gate) {
-        setSignupMfa(true);
-        setMfaGate(gate);
-        return;
-      }
       // Approval message only — do not play door-unlock / login success animation.
-      setMessage(result.message || t("auth.pendingApproval"));
+      if (result.emailConfirmationRequired) setMessage(t("auth.confirmEmail"));
+      else {
+        const signup = await prepareSignupMfa().catch(() => null);
+        setMessage(signup?.kind === "pending" ? t("auth.pendingApproval") : result.message);
+      }
       setUnlocked(false);
     } catch (err) {
       setError(authCatchMessage(err, "auth.registerFailed"));
@@ -500,7 +490,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
             </div>
           </div>
 
-          {error ? <p id="auth-error" role="alert" className="ld-error">{error}</p> : null}
+          {error && !mfaGate ? <p id="auth-error" role="alert" className="ld-error">{error}</p> : null}
           {message ? <p role="status" className="ld-success">{message}</p> : null}
 
           <button id="gk-submit" type="submit" className="ld-submit" disabled={busy}>
@@ -733,6 +723,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
           gate={mfaGate}
           code={mfaCode}
           busy={busy}
+          error={error}
           title={mfaGate.kind === "enroll" ? t("auth.mfaEnrollTitle") : t("auth.mfaChallengeTitle")}
           enrollHint={t("auth.mfaEnrollHint")}
           challengeHint={t("auth.mfaChallengeHint")}

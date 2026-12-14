@@ -168,6 +168,10 @@ class ConversationAdmin(admin.ModelAdmin):
     list_display = ("id", "project")
     search_fields = ("project__name",)
     autocomplete_fields = ("project",)
+    fields = ("project",)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(kind="project")
 
 
 @admin.register(models.Message)
@@ -176,11 +180,27 @@ class MessageAdmin(admin.ModelAdmin):
     search_fields = ("body", "sender__email")
     autocomplete_fields = ("conversation", "sender")
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(conversation__kind="project")
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "conversation":
+            kwargs["queryset"] = models.Conversation.objects.filter(kind="project")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
 
 @admin.register(models.ReadCursor)
 class ReadCursorAdmin(admin.ModelAdmin):
     list_display = ("conversation", "user", "last_read_at")
     autocomplete_fields = ("conversation", "user")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(conversation__kind="project")
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "conversation":
+            kwargs["queryset"] = models.Conversation.objects.filter(kind="project")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
 @admin.register(models.CalendarEvent)

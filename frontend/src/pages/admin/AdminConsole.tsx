@@ -92,7 +92,7 @@ export function AdminConsole() {
         setBoard({ pending_registrations: [], members: [], recent_login_attempts: [] });
         return;
       }
-      const { data, error } = await getSupabase().rpc("rpc_admin_control_board");
+      const { data, error } = await getSupabase().rpc("rpc_admin_control_board_with_enrollment");
       if (error) mapSupabaseError(error);
       setBoard((data as Board) || { pending_registrations: [], members: [], recent_login_attempts: [] });
     } catch (error) {
@@ -334,6 +334,17 @@ function RequestsPanel({
   async function runWithMfa(action: () => Promise<void>) {
     setBusy(true);
     try {
+      // Routine approval uses 7-day session assurance — no MFA modal when trust is valid.
+      const { sessionAssuranceOk } = await import("../../lib/supabase/deviceTrust");
+      if (await sessionAssuranceOk().catch(() => false)) {
+        await action();
+        return;
+      }
+      const status = await (await import("../../lib/supabase/mfa")).supabaseMfaStatus();
+      if (status.aal === "aal2") {
+        await action();
+        return;
+      }
       const gate = await supabaseMfaPrepareGate();
       if (gate.kind === "ready") {
         await action();
@@ -471,7 +482,7 @@ function RequestsPanel({
                 </select>
               )}
               <div className="sa-modal-actions">
-                <button type="button" className="btn" disabled={busy} onClick={() => void approve(openRow)}>
+                <button type="button" className="btn" disabled={busy || openRow.enrollment === "email_pending"} onClick={() => void approve(openRow)}>
                   {t("admin.confirm")}
                 </button>
                 <button type="button" className="btn ghost" disabled={busy} onClick={() => setOpenId(null)}>
@@ -488,7 +499,7 @@ function RequestsPanel({
             <th />
             <th>{t("admin.col.name")}</th>
             <th>{t("admin.col.email")}</th>
-            <th>{t("admin.col.role")}</th>
+            <th>{t("admin.col.status")}</th>
             <th />
           </tr>
         </thead>
@@ -501,7 +512,8 @@ function RequestsPanel({
               <td>{row.name || "—"}</td>
               <td>{row.email}</td>
               <td>
-                <span className="sa-status warn" title="pending" />
+                <span className={`sa-status ${row.enrollment === "email_pending" ? "warn" : "ok"}`} aria-hidden="true" />
+                {" "}{t(`admin.registrationEnrollment.${row.enrollment}`)}
               </td>
               <td>
                 <div className="sa-actions">
@@ -510,7 +522,7 @@ function RequestsPanel({
                     className="sa-act ok"
                     title={t("admin.approve")}
                     aria-label={t("admin.approve")}
-                    disabled={busy}
+                    disabled={busy || row.enrollment === "email_pending"}
                     onClick={() => {
                       setOpenId(row.id);
                       setRole("employee");

@@ -6,6 +6,8 @@ export type Me = {
   last_name: string;
   phone: string;
   role: string;
+  /** False until verified TOTP (or trust/aal2) — workspace RLS stays closed. */
+  mfa_workspace_ready?: boolean;
   organization: { id: string; name: string; currency: string; timezone: string };
   permissions: {
     finance: boolean;

@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Check, Moon, Palette, Sun } from "lucide-react";
+import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Moon, Palette, Sun } from "lucide-react";
 import {
   ACCENT_ORDER,
   ACCENT_PALETTES,
@@ -178,58 +178,18 @@ export function useAppearance() {
 
 const THEME_ICONS = { classic: Sun, midnight: Moon, lavender: Palette } as const;
 
-export function AppearanceSwitcher({ size = "compact" }: { size?: "compact" | "comfortable" }) {
+export function AppearanceSwitcher() {
   const { resolvedTheme, setTheme } = useAppearance();
   const t = useT();
-  const root = useRef<HTMLDetailsElement>(null);
-  const trigger = useRef<HTMLElement>(null);
   const CurrentIcon = THEME_ICONS[resolvedTheme];
-
-  function closeAndFocus() {
-    if (root.current) root.current.open = false;
-    trigger.current?.focus();
-  }
-
-  useEffect(() => {
-    function dismiss(event: PointerEvent) {
-      const selector = root.current;
-      if (selector?.open && !selector.contains(event.target as Node)) selector.open = false;
-    }
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, []);
+  const nextTheme = SURFACE_ORDER[(SURFACE_ORDER.indexOf(resolvedTheme) + 1) % SURFACE_ORDER.length];
+  const label = `${t("theme.colorMode")}: ${t(`theme.${resolvedTheme}`)}`;
 
   return (
-    <details ref={root} className={`ui-theme-selector ${size}`}
-      onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
-          event.currentTarget.open = false;
-        }
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && root.current?.open) {
-          event.preventDefault();
-          event.stopPropagation();
-          closeAndFocus();
-        }
-      }}>
-      <summary ref={trigger} className="ui-theme-trigger" aria-label={t("theme.colorMode")} title={t(`theme.${resolvedTheme}`)}>
-        <CurrentIcon size={18} strokeWidth={1.8} aria-hidden="true" />
-      </summary>
-      <div className="ui-theme-menu">
-        {SURFACE_ORDER.map((id) => {
-          const Icon = THEME_ICONS[id];
-          return (
-            <button key={id} type="button" className="ui-theme-option" aria-pressed={resolvedTheme === id}
-              onClick={() => { setTheme(id); closeAndFocus(); }}>
-              <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
-              <span>{t(`theme.${id}`)}</span>
-              {resolvedTheme === id && <Check size={15} aria-hidden="true" />}
-            </button>
-          );
-        })}
-      </div>
-    </details>
+    <button type="button" className="ui-theme-trigger" aria-label={label} title={label}
+      onClick={() => setTheme(nextTheme)}>
+      <CurrentIcon size={18} strokeWidth={1.8} aria-hidden="true" />
+    </button>
   );
 }
 
