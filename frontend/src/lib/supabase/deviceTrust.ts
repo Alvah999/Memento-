@@ -75,6 +75,7 @@ export async function deviceTrustRevoke(): Promise<void> {
 
 /** True when server session assurance already passes (bound trust or fresh-enough aal2). */
 export async function sessionAssuranceOk(): Promise<boolean> {
-  const { error } = await getSupabase().rpc("require_privileged_mfa" as never);
-  return !error;
+  const { data, error } = await getSupabase().rpc("rpc_session_assurance_status" as never);
+  if (error) return false;
+  return Boolean((data as { ok?: boolean } | null)?.ok);
 }

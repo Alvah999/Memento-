@@ -340,6 +340,11 @@ function RequestsPanel({
         await action();
         return;
       }
+      const status = await (await import("../../lib/supabase/mfa")).supabaseMfaStatus();
+      if (status.aal === "aal2") {
+        await action();
+        return;
+      }
       const gate = await supabaseMfaPrepareGate();
       if (gate.kind === "ready") {
         await action();

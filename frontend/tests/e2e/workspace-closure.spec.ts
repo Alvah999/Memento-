@@ -190,17 +190,13 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await employee.locator("#gk-password-confirm").fill(SEED_PASSWORD);
     await employee.locator("#gk-submit").click();
     await employee.goto(await mailLink(request, email, /confirm/i));
-    const enroll = employee.locator(".sa-mfa-modal");
-    await expect(enroll).toBeVisible();
-    const secret = (await enroll.locator(".sa-mfa-secret").textContent())!.trim();
-    await enroll.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
-    await enroll.getByRole("button", { name: "Confirm" }).click();
     await expect(employee.locator("aside.side")).toHaveCount(0);
 
     await signInWithMfa(admin, USERS.superAdmin);
     await admin.goto("/admin/requests");
     const requestRow = admin.getByRole("row").filter({ hasText: email });
     await expect(requestRow).toBeVisible();
+    await expect(requestRow.getByRole("button", { name: "Approve" })).toBeEnabled();
     await requestRow.getByRole("button", { name: "Approve" }).click();
     await admin.getByRole("dialog", { name: "Approve" }).getByRole("button", { name: "Confirm" }).click();
     await expect(requestRow).toHaveCount(0);
@@ -242,6 +238,7 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await staff.getByRole("button", { name: "Restore" }).click();
     await expect(staff.getByTitle("active", { exact: true })).toBeVisible();
 
+    // Approve-first: first approved login enrolls MFA (QR secret), then enters workspace.
     await employee.goto("/settings");
     await expect(employee).toHaveURL(/\/login/);
     await employee.locator("#gk-email").fill(email);
@@ -249,7 +246,8 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await employee.locator("#gk-submit").click();
     const firstLogin = employee.locator(".sa-mfa-modal");
     await expect(firstLogin).toBeVisible();
-    await expect(firstLogin.locator(".sa-mfa-secret")).toHaveCount(0);
+    await expect(firstLogin.locator(".sa-mfa-secret")).toBeVisible();
+    const secret = (await firstLogin.locator(".sa-mfa-secret").textContent())!.trim();
     await firstLogin.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
     await firstLogin.getByRole("button", { name: "Confirm" }).click();
     await expect(sidebar(employee)).toBeVisible();

@@ -252,6 +252,7 @@ export type Database = {
       rpc_admin_control_board_with_enrollment: { Args: Record<PropertyKey, never>; Returns: Json };
       require_privileged_mfa: { Args: Record<PropertyKey, never>; Returns: undefined };
       require_fresh_mfa: { Args: { p_max_age_seconds?: number }; Returns: undefined };
+      rpc_session_assurance_status: { Args: Record<PropertyKey, never>; Returns: Json };
       rpc_auth_device_trust_register: { Args: { p_token_hash: string }; Returns: Json };
       rpc_auth_device_trust_bind: {
         Args: { p_token_hash: string; p_new_token_hash: string };

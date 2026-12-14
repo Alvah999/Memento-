@@ -142,7 +142,9 @@ Deno.serve(async (req) => {
 
   if (action === "bind") {
     const secret = readCookie(req, COOKIE);
-    if (!secret) return json(403, { error: "mfa_required", message: "missing_trust_cookie" }, origin);
+    // Missing cookie is a normal first-login / new-device case — return 200 so
+    // SPA probes and E2E observers do not treat it as an HTTP failure.
+    if (!secret) return json(200, { ok: false, reason: "missing_trust_cookie" }, origin);
     const oldHash = await sha256Hex(secret);
     const nextSecret = newSecret();
     const newHash = await sha256Hex(nextSecret);

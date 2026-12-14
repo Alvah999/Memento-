@@ -201,6 +201,41 @@ $$;
 revoke all on function public.auth_session_trust_valid() from public, anon;
 grant execute on function public.auth_session_trust_valid() to authenticated;
 
+-- Non-raising probe for SPA login (avoids 403 noise noise in E2E observers).
+create or replace function public.rpc_session_assurance_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  aal text := coalesce(auth.jwt() ->> 'aal', 'aal1');
+  totp_age bigint;
+begin
+  if auth.uid() is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_authenticated');
+  end if;
+  if public.auth_session_trust_valid() then
+    return jsonb_build_object('ok', true, 'via', 'trust');
+  end if;
+  if aal = 'aal2' then
+    totp_age := public.auth_jwt_totp_age_seconds();
+    if totp_age is null then
+      return jsonb_build_object('ok', true, 'via', 'aal2');
+    end if;
+    if totp_age <= 7 * 24 * 60 * 60 then
+      return jsonb_build_object('ok', true, 'via', 'aal2_amr');
+    end if;
+    return jsonb_build_object('ok', false, 'reason', 'amr_expired');
+  end if;
+  return jsonb_build_object('ok', false, 'reason', 'mfa_required');
+end;
+$$;
+
+revoke all on function public.rpc_session_assurance_status() from public, anon;
+grant execute on function public.rpc_session_assurance_status() to authenticated;
+
 -- Session assurance for routine privileged ops + registration decide.
 -- AAL2 alone is insufficient once amr TOTP is older than 7 days.
 -- Bound trust uses absolute expires_at (never extended by refresh).
