@@ -9,6 +9,7 @@ type Props = {
   gate: Gate;
   code: string;
   busy?: boolean;
+  error?: string;
   title: string;
   enrollHint: string;
   challengeHint: string;
@@ -25,6 +26,7 @@ export function MfaGateModal({
   gate,
   code,
   busy = false,
+  error,
   title,
   enrollHint,
   challengeHint,
@@ -57,8 +59,10 @@ export function MfaGateModal({
           autoFocus
           placeholder="000000"
           aria-label={codeLabel}
+          aria-invalid={Boolean(error)}
           disabled={busy}
         />
+        {error && <p role="alert" className="ld-error">{error}</p>}
         <div className="sa-modal-actions">
           <button type="button" className="btn" disabled={busy || code.trim().length < 6} onClick={onConfirm}>
             {confirmLabel}
