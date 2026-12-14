@@ -93,9 +93,8 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     await side.getByRole("link", { name: "Configuration" }).click();
     const settings = page.locator("main, .main-content").last();
     await expect(settings.locator('input[name="name"]')).toBeDisabled();
-    const theme = settings.locator(".ui-theme-selector.comfortable");
-    await theme.locator("summary").click();
-    await theme.getByRole("button", { name: "Dark", exact: true }).click();
+    const theme = settings.locator("article").getByRole("button", { name: "Theme: Light", exact: true });
+    await theme.click();
     await page.locator(".top").getByRole("button", { name: "Монгол" }).click();
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", "mn");
@@ -242,6 +241,18 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await staff.getByRole("button", { name: "menu" }).click();
     await staff.getByRole("button", { name: "Restore" }).click();
     await expect(staff.getByTitle("active", { exact: true })).toBeVisible();
+
+    await employee.goto("/settings");
+    await expect(employee).toHaveURL(/\/login/);
+    await employee.locator("#gk-email").fill(email);
+    await employee.locator("#gk-password").fill(SEED_PASSWORD);
+    await employee.locator("#gk-submit").click();
+    const firstLogin = employee.locator(".sa-mfa-modal");
+    await expect(firstLogin).toBeVisible();
+    await expect(firstLogin.locator(".sa-mfa-secret")).toHaveCount(0);
+    await firstLogin.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
+    await firstLogin.getByRole("button", { name: "Confirm" }).click();
+    await expect(sidebar(employee)).toBeVisible();
 
     await employee.goto("/settings");
     await expect(employee.getByRole("heading", { name: "Configuration" })).toBeVisible();

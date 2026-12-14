@@ -1,5 +1,6 @@
 import { ApiError } from "../../api";
 import { getSupabase } from "./client";
+import { deviceTrustBind, deviceTrustRegister, sessionAssuranceOk } from "./deviceTrust";
 import { mapSupabaseError } from "./errors";
 
 export type MfaFactorSummary = {
@@ -128,6 +129,7 @@ async function challengeAndVerify(factorId: string, code: string): Promise<void>
 
 export async function supabaseMfaVerifyEnroll(factorId: string, code: string): Promise<MfaStatus> {
   await challengeAndVerify(factorId, code);
+  await deviceTrustRegister().catch(() => false);
   return supabaseMfaStatus();
 }
 
@@ -137,6 +139,7 @@ export async function supabaseMfaVerifyChallenge(code: string, factorId?: string
   const id = factorId || status.factorId;
   if (!id) throw new ApiError(400, "MFA not enrolled.");
   await challengeAndVerify(id, code);
+  await deviceTrustRegister().catch(() => false);
   return supabaseMfaStatus();
 }
 
@@ -153,12 +156,16 @@ export async function supabaseMfaReplaceAuthenticator(confirmPhrase: string): Pr
     throw new ApiError(400, 'Type RESET MFA to authorize authenticator recovery.');
   }
   const status = await supabaseMfaStatus();
-  // Preserve GoTrue's AAL2 unenroll gate — never fall back to service-role delete from the SPA.
+  // Fresh AAL2 required — device trust must not authorize authenticator replacement.
   if (status.aal !== "aal2") {
     throw new ApiError(
       403,
       "AAL2 is required to replace a verified authenticator. If the authenticator is lost, request owner Auth Admin recovery outside the SPA.",
     );
+  }
+  const { error: freshError } = await getSupabase().rpc("require_fresh_mfa" as never, { p_max_age_seconds: 600 } as never);
+  if (freshError) {
+    throw new ApiError(403, "Fresh MFA verification is required to replace the authenticator.", "mfa_required");
   }
   const client = getSupabase();
   const { data, error } = await client.auth.mfa.listFactors();
@@ -171,6 +178,9 @@ export async function supabaseMfaReplaceAuthenticator(confirmPhrase: string): Pr
     if (unenrollError) mapSupabaseError(unenrollError);
   }
   await clearUnverifiedTotpFactors();
+  // Factor delete trigger revokes server trust; clear first-party cookie too.
+  const { deviceTrustRevoke } = await import("./deviceTrust");
+  await deviceTrustRevoke().catch(() => undefined);
   return supabaseMfaStatus();
 }
 
@@ -237,10 +247,31 @@ export class MfaSessionPendingError extends ApiError {
 }
 
 export async function ensureSessionMfa(me?: import("../../api").Me): Promise<MfaStatus> {
+  if (!sessionMfaRequiredAtLogin(me)) return supabaseMfaStatus();
+
+  // Remembered device: bind HttpOnly cookie → session_id without TOTP prompt.
+  if (await deviceTrustBind().catch(() => false)) {
+    return supabaseMfaStatus();
+  }
+
+  // Already assured (bound trust from earlier bind, or aal2 within 7-day amr window).
+  if (await sessionAssuranceOk().catch(() => false)) {
+    const status = await supabaseMfaStatus();
+    if (status.aal === "aal2") await deviceTrustRegister().catch(() => false);
+    return status;
+  }
+
   const status = await supabaseMfaStatus();
-  if (status.aal === "aal2") return status;
-  if (!sessionMfaRequiredAtLogin(me)) return status;
+  if (status.aal === "aal2") {
+    // Stale aal2 past 7-day amr window: force a fresh challenge, then re-mint trust.
+    if (status.factorId) {
+      throw new MfaSessionPendingError({ kind: "challenge", status }, me);
+    }
+  }
   const gate = await supabaseMfaPrepareGate();
-  if (gate.kind === "ready") return gate.status;
+  if (gate.kind === "ready") {
+    await deviceTrustRegister().catch(() => false);
+    return gate.status;
+  }
   throw new MfaSessionPendingError(gate, me);
 }

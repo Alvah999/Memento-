@@ -198,7 +198,7 @@ export function SettingsPage() {
           <h2>{t("settings.appearance")}</h2>
           <div>
             <p className="muted" style={{ marginBottom: 10 }}>{t("theme.colorMode")}</p>
-            <AppearanceSwitcher size="comfortable" />
+            <AppearanceSwitcher />
           </div>
           <div>
             <p className="muted" style={{ marginBottom: 10 }}>{t("theme.accent")}</p>

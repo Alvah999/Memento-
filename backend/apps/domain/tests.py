@@ -93,6 +93,49 @@ class RuleTests(TestCase):
         client.credentials(HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
         return client
 
+    def test_private_chat_requires_participation_and_brand_access(self):
+        employee = self.as_user(self.employee)
+        manager = self.as_user(self.manager)
+        admin = self.as_user(self.admin)
+        payload = {"kind": "direct", "brand_id": str(self.brand.id), "participant_ids": [str(self.manager.id)]}
+        created = employee.post("/api/v1/chats/", payload, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        chat_id = created.json()["id"]
+        reversed_pair = {**payload, "participant_ids": [str(self.employee.id)]}
+        reverse = manager.post("/api/v1/chats/", reversed_pair, format="json")
+        self.assertEqual(reverse.status_code, 200, reverse.data)
+        self.assertEqual(reverse.json()["id"], chat_id)
+        participants = f"/api/v1/chats/{chat_id}/participants/"
+        thread = f"/api/v1/chats/{chat_id}/messages/"
+        self.assertEqual(manager.get(participants).status_code, 200)
+        self.assertEqual(admin.get(participants).status_code, 404)
+        self.assertEqual(admin.get(thread).status_code, 404)
+        self.assertNotIn(chat_id, [row["id"] for row in admin.get("/api/v1/chats/").json()["results"]])
+        self.assertEqual(self.as_user(self.client).get(thread).status_code, 403)
+        cross_brand = self.make_user("outside-brand@memento.mn", "employee")
+        self.assertEqual(employee.post("/api/v1/chats/", {
+            **payload, "participant_ids": [str(cross_brand.id)],
+        }, format="json").status_code, 404)
+        ProjectMember.objects.filter(project=self.project, user=self.employee).delete()
+        self.assertEqual(employee.get(thread).status_code, 404)
+
+    def test_group_membership_revocation(self):
+        manager = self.as_user(self.manager)
+        employee = self.as_user(self.employee)
+        created = manager.post("/api/v1/chats/", {
+            "kind": "group", "title": "Design", "brand_id": str(self.brand.id),
+            "participant_ids": [str(self.employee.id)],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        base = f"/api/v1/chats/{created.json()['id']}"
+        participants = f"{base}/participants/"
+        self.assertEqual(employee.get(participants).status_code, 200)
+        self.assertEqual(employee.put(participants, {"participant_ids": []}, format="json").status_code, 403)
+        self.assertEqual(manager.put(participants, {"participant_ids": []}, format="json").status_code, 200)
+        self.assertEqual(employee.get(participants).status_code, 404)
+        self.assertEqual(employee.get(f"{base}/messages/").status_code, 404)
+        self.assertEqual(employee.post(f"{base}/read/", format="json").status_code, 404)
+
     def test_finance_formula(self):
         response = self.as_user(self.manager).get("/api/v1/finance/summary/")
         self.assertEqual(response.status_code, 200)

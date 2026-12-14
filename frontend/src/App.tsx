@@ -196,7 +196,7 @@ function Guard({ children }: { children: ReactNode }) {
   const [mfaCode, setMfaCode] = useState("");
   const [mfaBusy, setMfaBusy] = useState(false);
   const [mfaCheckFailed, setMfaCheckFailed] = useState(false);
-  /** Block workspace until session AAL2 is confirmed — prevents aal1 race on first paint. */
+  /** Block workspace until session assurance (7-day trust or fresh-enough AAL2) is confirmed. */
   const [mfaReady, setMfaReady] = useState(() => dataBackend() !== "supabase");
   const elevatorsRef = useRef<{
     resolve: (() => void) | null;

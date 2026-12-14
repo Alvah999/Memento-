@@ -13,6 +13,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/device-trust",
+      "destination": "https://rtlmuclxvwdmoziwnzri.supabase.co/functions/v1/device-trust"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "https://memento-os-api.vercel.app/api/$1"
     },

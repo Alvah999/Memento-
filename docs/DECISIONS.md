@@ -24,7 +24,7 @@ Full policy-to-implementation matrix, conflicts and open edge cases:
 - **KPI.** Verified Ventura formulas. Team visibility is CEO and Super Admin only; employees see personal results. Historical months are frozen, with audited corrections.
 - **Purchasing.** The CEO directly approves every request; no Manager forwarding. Managers may verify their own uploads. External equipment rentals are disabled. Durable purchases enter Equipment; consumables remain expenses. Abandoned unsubmitted receipts are retained for seven days.
 - **Finance.** General expenses live inside Finance. The financial evidence archive is readable by CEO and Super Admin only, with narrowly scoped Manager access for authorized upload and verification.
-- **MFA.** Mandatory enrollment at signup, reuse of verified sessions, and protected-action assurance are retained.
+- **MFA.** Approve-first registration (applicant MFA after Super Admin approval). 7-day HttpOnly device trust with absolute `expires_at` (never extended by token refresh). Session assurance covers routine ops including registration decide; fresh MFA is required for password recovery, MFA changes, and privilege escalation.
 - **UI.** The current MEMENTOS design is authoritative.
 
 No policy above was implemented in Batch 05; that batch is documentation-only. Where the current

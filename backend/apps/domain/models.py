@@ -298,8 +298,37 @@ class Attachment(models.Model):
 
 
 class Conversation(models.Model):
+    KINDS = [("project", "Project"), ("direct", "Private"), ("group", "Group")]
     id = models.UUIDField(primary_key=True, default=uid, editable=False)
-    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="conversation")
+    project = models.OneToOneField(Project, null=True, blank=True, on_delete=models.CASCADE, related_name="conversation")
+    kind = models.CharField(max_length=10, choices=KINDS, default="project")
+    brand = models.ForeignKey(Brand, null=True, blank=True, on_delete=models.PROTECT)
+    title = models.CharField(max_length=120, blank=True)
+    direct_key = models.CharField(max_length=112, null=True, blank=True, unique=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="project", project__isnull=False, brand__isnull=True, direct_key__isnull=True, title="")
+                    | models.Q(kind="direct", project__isnull=True, brand__isnull=False, direct_key__isnull=False, title="")
+                    | (models.Q(kind="group", project__isnull=True, brand__isnull=False, direct_key__isnull=True) & ~models.Q(title=""))
+                ),
+                name="conversation_kind_scope",
+            )
+        ]
+
+
+class ConversationParticipant(models.Model):
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="participants")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    manages_group = models.BooleanField(default=False)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "user"], name="conversation_participant_unique"),
+        ]
 
 
 class Message(models.Model):

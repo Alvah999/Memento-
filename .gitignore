@@ -39,3 +39,6 @@ frontend/.playwright/
 test-results/
 playwright-report/
 .env.e2e
+
+.local-backups/
+

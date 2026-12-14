@@ -5,7 +5,6 @@
   --ui-panel-radius: 14px;
   --ui-popup-radius: 18px;
   --ui-control-height: 34px;
-  --ui-spacing: 8px;
   --ui-transition: 160ms ease;
   --ui-search-width: 240px;
   --ui-filter-width: 200px;
@@ -193,10 +192,10 @@ html[data-mementos-theme] .op-checklist-item { display: flex; align-items: cente
 html[data-mementos-theme] .op-checklist-item:hover { background: var(--bg-surface-hover); }
 .op-checklist-item[aria-pressed="true"] > span:first-child { text-decoration: line-through; color: var(--text-secondary); }
 
-.ui-theme-selector { position: relative; flex: none; }
 html[data-mementos-theme] .ui-theme-trigger {
   display: grid;
   place-items: center;
+  flex: none;
   width: 36px;
   height: 36px;
   border: none;
@@ -204,17 +203,10 @@ html[data-mementos-theme] .ui-theme-trigger {
   background: var(--bg-surface-subtle);
   color: var(--text-primary);
   cursor: pointer;
-  list-style: none;
+  padding: 0;
   transition: background-color var(--ui-transition);
 }
-.ui-theme-trigger::-webkit-details-marker { display: none; }
-.ui-theme-trigger::marker { content: ""; }
-.ui-theme-menu { position: absolute; inset-inline-end: 0; top: calc(100% + var(--ui-spacing)); width: 160px; z-index: 100; padding: 6px; border: none; border-radius: 12px; background: var(--bg-surface); box-shadow: 0 8px 24px rgb(0 0 0 / 14%); }
-.ui-theme-selector.comfortable .ui-theme-menu { inset-inline: 0 auto; }
-html[data-mementos-theme] .ui-theme-option { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 8px 10px; border: none; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; transition: background-color var(--ui-transition); }
-.ui-theme-option span { flex: 1; text-align: start; }
-html[data-mementos-theme] :is(.ui-theme-option, .ui-theme-trigger):hover { background: var(--bg-surface-hover); }
-html[data-mementos-theme] .ui-theme-option[aria-pressed="true"] { background: var(--accent-soft); }
+html[data-mementos-theme] .ui-theme-trigger:hover { background: var(--bg-surface-hover); }
 
 @media (max-width: 740px) {
   .top .top-search { flex-shrink: 1; max-width: 200px; }
@@ -222,7 +214,7 @@ html[data-mementos-theme] .ui-theme-option[aria-pressed="true"] { background: va
   .op-document .wd-date-range { flex-wrap: wrap; }
   html[data-mementos-theme] .op-document .wd-date-range input { flex-basis: 130px; }
   html[data-mementos-theme] .op-document .wd-title-input { font-size: 22px; }
-  .ui-theme-trigger, .ui-theme-option { min-height: 44px; }
+  .ui-theme-trigger { min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) { :root { --ui-transition: 0ms; } }
