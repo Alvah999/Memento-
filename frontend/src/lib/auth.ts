@@ -1,5 +1,8 @@
 import { ApiError, Me, api, ensureCsrf } from "../api";
 import { dataBackend, getSupabase, tryGetSupabase } from "./supabase/client";
+import { supabaseMfaPrepareGate, supabaseWorkspaceMfaStatus } from "./supabase/mfa";
+import { mapSupabaseError } from "./supabase/errors";
+import { withSessionMfa } from "./supabase/mfaAssurance";
 import {
   normalizeAuthEmail,
   supabaseChangePassword,
@@ -161,6 +164,8 @@ export async function fetchMe(): Promise<Me | null> {
     if (isPasswordRecoveryPending()) return null;
     if (sessionMatchesRecovery(data.session)) return null;
     try {
+      const workspace = await supabaseWorkspaceMfaStatus();
+      if (workspace && !workspace.verified) return null;
       const me = await supabaseMe();
       // Client identities are rejected at sign-in. Never hydrate the shell for
       // them: BrandProvider would fire RLS-denied project reads before the
@@ -169,6 +174,7 @@ export async function fetchMe(): Promise<Me | null> {
       return me;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 403 || error.status === 400)) {
+        if (error.code === "mfa_required") return null;
         if (await supabaseRegistrationPending().catch(() => false)) return null;
         await supabaseSignOut().catch(() => undefined);
         await clearLegacyDjangoSession();
@@ -185,6 +191,25 @@ export async function fetchMe(): Promise<Me | null> {
 
 export async function prepareSignupMfa() {
   return dataBackend() === "supabase" ? supabaseSignupMfaGate() : null;
+}
+
+export async function resumeLoginMfa(confirmationCallback: boolean) {
+  if (dataBackend() !== "supabase" || isPasswordRecoveryPending()) return null;
+  const client = getSupabase();
+  const { data } = await client.auth.getSession();
+  if (!data.session || isPasswordRecoveryPending()) return null;
+  const workspace = await supabaseWorkspaceMfaStatus();
+  if (!workspace) {
+    const gate = confirmationCallback ? await prepareSignupMfa() : null;
+    return gate ? { gate, signup: true } : null;
+  }
+  if (confirmationCallback && await supabaseRegistrationPending()) {
+    await client.auth.signOut({ scope: "local" });
+    return { pending: true } as const;
+  }
+  if (!workspace.active || workspace.verified) return null;
+  const gate = await supabaseMfaPrepareGate();
+  return gate.kind === "ready" ? null : { gate, signup: false };
 }
 
 export async function signIn(email: string, password: string): Promise<Me> {
@@ -253,7 +278,11 @@ export async function changePassword(payload: Record<string, FormDataEntryValue>
     if (!next || next !== confirm) {
       throw new ApiError(400, "Нууц үг таарахгүй байна.");
     }
-    await supabaseChangePassword(current, next);
+    await withSessionMfa(async () => {
+      const { error } = await getSupabase().rpc("require_recent_workspace_mfa");
+      if (error && error.code !== "PGRST202") mapSupabaseError(error);
+      await supabaseChangePassword(current, next);
+    });
     return;
   }
   await api("/auth/password/change/", { method: "POST", body: payload });

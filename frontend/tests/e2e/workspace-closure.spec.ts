@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../playwright.config";
 import { callRpc, cleanupMfa, restGet, SEED, SEED_PASSWORD, sessionToken, signInWithMfa, totp, USERS } from "./helpers";
 
@@ -173,6 +174,120 @@ async function mailLink(request: APIRequestContext, address: string, subject: Re
   return link;
 }
 
+async function confirmSignup(page: Page, request: APIRequestContext, email: string) {
+  const response = await request.get(await mailLink(request, email, /confirm/i), { maxRedirects: 0 });
+  expect(response.status()).toBe(303);
+  const redirect = new URL(response.headers().location);
+  expect(redirect.protocol).toBe("http:");
+  expect(redirect.hostname).toBe("127.0.0.1");
+  await page.goto(`/login?mode=signup-mfa${redirect.hash}`);
+}
+
+async function submitStaffLogin(page: Page, email: string) {
+  await page.locator("#gk-email").fill(email);
+  await page.locator("#gk-password").fill(SEED_PASSWORD);
+  await page.locator("#gk-submit").click();
+}
+
+function ageSyntheticSession(token: string, email: string) {
+  const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) as { session_id: string };
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(claims.session_id)
+      || !/^e2e-weekly-employee-\d+@example\.test$/.test(email)) {
+    throw new Error("Only the synthetic weekly MFA test session can be aged.");
+  }
+  const sql = `update auth.mfa_amr_claims a set updated_at = now() - interval '8 days'
+    from auth.sessions s join auth.users u on u.id = s.user_id
+    where a.session_id = s.id and a.authentication_method = 'totp'
+      and s.id = '${claims.session_id}' and u.email = '${email}'`;
+  const psql = ["-X", "-v", "ON_ERROR_STOP=1", "-c", sql];
+  const result = process.env.E2E_LOCAL_DB_CONTAINER === "supabase_db_mementos-baseline-win"
+    ? execFileSync("docker", ["exec", process.env.E2E_LOCAL_DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres", ...psql])
+    : execFileSync("psql", ["postgresql://postgres:postgres@127.0.0.1:54322/postgres", ...psql]);
+  expect(result.toString().trim()).toBe("UPDATE 1");
+}
+
+for (const role of ["ceo", "manager", "employee"] as const) {
+  test(`confirmed ${role} is approved before MFA and keeps trust only in the verified session`, async ({ browser, request }) => {
+    test.setTimeout(100_000);
+    const applicant = await browser.newPage();
+    const admin = await browser.newPage();
+    const device = await browser.newPage();
+    const email = `e2e-weekly-${role}-${Date.now()}@example.test`;
+    try {
+      for (const page of [applicant, admin, device]) await prepareWorkspace(page);
+      await applicant.goto("/register");
+      await applicant.locator("#gk-first-name").fill("Weekly MFA");
+      await applicant.locator("#gk-last-name").fill(role);
+      await applicant.locator("#gk-reg-email").fill(email);
+      await applicant.locator("#gk-reg-password").fill(SEED_PASSWORD);
+      await applicant.locator("#gk-password-confirm").fill(SEED_PASSWORD);
+      await applicant.locator("#gk-submit").click();
+      await confirmSignup(applicant, request, email);
+      await expect(applicant.getByText("Your registration is pending approval.")).toBeVisible();
+      await expect(applicant.locator(".sa-mfa-modal")).toHaveCount(0);
+      await expect(sidebar(applicant)).toHaveCount(0);
+
+      await signInWithMfa(admin, USERS.superAdmin);
+      await admin.goto("/admin/requests");
+      const row = admin.getByRole("row").filter({ hasText: email });
+      await row.getByRole("button", { name: "Approve" }).click();
+      const decision = admin.getByRole("dialog", { name: "Approve" });
+      await decision.getByRole("combobox", { name: "Role" }).selectOption(role);
+      if (role === "manager") await decision.getByRole("checkbox", { name: SEED.brand, exact: true }).check();
+      await decision.getByRole("button", { name: "Confirm" }).click();
+      await expect(row).toHaveCount(0);
+
+      await submitStaffLogin(applicant, email);
+      const enrollment = applicant.locator(".sa-mfa-modal");
+      await expect(enrollment).toBeVisible();
+      const beforeMfa = await callRpc(request, await sessionToken(applicant), "rpc_me");
+      expect(beforeMfa.status()).toBe(403);
+      expect(await beforeMfa.json()).toMatchObject({ message: "mfa_required" });
+      const secret = (await enrollment.locator(".sa-mfa-secret").textContent())!.trim();
+      await enrollment.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
+      await enrollment.getByRole("button", { name: "Confirm" }).click();
+      await expect(sidebar(applicant)).toBeVisible();
+      const token = await sessionToken(applicant);
+      const account = await callRpc(request, token, "rpc_me");
+      expect(await account.json()).toMatchObject({ role });
+      const trusted = await (await callRpc(request, token, "rpc_workspace_mfa_status")).json();
+      expect(trusted).toMatchObject({ active: true, verified: true });
+      expect(Date.parse(trusted.expires_at) - Date.now()).toBeGreaterThan(6 * 24 * 60 * 60 * 1000);
+      await applicant.reload();
+      await expect(sidebar(applicant)).toBeVisible();
+      await expect(enrollment).toHaveCount(0);
+
+      if (role === "employee") {
+        ageSyntheticSession(token, email);
+        const expired = await callRpc(request, await sessionToken(applicant), "rpc_me");
+        expect(expired.status()).toBe(403);
+        expect(await expired.json()).toMatchObject({ message: "mfa_required" });
+        await applicant.reload();
+        await expect(enrollment).toBeVisible();
+        await expect(sidebar(applicant)).toHaveCount(0);
+        await expect(enrollment.locator(".sa-mfa-secret")).toHaveCount(0);
+        await enrollment.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
+        await enrollment.getByRole("button", { name: "Confirm" }).click();
+        await expect(sidebar(applicant)).toBeVisible();
+      }
+
+      await device.goto("/login");
+      await submitStaffLogin(device, email);
+      const challenge = device.locator(".sa-mfa-modal");
+      await expect(challenge).toBeVisible();
+      await expect(challenge.locator(".sa-mfa-secret")).toHaveCount(0);
+      const denied = await restGet(request, await sessionToken(device), "projects?select=id");
+      expect(denied.status()).toBe(403);
+      await challenge.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
+      await challenge.getByRole("button", { name: "Confirm" }).click();
+      await expect(sidebar(device)).toBeVisible();
+    } finally {
+      await cleanupMfa(admin);
+      await Promise.all([applicant.close(), admin.close(), device.close()]);
+    }
+  });
+}
+
 test("Super Admin approves a confirmed account, edits staff and permissions, and recovery keeps MFA", async ({ browser, request }) => {
   test.setTimeout(135_000);
   const admin = await browser.newPage();
@@ -190,13 +305,10 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await employee.locator("#gk-reg-password").fill(SEED_PASSWORD);
     await employee.locator("#gk-password-confirm").fill(SEED_PASSWORD);
     await employee.locator("#gk-submit").click();
-    await employee.goto(await mailLink(request, email, /confirm/i));
-    const enroll = employee.locator(".sa-mfa-modal");
-    await expect(enroll).toBeVisible();
-    const secret = (await enroll.locator(".sa-mfa-secret").textContent())!.trim();
-    await enroll.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
-    await enroll.getByRole("button", { name: "Confirm" }).click();
+    await confirmSignup(employee, request, email);
+    await expect(employee.getByText("Your registration is pending approval.")).toBeVisible();
     await expect(employee.locator("aside.side")).toHaveCount(0);
+    await expect(employee.locator(".sa-mfa-modal")).toHaveCount(0);
 
     await signInWithMfa(admin, USERS.superAdmin);
     await admin.goto("/admin/requests");
@@ -205,6 +317,15 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
     await requestRow.getByRole("button", { name: "Approve" }).click();
     await admin.getByRole("dialog", { name: "Approve" }).getByRole("button", { name: "Confirm" }).click();
     await expect(requestRow).toHaveCount(0);
+
+    await submitStaffLogin(employee, email);
+    const enroll = employee.locator(".sa-mfa-modal");
+    await expect(enroll).toBeVisible();
+    await expect(sidebar(employee)).toHaveCount(0);
+    const secret = (await enroll.locator(".sa-mfa-secret").textContent())!.trim();
+    await enroll.locator('input[autocomplete="one-time-code"]').fill(totp(secret));
+    await enroll.getByRole("button", { name: "Confirm" }).click();
+    await expect(sidebar(employee)).toBeVisible();
 
     await admin.goto("/admin/settings/access");
     const permission = admin.getByRole("checkbox", { name: "employee calendar.update" });

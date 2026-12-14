@@ -10,6 +10,7 @@ import {
   prepareSignupMfa,
   registerAccount,
   requestPasswordReset,
+  resumeLoginMfa,
   signIn,
   signOut,
   updatePasswordAfterRecovery,
@@ -23,6 +24,8 @@ import { tryGetSupabase } from "../lib/supabase/client";
 import {
   MfaSessionPendingError,
   supabaseMfaStatus,
+  supabaseMfaPrepareGate,
+  supabaseWorkspaceMfaStatus,
   supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
   type MfaGateNeed,
@@ -78,14 +81,17 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
   const [signupMfa, setSignupMfa] = useState(false);
 
   useEffect(() => {
-    if (!resumeSignup || isPasswordRecoveryPending()) return;
+    if (mode !== "login" || isPasswordRecoveryPending()) return;
     let cancelled = false;
     // Defer until auth has consumed the email confirmation callback.
     const timer = window.setTimeout(() => {
-      void prepareSignupMfa().then((gate) => {
-        if (!cancelled && gate) {
-          setSignupMfa(true);
-          setMfaGate(gate);
+      void resumeLoginMfa(resumeSignup).then((result) => {
+        if (cancelled || !result || isPasswordRecoveryPending()) return;
+        if ("pending" in result) {
+          setMessage(t("auth.pendingApproval"));
+        } else {
+          setSignupMfa(result.signup);
+          setMfaGate(result.gate);
         }
       }).catch((error: unknown) => {
         if (!cancelled) setError(error instanceof Error ? error.message : String(error));
@@ -95,7 +101,7 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [resumeSignup]);
+  }, [mode, resumeSignup, t]);
 
   useEffect(() => {
     // Keep forgot/recovery panels until the user navigates away.
@@ -381,9 +387,12 @@ function LivingDoorAuth({ forcedMode }: { forcedMode?: AuthMode }) {
     setBusy(true);
     try {
       const status = await supabaseMfaStatus();
-      if (status.factorId && status.aal !== "aal2") {
+      const workspace = await supabaseWorkspaceMfaStatus();
+      if (status.factorId || workspace?.active) {
+        const gate = await supabaseMfaPrepareGate(true);
+        if (gate.kind === "ready") throw new Error(t("auth.loginFailed"));
         setPendingRecoveryPassword(nextPassword);
-        setMfaGate({ kind: "challenge", status });
+        setMfaGate(gate);
         setMfaCode("");
         return;
       }

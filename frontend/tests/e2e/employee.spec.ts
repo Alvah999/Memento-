@@ -9,6 +9,7 @@ import {
   prepare,
   reportObserved,
   SEED,
+  sessionToken,
   signInWithMfa,
   USERS,
   visitStaffRoutes,
@@ -39,7 +40,13 @@ test("employee signs in with MFA and sees seeded work while attendance stays ina
     await expect(page.getByRole("button", { name: /clock in/i })).toHaveCount(0);
 
     // And the RPC must reject the clock action rather than silently succeeding.
-    const token = await apiLogin(request, USERS.employee);
+    const unverified = await callRpc(request, await apiLogin(request, USERS.employee), "rpc_attendance_clock", {
+      p_id: crypto.randomUUID(),
+      p_action: "clock_in",
+    });
+    expect(unverified.status()).toBe(403);
+    expect(await unverified.json()).toMatchObject({ message: "mfa_required" });
+    const token = await sessionToken(page);
     const clock = await callRpc(request, token, "rpc_attendance_clock", {
       p_id: crypto.randomUUID(),
       p_action: "clock_in",

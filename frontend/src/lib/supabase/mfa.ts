@@ -1,6 +1,7 @@
 import { ApiError } from "../../api";
 import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
+import { withSessionMfa } from "./mfaAssurance";
 
 export type MfaFactorSummary = {
   id: string;
@@ -161,6 +162,10 @@ export async function supabaseMfaReplaceAuthenticator(confirmPhrase: string): Pr
     );
   }
   const client = getSupabase();
+  await withSessionMfa(async () => {
+    const { error } = await client.rpc("require_recent_workspace_mfa");
+    if (error && error.code !== "PGRST202") mapSupabaseError(error);
+  });
   const { data, error } = await client.auth.mfa.listFactors();
   if (error) mapSupabaseError(error);
   const verified = (data?.all || []).filter(
@@ -179,10 +184,22 @@ export type MfaGateNeed =
   | { kind: "challenge"; status: MfaStatus }
   | { kind: "enroll"; status: MfaStatus; enroll: { factorId: string; qr: string; secret: string; uri: string } };
 
-/** Inspect session AAL and return the next actionable MFA step for privileged RPCs. */
-export async function supabaseMfaPrepareGate(): Promise<MfaGateNeed> {
+type WorkspaceMfaStatus = { active: boolean; verified: boolean; expires_at: string | null };
+
+export async function supabaseWorkspaceMfaStatus(): Promise<WorkspaceMfaStatus | null> {
+  const { data, error } = await getSupabase().rpc("rpc_workspace_mfa_status");
+  // Allow the frontend to roll out before the database migration.
+  if (error?.code === "PGRST202") return null;
+  if (error) mapSupabaseError(error);
+  return data as WorkspaceMfaStatus;
+}
+
+export async function supabaseMfaPrepareGate(fresh = false): Promise<MfaGateNeed> {
   const status = await supabaseMfaStatus();
-  if (status.aal === "aal2") return { kind: "ready", status };
+  if (!fresh && status.aal === "aal2") {
+    const workspace = await supabaseWorkspaceMfaStatus();
+    if (workspace?.verified || !workspace) return { kind: "ready", status };
+  }
   if (status.enrolled && status.factorId) return { kind: "challenge", status };
   const enroll = await supabaseMfaStartEnroll();
   return { kind: "enroll", status, enroll };
@@ -237,9 +254,10 @@ export class MfaSessionPendingError extends ApiError {
 }
 
 export async function ensureSessionMfa(me?: import("../../api").Me): Promise<MfaStatus> {
-  const status = await supabaseMfaStatus();
-  if (status.aal === "aal2") return status;
-  if (!sessionMfaRequiredAtLogin(me)) return status;
+  if (me && !sessionMfaRequiredAtLogin(me)) {
+    const workspace = await supabaseWorkspaceMfaStatus();
+    if (!workspace) return supabaseMfaStatus();
+  }
   const gate = await supabaseMfaPrepareGate();
   if (gate.kind === "ready") return gate.status;
   throw new MfaSessionPendingError(gate, me);

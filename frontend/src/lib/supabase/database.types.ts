@@ -211,6 +211,8 @@ export type Database = {
     Functions: {
       rpc_me: { Args: Record<PropertyKey, never>; Returns: Json };
       rpc_registration_status: { Args: Record<PropertyKey, never>; Returns: Json };
+      rpc_workspace_mfa_status: { Args: Record<PropertyKey, never>; Returns: Json };
+      require_recent_workspace_mfa: { Args: Record<PropertyKey, never>; Returns: undefined };
       rpc_submit_registration: { Args: { p_phone: string }; Returns: Json };
       rpc_brand_contacts: { Args: { p_brand_id: string }; Returns: Json };
       rpc_post_ledger: {

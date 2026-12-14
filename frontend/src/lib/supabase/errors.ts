@@ -41,6 +41,9 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (message === "signup_authenticator_required") {
     throw new ApiError(422, "Бүртгэлийг батлахаас өмнө хэрэглэгч баталгаажуулагчаа тохируулна.", message);
   }
+  if (message === "signup_email_confirmation_required") {
+    throw new ApiError(422, "Хэрэглэгч эхлээд имэйлээ баталгаажуулна уу.", message);
+  }
   if (message === "invalid_subtask_parent") {
     throw new ApiError(422, "Дэд ажлын үндсэн даалгавар буруу байна.", message);
   }
@@ -89,7 +92,8 @@ export function mapSupabaseError(error: { message?: string; code?: string } | nu
   if (error?.code === "42501" || /mfa_required|forbidden|not_a_member|suspended|rejected/i.test(message)) {
     if (/mfa_required/i.test(message)) {
       // Typed code lets withSessionMfa elevate+retry centrally (no dead-end toast).
-      throw new ApiError(403, "MFA шаардлагатай. Баталгаажуулаад дахин оролдоно уу.", "mfa_required");
+      throw new ApiError(403, "MFA шаардлагатай. Баталгаажуулаад дахин оролдоно уу.",
+        message === "fresh_mfa_required" ? message : "mfa_required");
     }
     if (/not_a_member/i.test(message)) {
       throw new ApiError(403, "Бүртгэл Super Admin-ийн зөвшөөрөл хүлээж байна.");

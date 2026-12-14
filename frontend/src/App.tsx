@@ -7,6 +7,7 @@ import {
   ensureSessionMfa,
   MfaSessionPendingError,
   sessionMfaRequiredAtLogin,
+  supabaseWorkspaceMfaStatus,
   supabaseMfaPrepareGate,
   supabaseMfaVerifyChallenge,
   supabaseMfaVerifyEnroll,
@@ -213,6 +214,18 @@ function Guard({ children }: { children: ReactNode }) {
     }
     const requireLoginMfa = sessionMfaRequiredAtLogin(me);
     let cancelled = false;
+    let expiryTimer: number | undefined;
+    function scheduleExpiryCheck() {
+      void supabaseWorkspaceMfaStatus().then((workspace) => {
+        if (!cancelled && workspace?.verified && workspace.expires_at) {
+          const remaining = Date.parse(workspace.expires_at) - Date.now();
+          expiryTimer = window.setTimeout(() => {
+            void refresh().finally(scheduleExpiryCheck);
+          }, Math.max(0, remaining) + 1000);
+        }
+      }).catch(() => undefined);
+    }
+    scheduleExpiryCheck();
     if (!requireLoginMfa) {
       // Local ordinary staff: workspace at AAL1; privileged RPCs still elevate.
       setMfaGate(null);
@@ -237,10 +250,10 @@ function Guard({ children }: { children: ReactNode }) {
         });
     }
 
-    registerSessionMfaElevator(async () => {
-      const gate = await supabaseMfaPrepareGate();
+    registerSessionMfaElevator(async (fresh) => {
+      const gate = await supabaseMfaPrepareGate(fresh);
       if (gate.kind === "ready") return;
-      setMfaReady(false);
+      if (!fresh) setMfaReady(false);
       setMfaGate(gate);
       setMfaCode("");
       await new Promise<void>((resolve, reject) => {
@@ -250,6 +263,7 @@ function Guard({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(expiryTimer);
       registerSessionMfaElevator(null);
       const pending = elevatorsRef.current.reject;
       elevatorsRef.current = { resolve: null, reject: null };
@@ -287,7 +301,7 @@ function Guard({ children }: { children: ReactNode }) {
     setMfaGate(null);
     setMfaCode("");
     // Local ordinary staff: cancel privileged step-up without destroying the AAL1 workspace session.
-    if (me && !sessionMfaRequiredAtLogin(me)) {
+    if (mfaReady) {
       setMfaReady(true);
       return;
     }
@@ -318,7 +332,7 @@ function Guard({ children }: { children: ReactNode }) {
           onCancel={() => void cancelSessionMfa()}
         />
       )}
-      {mfaGate || !mfaReady ? null : children}
+      {mfaReady ? children : null}
     </>
   );
 }
