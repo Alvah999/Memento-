@@ -1347,8 +1347,8 @@ export function ProjectDetailPage({
                 label="Файл нэмэх"
               />
               {submissionVersions.length > 0 && (
-                <details open style={{ marginTop: 12 }}>
-                  <summary>Илгээлтийн хувилбарууд</summary>
+                <section style={{ marginTop: 12 }}>
+                  <h3>Илгээлтийн хувилбарууд</h3>
                   <ul className="compact-deliverables-list">
                     {submissionVersions.map((version) => (
                       <li key={version.version_number}>
@@ -1370,7 +1370,7 @@ export function ProjectDetailPage({
                       </li>
                     ))}
                   </ul>
-                </details>
+                </section>
               )}
               <ul className="compact-deliverables-list" style={{ marginTop: 12 }}>
                 {materials.map((row) => (
@@ -1503,13 +1503,13 @@ export function ProjectDetailPage({
                   <div><strong>{approvalSummary.totals.overdue} хоцорсон</strong><span>{approvalSummary.totals.in_progress} хийгдэж байгаа · {approvalSummary.totals.in_review} хяналтад</span></div>
                 </div>
                 {approvalSummary.people.filter((person) => person.task_count > 0).map((person) => (
-                  <details key={person.id} open={person.task_count > 0}>
-                    <summary>
+                  <section key={person.id}>
+                    <div>
                       <strong>{person.name}</strong>{" "}
                       <span className="muted">
                         · {person.task_count} даалгавар · {person.open_tasks} нээлттэй · {person.overdue_tasks} хоцорсон · {person.workload_percent}%
                       </span>
-                    </summary>
+                    </div>
                     <ul className="compact-deliverables-list">
                       {person.tasks.map((task) => (
                         <li key={task.id} className="compact-deliverables-item">
@@ -1524,11 +1524,11 @@ export function ProjectDetailPage({
                         </li>
                       ))}
                     </ul>
-                  </details>
+                  </section>
                 ))}
                 {approvalSummary.unassigned.length > 0 && (
-                  <details open>
-                    <summary><strong>Оноогүй даалгавар</strong> <span className="muted">· {approvalSummary.unassigned.length}</span></summary>
+                  <section>
+                    <div><strong>Оноогүй даалгавар</strong> <span className="muted">· {approvalSummary.unassigned.length}</span></div>
                     <ul className="compact-deliverables-list">
                       {approvalSummary.unassigned.map((task) => (
                         <li key={task.id} className="compact-deliverables-item">
@@ -1538,7 +1538,7 @@ export function ProjectDetailPage({
                         </li>
                       ))}
                     </ul>
-                  </details>
+                  </section>
                 )}
               </>
             )}

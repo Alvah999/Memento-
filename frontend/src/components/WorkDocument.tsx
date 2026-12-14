@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEventHandler, type ReactNode } from "react";
-import { Folder, CircleCheck, CalendarDays, ChevronDown, Plus, Search, Users, Wallet, Repeat, Flag, Layers } from "lucide-react";
+import { Folder, CircleCheck, CalendarDays, Plus, Search, Users, Wallet, Repeat, Flag, Layers } from "lucide-react";
 import { toggleSelection, assignmentSelection } from "./overlayIntent";
 import "./work-document.css";
 
@@ -80,9 +80,6 @@ export function DocumentDateRange({start,due,onStart,onDue,locale="mn",disabled=
     <input aria-label={l.due} title={l.due} type="date" name="due_date" value={due} min={start||min} max={max} required={requireDue} disabled={disabled} onChange={e=>onDue(e.target.value)}/>
   </div>;
 }
-export function DocumentOptional({children,label,locale="mn"}:{children:ReactNode;label?:string;locale?:Locale}){
-  return <details className="wd-more"><summary>{label??copy[locale].additional}<ChevronDown size={15} aria-hidden="true"/></summary><div className="wd-more-body">{children}</div></details>;
-}
 export function DocumentTasks({children,onAdd,locale="mn",disabled=false}:{children:ReactNode;onAdd?:()=>void;locale?:Locale;disabled?:boolean}){
   return <section className="wd-tasks"><h2>{copy[locale].tasks}</h2>{children}
     {onAdd&&<button type="button" className="wd-add" onClick={onAdd} disabled={disabled}><Plus size={15} aria-hidden="true"/>{copy[locale].add}</button>}</section>;
@@ -110,10 +107,10 @@ export function WorkDocument({kind,context,title,status,properties,progress,desc
  * Existing handler owns submit, project permissions, deadline proposal, attachment upload,
  * recurrence and save/close. No APIs called here.
  */
-export function TaskComposerDocument({projectId,projectName,title,onTitle,people,selectedIds,onSelectedIds,primaryId,start,due,onStart,onDue,description,onDescription,onSubmit,recurrence,optional,attachments,requiredFields,locale="mn",busy=false,error,canAssign=true,canEditDates=true,requireStart=false,requireDue=true,min,max}:{
+export function TaskComposerDocument({projectId,projectName,title,onTitle,people,selectedIds,onSelectedIds,primaryId,start,due,onStart,onDue,description,onDescription,onSubmit,additionalProperties,attachments,requiredFields,locale="mn",busy=false,error,canAssign=true,canEditDates=true,requireStart=false,requireDue=true,min,max}:{
  projectId:string;projectName:string;title:string;onTitle:(v:string)=>void;people:readonly DocumentPerson[];selectedIds:readonly string[];onSelectedIds:(ids:string[])=>void;primaryId:string;
  start:string;due:string;onStart:(v:string)=>void;onDue:(v:string)=>void;description:string;onDescription:(v:string)=>void;
- onSubmit:FormEventHandler<HTMLFormElement>;recurrence?:ReactNode;optional?:ReactNode;attachments?:ReactNode;requiredFields?:ReactNode;locale?:Locale;busy?:boolean;error?:string|null;
+ onSubmit:FormEventHandler<HTMLFormElement>;additionalProperties?:ReactNode;attachments?:ReactNode;requiredFields?:ReactNode;locale?:Locale;busy?:boolean;error?:string|null;
  canAssign?:boolean;canEditDates?:boolean;requireStart?:boolean;requireDue?:boolean;min?:string;max?:string;
 }){
  const t=copy[locale];
@@ -128,11 +125,10 @@ export function TaskComposerDocument({projectId,projectName,title,onTitle,people
        {requiredFields}
        <PropertyRow icon={<Users size={16}/>} label={t.people}><DocumentAssignees people={people} value={selectedIds} onChange={onSelectedIds} disabled={busy||!canAssign} locale={locale}/></PropertyRow>
        <PropertyRow icon={<CalendarDays size={16}/>} label={locale==="mn"?"Хугацаа":"Dates"}><DocumentDateRange start={start} due={due} onStart={onStart} onDue={onDue} disabled={busy||!canEditDates} locale={locale} requireStart={requireStart} requireDue={requireDue} min={min} max={max}/></PropertyRow>
-       {recurrence}
+       {additionalProperties}
      </>}
      description={<DocumentDescription value={description} onChange={onDescription} disabled={busy} locale={locale}/>}
      attachments={attachments}
-     optional={optional&&<DocumentOptional locale={locale}>{optional}</DocumentOptional>}
      footer={<button className="btn wd-primary" type="submit" disabled={busy||!title.trim()||!projectId}>{busy?t.saving:t.save}</button>}
      error={error}
    />

@@ -3,11 +3,10 @@ import { catchError, useApp } from "../App";
 import { useBrand } from "../brand";
 import { canAssignTasks, canSetScheduleDirectly } from "../lib/authz";
 import { createTask, getProjectDetail, listProjects } from "../lib/data";
-import { useLocale } from "../lib/i18n";
+import { useLocale, useT } from "../lib/i18n";
 import { mn, priorityLabel } from "../lib/mn";
 import { toZonedDateTimeInput } from "../lib/timezone";
-import { Flag, Layers } from "lucide-react";
-import { Field } from "../ui";
+import { Clock, Flag, Layers, Repeat } from "lucide-react";
 import { PropertyRow, TaskComposerDocument } from "./WorkDocument";
 import { WorkspaceOverlay } from "./WorkspaceOverlay";
 
@@ -24,6 +23,7 @@ export function TaskCreateOverlay({ projectId, allowProjectPick = false, onClose
   const { me, toast } = useApp();
   const { matches } = useBrand();
   const { locale } = useLocale();
+  const t = useT();
   const loc = locale === "en" ? "en" : "mn";
   const today = toZonedDateTimeInput(new Date().toISOString()).day;
   const employeeSelfOnly = me?.role === "employee";
@@ -155,8 +155,9 @@ export function TaskCreateOverlay({ projectId, allowProjectPick = false, onClose
         requiredFields={
           <>
             {(allowProjectPick || !projectId) && (
-              <PropertyRow icon={<Layers size={16} />} label={mn.field.project}>
+              <PropertyRow icon={<Layers size={16} />} label={t("field.project")}>
                 <select
+                  aria-label={t("field.project")}
                   value={activeProjectId}
                   required
                   disabled={busy || Boolean(projectId && !allowProjectPick)}
@@ -172,8 +173,8 @@ export function TaskCreateOverlay({ projectId, allowProjectPick = false, onClose
                 </select>
               </PropertyRow>
             )}
-            <PropertyRow icon={<Flag size={16} />} label={mn.field.priority}>
-              <select value={priority} onChange={(event) => setPriority(event.target.value)} disabled={busy}>
+            <PropertyRow icon={<Flag size={16} />} label={t("field.priority")}>
+              <select aria-label={t("field.priority")} value={priority} onChange={(event) => setPriority(event.target.value)} disabled={busy}>
                 {Object.entries(priorityLabel).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
@@ -181,22 +182,22 @@ export function TaskCreateOverlay({ projectId, allowProjectPick = false, onClose
             </PropertyRow>
           </>
         }
-        optional={
+        additionalProperties={
           <>
-            <Field label="Давталт">
-              <select value={recurrence} onChange={(event) => setRecurrence(event.target.value)} disabled={busy || employeeSelfOnly}>
-                <option value="none">Байхгүй</option>
-                <option value="daily">Өдөр бүр</option>
-                <option value="weekly">Долоо хоног бүр</option>
-                <option value="monthly">Сар бүр</option>
+            <PropertyRow icon={<Repeat size={16} />} label={loc === "en" ? "Recurrence" : "Давталт"}>
+              <select aria-label={loc === "en" ? "Recurrence" : "Давталт"} value={recurrence} onChange={(event) => setRecurrence(event.target.value)} disabled={busy || employeeSelfOnly}>
+                <option value="none">{loc === "en" ? "None" : "Байхгүй"}</option>
+                <option value="daily">{loc === "en" ? "Daily" : "Өдөр бүр"}</option>
+                <option value="weekly">{loc === "en" ? "Weekly" : "Долоо хоног бүр"}</option>
+                <option value="monthly">{loc === "en" ? "Monthly" : "Сар бүр"}</option>
               </select>
-            </Field>
-            <Field label="Цаг">
-              <input type="number" min="0" step="0.5" value={hours} onChange={(event) => setHours(event.target.value)} disabled={busy} />
-            </Field>
-            <p className="wd-muted">Хавсралтыг үүсгэсний дараа нээлттэй картаас нэмнэ.</p>
+            </PropertyRow>
+            <PropertyRow icon={<Clock size={16} />} label={loc === "en" ? "Estimated hours" : "Цаг"}>
+              <input aria-label={loc === "en" ? "Estimated hours" : "Цаг"} type="number" min="0" step="0.5" value={hours} onChange={(event) => setHours(event.target.value)} disabled={busy} />
+            </PropertyRow>
           </>
         }
+        attachments={<p className="wd-muted op-popup-note">{loc === "en" ? "Add attachments from the task after creating it." : "Хавсралтыг үүсгэсний дараа нээлттэй картаас нэмнэ."}</p>}
       />
     </WorkspaceOverlay>
   );

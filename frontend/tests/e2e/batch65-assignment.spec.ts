@@ -59,9 +59,12 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
     // Manager: submit the intake with two employee tasks and one collaborator.
     // -----------------------------------------------------------------------
     const managerToken = await sessionToken(manager.page);
+    const savedDraft = await callRpc(manager.page.request, managerToken, "rpc_read_project_draft", {});
+    expect(savedDraft.status()).toBe(200);
+    const draft = (await savedDraft.json()) as { version: number } | null;
     const intake = await callRpc(manager.page.request, managerToken, "rpc_submit_project_intake", {
       p_request_id: randomUUID(),
-      p_draft_version: 0,
+      p_draft_version: draft?.version ?? 0,
       p_project: {
         brand_id: BRAND,
         name: projectName,
@@ -205,11 +208,10 @@ test("assignment lifecycle: manager intake, CEO approval, employee execution, ma
     await drawer.getByRole("button", { name: "Эхлүүлэх", exact: true }).click();
     await expect(drawer.locator(".badge.st-in_progress")).toBeVisible({ timeout: 30_000 });
 
-    const checklist = drawer.locator("label.check").filter({ hasText: checklistTitle });
-    const checkbox = checklist.locator('input[type="checkbox"]');
-    await expect(checkbox).not.toBeChecked();
-    await checkbox.click();
-    await expect(checkbox).toBeChecked({ timeout: 30_000 });
+    const checklistItem = drawer.getByRole("button", { name: `${checklistTitle} *`, exact: true });
+    await expect(checklistItem).toHaveAttribute("aria-pressed", "false");
+    await checklistItem.press("Space");
+    await expect(checklistItem).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
 
     await drawer.getByLabel("Сэтгэгдэл").fill("Brief draft ready for manager review.");
     await drawer.getByRole("button", { name: "Илгээх", exact: true }).click();
