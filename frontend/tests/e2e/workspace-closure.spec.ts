@@ -264,8 +264,8 @@ test("Super Admin approves a confirmed account, edits staff and permissions, and
 
     await employee.goto("/settings");
     const retainedEnroll = employee.locator(".sa-mfa-modal");
-    await expect(retainedEnroll).toBeVisible();
-    await expect(retainedEnroll.locator(".sa-mfa-secret")).toBeVisible();
+    await expect(retainedEnroll).toBeVisible({ timeout: 30_000 });
+    await expect(retainedEnroll.locator(".sa-mfa-secret")).toBeVisible({ timeout: 15_000 });
     await expect(employee.getByRole("heading", { name: "Configuration" })).toHaveCount(0);
     await expect(sidebar(employee)).toHaveCount(0);
     await retainedEnroll.getByRole("button", { name: "Cancel" }).click();

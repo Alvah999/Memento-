@@ -134,9 +134,11 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState<Toast>(null);
 
-  async function refresh() {
-    setMe(await fetchMe());
-  }
+  const refresh = useMemo(() => {
+    return async () => {
+      setMe(await fetchMe());
+    };
+  }, []);
 
   useEffect(() => {
     const unsub = subscribeAuth(() => {
@@ -155,14 +157,14 @@ export function App() {
       unsub();
       window.removeEventListener("focus", onFocus);
     };
-  }, []);
+  }, [refresh]);
 
   const toast = (text: string, bad?: boolean) => {
     setNote({ text, bad });
     window.setTimeout(() => setNote(null), 3200);
   };
 
-  const value = useMemo(() => ({ me, refresh, toast }), [me]);
+  const value = useMemo(() => ({ me, refresh, toast }), [me, refresh]);
   if (!ready) return <div className="page" role="status">{mn.toast.loading}</div>;
 
   return (
