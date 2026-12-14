@@ -30,7 +30,8 @@ begin
      or has_table_privilege('authenticated', 'public.conversation_participants', 'select') then
     raise exception 'private chat grants are too broad';
   end if;
-  perform set_config('request.jwt.claims', json_build_object('sub', manager, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  -- aal2 satisfies workspace_session_allowed without inserting auth.mfa_factors rows.
+  perform set_config('request.jwt.claims', json_build_object('sub', manager, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated;
   if not exists (select 1 from public.rpc_chat_candidates(brand) where id = colleague)
      or exists (select 1 from public.rpc_chat_candidates(brand) where id = outsider) then
@@ -48,7 +49,7 @@ begin
   insert into public.messages (id, conversation_id, sender_id, body)
     values (private_message, dm, manager, 'synthetic private message');
 
-  perform set_config('request.jwt.claims', json_build_object('sub', colleague, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', colleague, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated;
   if public.rpc_create_chat('direct', brand, array[manager]) is distinct from dm
      or not exists (select 1 from public.messages where id = private_message)
@@ -67,9 +68,9 @@ begin
     raise exception 'nonparticipant admin could read private chat';
   end if;
 
-  perform set_config('request.jwt.claims', json_build_object('sub', manager, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', manager, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   perform public.rpc_set_chat_participants(chat_group, array[]::uuid[]);
-  perform set_config('request.jwt.claims', json_build_object('sub', colleague, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', colleague, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   if exists (select 1 from public.conversations where id = chat_group) then
     raise exception 'former participant retained group access';
   end if;
