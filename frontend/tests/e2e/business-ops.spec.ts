@@ -64,24 +64,23 @@ test("manager records income and expense with one ledger entry per operation", a
     await page.goto("/finance");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
 
-    const form = page.locator("form.card").filter({
-      has: page.getByRole("heading", { name: "Зардал", exact: true }),
-    });
-    await expect(form).toBeVisible({ timeout: 20_000 });
-    await expect(form.locator('select[name="project"] option').filter({ hasText: SEED.project })).toHaveCount(1);
-    await form.locator('select[name="project"]').selectOption({ label: SEED.project });
-
-    const row = page.locator("tbody tr").filter({ hasText: SEED.project }).first();
+    const balances = page.locator("[data-finance-balances]");
+    const row = balances.locator("tbody tr").filter({ hasText: SEED.project }).first();
     await expect(row).toBeVisible({ timeout: 20_000 });
     const expenseCell = row.locator("td").nth(4);
     const before = digits(await expenseCell.textContent());
 
     const amount = 1_000 + (Date.now() % 9_000);
     const note = `E2E expense ${amount} ${Date.now()}`;
-    await form.locator('input[name="amount"]').fill(String(amount));
-    await form.locator('input[name="date"]').fill(isoDay(0));
-    await form.locator('input[name="note"]').fill(note);
-    await form.evaluate((element: HTMLFormElement) => {
+    await page.getByRole("button", { name: /^(Зардал нэмэх|Add expense)$/ }).click();
+    const expenseForm = page.locator("form.fin-editor");
+    await expect(expenseForm).toBeVisible({ timeout: 20_000 });
+    await expect(expenseForm.locator('select[name="project"] option').filter({ hasText: SEED.project })).toHaveCount(1);
+    await expenseForm.locator('select[name="project"]').selectOption({ label: SEED.project });
+    await expenseForm.locator('input[name="amount"]').fill(String(amount));
+    await expenseForm.locator('input[name="date"]').fill(isoDay(0));
+    await expenseForm.locator('textarea[name="note"]').fill(note);
+    await expenseForm.evaluate((element: HTMLFormElement) => {
       element.requestSubmit();
       element.requestSubmit();
     });
@@ -104,7 +103,9 @@ test("manager records income and expense with one ledger entry per operation", a
     expect(entries[0].note).toBe(note);
     expect(entries[0].idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
 
-    const income = page.locator("form.card").filter({ has: page.getByRole("heading", { name: "Төлбөр", exact: true }) });
+    await page.getByRole("button", { name: /^(Төлбөр|Record payment)$/ }).click();
+    const income = page.locator("form.fin-payment, form.card").filter({ has: page.getByRole("heading", { name: "Төлбөр", exact: true }) });
+    await expect(income).toBeVisible();
     const receivedBefore = digits(await row.locator("td").nth(2).textContent());
     const receivableBefore = digits(await row.locator("td").nth(3).textContent());
     await income.locator('select[name="project"]').selectOption(SEED.projectId);
@@ -117,7 +118,8 @@ test("manager records income and expense with one ledger entry per operation", a
 
     // Authorized persistence: the aggregate is rebuilt from the saved ledger row.
     await page.reload();
-    const reloadedRow = page.locator("tbody tr").filter({ hasText: SEED.project }).first();
+    const reloadedBalances = page.locator("[data-finance-balances]");
+    const reloadedRow = reloadedBalances.locator("tbody tr").filter({ hasText: SEED.project }).first();
     await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => digits(await reloadedRow.locator("td").nth(4).textContent()), { timeout: 20_000 })
       .toBe(before + amount);
@@ -125,12 +127,13 @@ test("manager records income and expense with one ledger entry per operation", a
 
     ceo = await openStaffPage(browser, USERS.ceo);
     await ceo.page.goto("/finance");
-    await expect(ceo.page.locator("tbody tr").filter({ hasText: SEED.project })).toBeVisible();
+    const ceoBalances = ceo.page.locator("[data-finance-balances]");
+    await expect(ceoBalances.locator("tbody tr").filter({ hasText: SEED.project })).toBeVisible();
     const brandSwitcher = ceo.page.locator("aside.side .brand-switcher");
     await brandSwitcher.locator("button.brand-toggle").click();
     await brandSwitcher.getByRole("option", { name: "E2E Restricted Brand", exact: true }).click();
-    await expect(ceo.page.locator("tbody tr").filter({ hasText: SEED.project })).toHaveCount(0);
-    await expect(ceo.page.locator("tbody tr").filter({ hasText: "E2E Restricted Project" })).toBeVisible();
+    await expect(ceoBalances.locator("tbody tr").filter({ hasText: SEED.project })).toHaveCount(0);
+    await expect(ceoBalances.locator("tbody tr").filter({ hasText: "E2E Restricted Project" })).toBeVisible();
     expectCleanNetwork(observed);
   } finally {
     reportObserved(testInfo, "business-finance", observed);
