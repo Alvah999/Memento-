@@ -453,7 +453,12 @@ export function FinancePage() {
   return (
     <div className="page">
       {!permitted ? (
-        <p>{locale === "mn" ? "Санхүүгийн бүртгэлд хандах эрхгүй." : "You do not have access to financial records."}</p>
+        <>
+          <div className="page-head">
+            <h1>{labels.title}</h1>
+          </div>
+          <p>{locale === "mn" ? "Санхүүгийн бүртгэлд хандах эрхгүй." : "You do not have access to financial records."}</p>
+        </>
       ) : null}
       {permitted && error ? (
         <p role="alert">{error}</p>
