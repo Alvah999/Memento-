@@ -356,18 +356,40 @@ button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cur
 .notification-row:last-child{border-bottom:0}
 
 /* Chat layout polish */
+.mementos-chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mementos-chat-head-actions{display:flex;gap:8px;flex-wrap:wrap}
 .mementos-chat-shell{display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:14px;min-height:560px}
-.mementos-chat-list,.mementos-chat-pane{border:1px solid var(--border-hairline);border-radius:var(--radius-card,18px);background:var(--bg-surface);box-shadow:var(--card-shadow);min-width:0}
-.mementos-chat-list{display:flex;flex-direction:column;overflow:hidden}
+.mementos-chat-list,.mementos-chat-pane{border:0;border-radius:var(--radius-card,18px);background:var(--bg-surface);box-shadow:var(--card-shadow);min-width:0}
+.mementos-chat-list{display:flex;flex-direction:column;overflow:auto}
 .mementos-chat-list-item{
-  display:grid;gap:4px;padding:12px 14px;border:0;background:transparent;text-align:left;
-  border-bottom:1px solid var(--border-hairline);color:inherit;cursor:pointer;
+  display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;
+  padding:12px 14px;border:0;background:transparent;text-align:left;
+  border-bottom:1px solid transparent;color:inherit;cursor:pointer;border-radius:14px;margin:4px 6px;
 }
 .mementos-chat-list-item:hover,.mementos-chat-list-item.active{background:var(--accent-soft)}
-.mementos-chat-pane{display:flex;flex-direction:column}
+.mementos-chat-list-icon{
+  width:34px;height:34px;border-radius:12px;display:grid;place-items:center;
+  background:var(--bg-surface-subtle);color:var(--accent);
+}
+.mementos-chat-list-copy{display:grid;gap:2px;min-width:0}
+.mementos-chat-list-copy strong,.mementos-chat-list-copy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mementos-chat-unread{
+  min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-grid;place-items:center;
+  background:var(--accent);color:#fff;font-size:11px;font-weight:700;
+}
+.mementos-chat-pane{display:flex;flex-direction:column;min-height:0}
+.mementos-chat-pane-head{
+  display:grid;grid-template-columns:auto 1fr minmax(120px,180px);gap:10px;align-items:center;
+  padding:12px 14px;border-bottom:1px solid var(--border-hairline);
+}
+.mementos-chat-pane-title{display:grid;gap:2px;min-width:0}
+.mementos-chat-back{display:none}
+.mementos-chat-search,.mementos-chat-composer input,.mementos-chat-compose-panel input{
+  border:0;border-radius:14px;background:var(--bg-surface-subtle);padding:10px 12px;color:inherit;
+}
 .mementos-chat-messages{flex:1;overflow:auto;padding:16px;display:grid;gap:10px;align-content:start}
 .mementos-bubble{
-  max-width:min(520px,92%);
+  position:relative;max-width:min(520px,92%);
   padding:10px 14px;border-radius:16px;
   background:var(--bg-surface-subtle);color:var(--text-primary);
   white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;
@@ -375,8 +397,79 @@ button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cur
 }
 .mementos-bubble.mine{justify-self:end;background:var(--accent);color:#fff;border-bottom-right-radius:6px}
 .mementos-bubble.theirs{justify-self:start;border-bottom-left-radius:6px}
-.mementos-chat-composer{display:flex;gap:8px;padding:12px;border-top:1px solid var(--border-hairline)}
-.mementos-chat-composer input{flex:1}
+.mementos-bubble.deleted{opacity:.72}
+.mementos-chat-sender{display:flex;align-items:center;gap:6px;opacity:.9;margin-bottom:4px}
+.mementos-chat-avatar{
+  width:28px;height:28px;border-radius:10px;display:inline-grid;place-items:center;
+  background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700;
+}
+.mementos-chat-avatar.tiny{width:22px;height:22px;border-radius:8px;font-size:10px}
+.mementos-bubble.mine .mementos-chat-avatar{background:rgba(255,255,255,.2);color:#fff}
+.mementos-chat-reply-preview{
+  margin-bottom:6px;padding:6px 8px;border-radius:10px;font-size:12px;opacity:.85;
+  background:rgba(0,0,0,.06);border-left:3px solid currentColor;
+}
+.mementos-bubble.mine .mementos-chat-reply-preview{background:rgba(255,255,255,.18)}
+.mementos-chat-bubble-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:11px}
+.mementos-chat-actions{
+  display:none;gap:4px;flex-wrap:wrap;margin-top:8px;
+}
+.mementos-bubble:hover .mementos-chat-actions,.mementos-bubble:focus-within .mementos-chat-actions{display:flex}
+.mementos-chat-actions button{
+  border:0;border-radius:999px;background:rgba(0,0,0,.06);color:inherit;padding:4px 8px;font-size:11px;cursor:pointer;
+}
+.mementos-bubble.mine .mementos-chat-actions button{background:rgba(255,255,255,.2)}
+.mementos-chat-reactions{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.mementos-chat-reaction{
+  border:0;border-radius:999px;background:var(--bg-surface);color:var(--text-primary);
+  padding:2px 8px;font-size:12px;cursor:pointer;
+}
+.mementos-chat-reaction.mine{outline:1px solid var(--accent)}
+.mementos-chat-composer{
+  display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;
+  padding:12px;border-top:1px solid var(--border-hairline);position:relative;
+}
+.mementos-chat-composer-tools{display:flex;gap:2px}
+.mementos-chat-composer .ghost-icon{
+  border:0;background:transparent;color:var(--text-secondary);width:34px;height:34px;border-radius:12px;cursor:pointer;
+}
+.mementos-chat-composer .ghost-icon:hover{background:var(--accent-soft);color:var(--accent)}
+.mementos-chat-send{display:inline-flex;align-items:center;gap:6px;border-radius:14px}
+.mementos-chat-emoji-pop,.mementos-chat-mention-pop{
+  position:absolute;left:12px;bottom:58px;display:flex;gap:4px;flex-wrap:wrap;max-width:min(360px,90%);
+  padding:8px;border-radius:14px;background:var(--bg-surface);box-shadow:var(--card-shadow);z-index:2;
+}
+.mementos-chat-mention-pop{flex-direction:column;align-items:stretch}
+.mementos-chat-emoji-pop button,.mementos-chat-mention-pop button{
+  border:0;background:transparent;text-align:left;padding:6px 8px;border-radius:10px;cursor:pointer;color:inherit;
+}
+.mementos-chat-emoji-pop button:hover,.mementos-chat-mention-pop button:hover{background:var(--accent-soft)}
+.mementos-chat-compose-panel{
+  display:grid;gap:10px;padding:14px;margin-bottom:12px;border-radius:18px;background:var(--bg-surface);box-shadow:var(--card-shadow);
+}
+.mementos-chat-people{display:flex;flex-wrap:wrap;gap:8px}
+.mementos-chat-person{
+  display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:6px 10px;
+  background:var(--bg-surface-subtle);color:inherit;cursor:pointer;
+}
+.mementos-chat-person.active{background:var(--accent-soft);color:var(--accent)}
+.mementos-chat-compose-actions{display:flex;justify-content:flex-end;gap:8px}
+.mementos-chat-pins,.mementos-chat-search-hits{
+  display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;
+  border-bottom:1px solid var(--border-hairline);font-size:12px;
+}
+.mementos-chat-pin-chip,.mementos-chat-search-hit{
+  border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent);padding:4px 10px;cursor:pointer;text-align:left;
+}
+.mementos-chat-search-hit{display:grid;gap:2px;border-radius:12px}
+.mementos-chat-context-bar{
+  display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 14px;
+  background:var(--bg-surface-subtle);font-size:12px;
+}
+.mementos-chat-image-preview{
+  border:0;border-radius:12px;background:rgba(0,0,0,.06);color:inherit;padding:8px 10px;cursor:pointer;
+}
+.mementos-chat-typing{font-size:12px}
 
 /* People cards */
 .mementos-people-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
@@ -396,6 +489,13 @@ button.linkish{border:0;background:none;padding:0;color:inherit;font:inherit;cur
 
 @media(max-width:1023px){
   .mementos-chat-shell{grid-template-columns:1fr}
+  .mementos-chat-shell--list .mementos-chat-pane{display:none}
+  .mementos-chat-shell--thread .mementos-chat-list{display:none}
+  .mementos-chat-back{display:inline-flex}
+  .mementos-chat-pane-head{grid-template-columns:auto 1fr}
+  .mementos-chat-search{grid-column:1 / -1}
+  .mementos-bubble:hover .mementos-chat-actions,.mementos-bubble:focus-within .mementos-chat-actions,
+  .mementos-bubble .mementos-chat-actions{display:flex}
 }
 @media(max-width:767px){
   .top{padding:12px 14px}

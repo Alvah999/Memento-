@@ -3,7 +3,14 @@ import { getSupabase } from "./client";
 import { mapSupabaseError } from "./errors";
 import { isMfaRequiredError } from "./mfaAssurance";
 import { callRpc } from "./rpc";
-import { supabaseSendChatMessage } from "./mutations";
+import {
+  supabaseCreateChat,
+  supabaseDeleteChatMessage,
+  supabaseEditChatMessage,
+  supabaseSendChatMessage,
+  supabaseToggleChatPin,
+  supabaseToggleChatReaction,
+} from "./mutations";
 import {
   supabaseListBrands,
   supabaseListProjects,
@@ -19,22 +26,39 @@ function from(table: string) {
   return (getSupabase() as Sb & { from: (name: string) => ReturnType<Sb["from"]> }).from(table);
 }
 
+export type ChatKind = "project" | "direct" | "group";
+
 export type ChatListRow = {
   id: string;
+  kind: ChatKind;
+  title: string;
+  brand_id?: string;
   project: { id?: string; name: string; brand: string };
   read_only: boolean;
   last_message: string;
   unread: number;
 };
 
+export type ChatReaction = { emoji: string; count: number; mine: boolean };
+
 export type ChatMessage = {
   id: string;
   body: string;
-  sender: { name: string };
+  sender: { id: string; name: string };
   created_at: string;
+  edited_at?: string | null;
+  deleted_at?: string | null;
+  parent_id?: string | null;
+  parent_preview?: string | null;
   mine: boolean;
+  pinned?: boolean;
+  reactions?: ChatReaction[];
+  mentions?: string[];
   attachments?: { id: string; name: string; mime?: string; size?: number; kind?: string }[];
 };
+
+export type ChatCandidate = { id: string; name: string };
+export type ChatReadReceipt = { user_id: string; name: string; last_read_at: string };
 
 export type FinanceProjectRow = {
   project: { id: string; name: string; archived?: boolean; brand: { id?: string; name: string } };
@@ -102,25 +126,51 @@ function chatReadOnly(
   return Boolean(project?.archived || project?.status === "done");
 }
 
-async function loadConversationProject(conversationId: string): Promise<{
+async function loadConversationMeta(conversationId: string): Promise<{
+  kind: ChatKind;
   status?: string;
   archived?: boolean;
   name?: string;
+  title?: string;
+  brand_id?: string;
 } | null> {
   const { data, error } = await from("conversations")
-    .select("id, projects(name, status, archived)")
+    .select("id, kind, title, brand_id, projects(name, status, archived)")
     .eq("id", conversationId)
     .maybeSingle();
   if (error) mapSupabaseError(error);
-  const project = (data as { projects?: { name?: string; status?: string; archived?: boolean } | null } | null)
-    ?.projects;
-  return project || null;
+  const row = data as {
+    kind?: string;
+    title?: string;
+    brand_id?: string;
+    projects?: { name?: string; status?: string; archived?: boolean } | null;
+  } | null;
+  if (!row) return null;
+  return {
+    kind: (row.kind as ChatKind) || "project",
+    title: row.title || "",
+    brand_id: row.brand_id ? String(row.brand_id) : undefined,
+    name: row.projects?.name,
+    status: row.projects?.status,
+    archived: row.projects?.archived,
+  };
+}
+
+function chatTitle(
+  kind: ChatKind,
+  projectName: string,
+  title: string,
+  fallback: string,
+): string {
+  if (kind === "project") return projectName || fallback;
+  if (kind === "group") return title || fallback;
+  return title || fallback;
 }
 
 export async function supabaseListChats(): Promise<ChatListRow[]> {
   const me = await supabaseMe();
   const { data, error } = await from("conversations").select(
-    "id, project_id, projects(id, name, status, archived, brands(name))",
+    "id, kind, title, brand_id, project_id, projects(id, name, status, archived, brands(name)), brands:brand_id(name)",
   );
   if (error) mapSupabaseError(error);
 
@@ -136,12 +186,11 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
     ]),
   );
 
-  // Per-conversation last message + unread (avoids PostgREST 1000-row cap truncating older threads).
   const stats = await Promise.all(
     rows.map(async (row) => {
       const id = String(row.id);
       const { data: lastRows, error: lastError } = await from("messages")
-        .select("body, created_at, sender_id, message_attachments(attachments(name))")
+        .select("body, created_at, sender_id, deleted_at, message_attachments(attachments(name))")
         .eq("conversation_id", id)
         .order("created_at", { ascending: false })
         .limit(1);
@@ -150,11 +199,11 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
         body: string;
         created_at: string;
         sender_id: string;
+        deleted_at?: string | null;
         message_attachments?: { attachments?: { name?: string } | null }[] | null;
       }[])[0];
-      const body = (last?.body || "").trim();
-      let lastPreview = body;
-      if (!lastPreview && last) {
+      let lastPreview = last?.deleted_at ? "" : (last?.body || "").trim();
+      if (!lastPreview && last && !last.deleted_at) {
         const names = (last.message_attachments || [])
           .map((link) => link.attachments?.name || "")
           .filter(Boolean);
@@ -164,6 +213,7 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
       let unreadQuery = from("messages")
         .select("id", { count: "exact", head: true })
         .eq("conversation_id", id)
+        .is("deleted_at", null)
         .neq("sender_id", me.id);
       const lastRead = cursorMap.get(id);
       if (lastRead) unreadQuery = unreadQuery.gt("created_at", lastRead);
@@ -176,6 +226,7 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
   const statsById = new Map(stats.map((row) => [row.id, row]));
 
   return rows.map((row) => {
+    const kind = (String(row.kind || "project") as ChatKind) || "project";
     const project = row.projects as {
       id?: string;
       name?: string;
@@ -183,15 +234,21 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
       archived?: boolean;
       brands?: { name?: string } | null;
     } | null;
+    const brand = row.brands as { name?: string } | null;
     const stat = statsById.get(String(row.id));
+    const projectName = project?.name || "";
+    const title = chatTitle(kind, projectName, String(row.title || ""), "Chat");
     return {
       id: String(row.id),
+      kind,
+      title,
+      brand_id: row.brand_id ? String(row.brand_id) : undefined,
       project: {
         id: project?.id ? String(project.id) : row.project_id ? String(row.project_id) : undefined,
-        name: project?.name || "",
-        brand: project?.brands?.name || "",
+        name: title,
+        brand: project?.brands?.name || brand?.name || "",
       },
-      read_only: chatReadOnly(project, me.permissions.client),
+      read_only: kind === "project" ? chatReadOnly(project, me.permissions.client) : Boolean(me.permissions.client),
       last_message: stat?.last || "",
       unread: stat?.unread || 0,
     };
@@ -201,14 +258,18 @@ export async function supabaseListChats(): Promise<ChatListRow[]> {
 export async function supabaseListMessages(conversationId: string): Promise<{
   messages: ChatMessage[];
   read_only: boolean;
+  receipts?: ChatReadReceipt[];
+  pinned_ids?: string[];
 }> {
   const me = await supabaseMe();
-  const project = await loadConversationProject(conversationId);
+  const meta = await loadConversationMeta(conversationId);
   const rows: Record<string, unknown>[] = [];
   const pageSize = 500;
   for (let first = 0; ; first += pageSize) {
     const { data, error } = await from("messages")
-      .select("id, body, created_at, sender_id, profiles:sender_id(first_name, last_name), message_attachments(attachment_id, attachments(id, name, mime, size, kind))")
+      .select(
+        "id, body, created_at, edited_at, deleted_at, parent_id, sender_id, profiles:sender_id(first_name, last_name), message_attachments(attachment_id, attachments(id, name, mime, size, kind))",
+      )
       .eq("conversation_id", conversationId)
       .order("created_at")
       .order("id")
@@ -218,8 +279,57 @@ export async function supabaseListMessages(conversationId: string): Promise<{
     rows.push(...page);
     if (page.length < pageSize) break;
   }
+
+  const messageIds = rows.map((row) => String(row.id));
+  const bodyById = new Map(rows.map((row) => [String(row.id), String(row.body || "")]));
+
+  const [{ data: reactionRows }, { data: pinRows }, { data: mentionRows }, receiptRows] =
+    await Promise.all([
+      messageIds.length
+        ? from("message_reactions").select("message_id, user_id, emoji").in("message_id", messageIds)
+        : Promise.resolve({ data: [] as { message_id: string; user_id: string; emoji: string }[] }),
+      from("message_pins").select("message_id").eq("conversation_id", conversationId),
+      messageIds.length
+        ? from("message_mentions").select("message_id, user_id").in("message_id", messageIds)
+        : Promise.resolve({ data: [] as { message_id: string; user_id: string }[] }),
+      callRpc<ChatReadReceipt[]>("rpc_chat_read_receipts", { p_conversation_id: conversationId }).catch(
+        () => [] as ChatReadReceipt[],
+      ),
+    ]);
+
+  const reactionMap = new Map<string, ChatReaction[]>();
+  for (const row of (reactionRows || []) as { message_id: string; user_id: string; emoji: string }[]) {
+    const list = reactionMap.get(row.message_id) || [];
+    const existing = list.find((item) => item.emoji === row.emoji);
+    if (existing) {
+      existing.count += 1;
+      existing.mine = existing.mine || row.user_id === me.id;
+    } else {
+      list.push({ emoji: row.emoji, count: 1, mine: row.user_id === me.id });
+    }
+    reactionMap.set(row.message_id, list);
+  }
+  const pinned = new Set(((pinRows || []) as { message_id: string }[]).map((row) => String(row.message_id)));
+  const mentionMap = new Map<string, string[]>();
+  for (const row of (mentionRows || []) as { message_id: string; user_id: string }[]) {
+    const list = mentionMap.get(row.message_id) || [];
+    list.push(row.user_id);
+    mentionMap.set(row.message_id, list);
+  }
+
+  const receipts: ChatReadReceipt[] = (receiptRows || []).map((row) => ({
+    user_id: String(row.user_id),
+    name: String(row.name || "—"),
+    last_read_at: String(row.last_read_at),
+  }));
+
   return {
-    read_only: chatReadOnly(project, me.permissions.client),
+    read_only:
+      meta?.kind === "project"
+        ? chatReadOnly(meta, me.permissions.client)
+        : Boolean(me.permissions.client),
+    pinned_ids: [...pinned],
+    receipts,
     messages: rows.map((row) => {
       const profile = row.profiles as { first_name?: string; last_name?: string } | null;
       const links = (row.message_attachments as
@@ -228,25 +338,36 @@ export async function supabaseListMessages(conversationId: string): Promise<{
             attachments?: { id?: string; name?: string; mime?: string; size?: number; kind?: string } | null;
           }[]
         | null) || [];
+      const parentId = row.parent_id ? String(row.parent_id) : null;
+      const deleted = Boolean(row.deleted_at);
       return {
         id: String(row.id),
-        body: String(row.body),
+        body: deleted ? "" : String(row.body || ""),
         created_at: String(row.created_at),
-        sender: { name: personName(profile) },
+        edited_at: row.edited_at ? String(row.edited_at) : null,
+        deleted_at: row.deleted_at ? String(row.deleted_at) : null,
+        parent_id: parentId,
+        parent_preview: parentId ? (bodyById.get(parentId) || "").slice(0, 120) : null,
+        sender: { id: String(row.sender_id), name: personName(profile) },
         mine: String(row.sender_id) === me.id,
-        attachments: links
-          .map((link) => {
-            const att = link.attachments;
-            if (!att?.id && !link.attachment_id) return null;
-            return {
-              id: String(att?.id || link.attachment_id),
-              name: String(att?.name || "файл"),
-              mime: att?.mime ? String(att.mime) : undefined,
-              size: typeof att?.size === "number" ? att.size : undefined,
-              kind: att?.kind ? String(att.kind) : undefined,
-            };
-          })
-          .filter(Boolean) as ChatMessage["attachments"],
+        pinned: pinned.has(String(row.id)),
+        reactions: reactionMap.get(String(row.id)) || [],
+        mentions: mentionMap.get(String(row.id)) || [],
+        attachments: deleted
+          ? []
+          : (links
+              .map((link) => {
+                const att = link.attachments;
+                if (!att?.id && !link.attachment_id) return null;
+                return {
+                  id: String(att?.id || link.attachment_id),
+                  name: String(att?.name || "файл"),
+                  mime: att?.mime ? String(att.mime) : undefined,
+                  size: typeof att?.size === "number" ? att.size : undefined,
+                  kind: att?.kind ? String(att.kind) : undefined,
+                };
+              })
+              .filter(Boolean) as ChatMessage["attachments"]),
       };
     }),
   };
@@ -256,9 +377,10 @@ export async function supabaseSendMessage(
   conversationId: string,
   body: string,
   attachmentIds: string[] = [],
+  parentId?: string | null,
 ): Promise<void> {
   try {
-    await supabaseSendChatMessage(conversationId, body, attachmentIds);
+    await supabaseSendChatMessage(conversationId, body, attachmentIds, parentId);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/read_only|42501|forbidden/i.test(message)) {
@@ -272,8 +394,58 @@ export async function supabaseMarkChatRead(conversationId: string, messageId: st
   await callRpc("rpc_mark_chat_read", { p_conversation_id: conversationId, p_message_id: messageId });
 }
 
-/** Subscribe to new messages; returns unsubscribe. */
-export function supabaseSubscribeMessages(conversationId: string, onChange: () => void): () => void {
+export async function supabaseChatCandidates(brandId: string): Promise<ChatCandidate[]> {
+  const rows = await callRpc<ChatCandidate[] | { id: string; name: string }[]>("rpc_chat_candidates", {
+    p_brand_id: brandId,
+  });
+  return (rows || []).map((row) => ({ id: String(row.id), name: String(row.name || "—") }));
+}
+
+export async function supabaseCreateConversation(
+  kind: "direct" | "group",
+  brandId: string,
+  participantIds: string[],
+  title = "",
+): Promise<string> {
+  return supabaseCreateChat(kind, brandId, participantIds, title);
+}
+
+export async function supabaseEditMessage(messageId: string, body: string): Promise<void> {
+  await supabaseEditChatMessage(messageId, body);
+}
+
+export async function supabaseDeleteMessage(messageId: string): Promise<void> {
+  await supabaseDeleteChatMessage(messageId);
+}
+
+export async function supabaseReactMessage(messageId: string, emoji: string): Promise<void> {
+  await supabaseToggleChatReaction(messageId, emoji);
+}
+
+export async function supabasePinMessage(messageId: string): Promise<void> {
+  await supabaseToggleChatPin(messageId);
+}
+
+export async function supabaseSearchChatMessages(
+  conversationId: string,
+  query: string,
+): Promise<{ id: string; body: string; created_at: string; sender_name: string }[]> {
+  const rows = await callRpc<
+    { id: string; body: string; created_at: string; sender_name: string }[]
+  >("rpc_search_chat_messages", {
+    p_conversation_id: conversationId,
+    p_query: query,
+    p_limit: 40,
+  });
+  return rows || [];
+}
+
+/** Subscribe to messages/reactions/pins/receipts + typing broadcast. */
+export function supabaseSubscribeMessages(
+  conversationId: string,
+  onChange: () => void,
+  onTyping?: (payload: { user_id: string; name: string; typing: boolean }) => void,
+): () => void {
   const channel = getSupabase()
     .channel(`conversation:${conversationId}`)
     .on(
@@ -281,10 +453,43 @@ export function supabaseSubscribeMessages(conversationId: string, onChange: () =
       { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
       () => onChange(),
     )
+    .on("postgres_changes", { event: "*", schema: "public", table: "message_reactions" }, () => onChange())
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "message_pins", filter: `conversation_id=eq.${conversationId}` },
+      () => onChange(),
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "read_cursors", filter: `conversation_id=eq.${conversationId}` },
+      () => onChange(),
+    )
     .subscribe();
+
+  const typingChannel = getSupabase()
+    .channel(`typing:${conversationId}`)
+    .on("broadcast", { event: "typing" }, ({ payload }) => {
+      if (!onTyping || !payload) return;
+      onTyping(payload as { user_id: string; name: string; typing: boolean });
+    })
+    .subscribe();
+
   return () => {
     void getSupabase().removeChannel(channel);
+    void getSupabase().removeChannel(typingChannel);
   };
+}
+
+export async function supabaseBroadcastTyping(
+  conversationId: string,
+  payload: { user_id: string; name: string; typing: boolean },
+): Promise<void> {
+  const existing = getSupabase()
+    .getChannels()
+    .find((channel) => channel.topic === `realtime:typing:${conversationId}`);
+  const channel = existing || getSupabase().channel(`typing:${conversationId}`);
+  if (!existing) await channel.subscribe();
+  await channel.send({ type: "broadcast", event: "typing", payload });
 }
 
 export function supabaseFinanceProjects(projectId?: string): Promise<FinanceProjectRow[]> {

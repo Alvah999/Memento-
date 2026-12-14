@@ -70,12 +70,45 @@ export async function supabaseSendChatMessage(
   conversationId: string,
   body: string,
   attachmentIds: string[] = [],
+  parentId?: string | null,
 ): Promise<void> {
   await rpc("rpc_send_chat_message", {
     p_conversation_id: conversationId,
     p_body: body,
     p_attachment_ids: attachmentIds.length ? attachmentIds : null,
+    p_parent_id: parentId || null,
   });
+}
+
+export async function supabaseEditChatMessage(messageId: string, body: string): Promise<void> {
+  await rpc("rpc_edit_chat_message", { p_message_id: messageId, p_body: body });
+}
+
+export async function supabaseDeleteChatMessage(messageId: string): Promise<void> {
+  await rpc("rpc_delete_chat_message", { p_message_id: messageId });
+}
+
+export async function supabaseToggleChatReaction(messageId: string, emoji: string): Promise<void> {
+  await rpc("rpc_toggle_chat_reaction", { p_message_id: messageId, p_emoji: emoji });
+}
+
+export async function supabaseToggleChatPin(messageId: string): Promise<void> {
+  await rpc("rpc_toggle_chat_pin", { p_message_id: messageId });
+}
+
+export async function supabaseCreateChat(
+  kind: "direct" | "group",
+  brandId: string,
+  participantIds: string[],
+  title = "",
+): Promise<string> {
+  const id = await rpc<string>("rpc_create_chat", {
+    p_kind: kind,
+    p_brand_id: brandId,
+    p_participant_ids: participantIds,
+    p_title: title,
+  });
+  return String(id);
 }
 
 export async function supabaseCreateTask(input: {

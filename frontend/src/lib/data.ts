@@ -9,6 +9,11 @@ import {
   supabaseDirectoryClients,
   supabaseFinanceSummary,
   supabaseGeneralExpenses,
+  supabaseBroadcastTyping,
+  supabaseChatCandidates,
+  supabaseCreateConversation,
+  supabaseDeleteMessage,
+  supabaseEditMessage,
   supabaseListChats,
   supabaseListMessages,
   supabaseListNotifications,
@@ -17,11 +22,14 @@ import {
   supabaseAttachmentSignedUrl,
   supabaseDownloadAttachment,
   supabaseOrganizationSettings,
+  supabasePinMessage,
   supabasePortalFeedback,
   supabasePortalSummary,
   supabasePostGeneralExpense,
   supabasePostLedger,
+  supabaseReactMessage,
   supabaseReportTable,
+  supabaseSearchChatMessages,
   supabaseSendMessage,
   supabaseSendPortalFeedback,
   supabaseSubscribeMessages,
@@ -500,6 +508,8 @@ export async function listChats(): Promise<ChatListRow[]> {
 export async function listChatMessages(conversationId: string): Promise<{
   messages: ChatMessage[];
   read_only: boolean;
+  receipts?: { user_id: string; name: string; last_read_at: string }[];
+  pinned_ids?: string[];
 }> {
   if (dataBackend() === "supabase") return supabaseListMessages(conversationId);
   return api(`/chats/${conversationId}/messages/`);
@@ -509,14 +519,15 @@ export async function sendChatMessage(
   conversationId: string,
   body: string,
   attachmentIds: string[] = [],
+  parentId?: string | null,
 ): Promise<void> {
   if (dataBackend() === "supabase") {
-    await supabaseSendMessage(conversationId, body, attachmentIds);
+    await supabaseSendMessage(conversationId, body, attachmentIds, parentId);
     return;
   }
   await api(`/chats/${conversationId}/messages/`, {
     method: "POST",
-    body: { body, attachment_ids: attachmentIds },
+    body: { body, attachment_ids: attachmentIds, parent_id: parentId || null },
   });
 }
 
@@ -528,12 +539,70 @@ export async function markChatRead(conversationId: string, messageId: string): P
   await api(`/chats/${conversationId}/read/`, { method: "POST", body: {} });
 }
 
+export async function listChatCandidates(brandId: string) {
+  if (dataBackend() === "supabase") return supabaseChatCandidates(brandId);
+  const data = await api<{ results: { id: string; name: string }[] }>(`/chats/candidates/?brand=${brandId}`);
+  return data.results;
+}
+
+export async function createChat(
+  kind: "direct" | "group",
+  brandId: string,
+  participantIds: string[],
+  title = "",
+): Promise<string> {
+  if (dataBackend() === "supabase") {
+    return supabaseCreateConversation(kind, brandId, participantIds, title);
+  }
+  const data = await api<{ id: string }>("/chats/", {
+    method: "POST",
+    body: { kind, brand_id: brandId, participant_ids: participantIds, title },
+  });
+  return data.id;
+}
+
+export async function editChatMessage(messageId: string, body: string): Promise<void> {
+  if (dataBackend() === "supabase") return supabaseEditMessage(messageId, body);
+  await api(`/chats/messages/${messageId}/`, { method: "PATCH", body: { body } });
+}
+
+export async function deleteChatMessage(messageId: string): Promise<void> {
+  if (dataBackend() === "supabase") return supabaseDeleteMessage(messageId);
+  await api(`/chats/messages/${messageId}/`, { method: "DELETE", body: {} });
+}
+
+export async function reactChatMessage(messageId: string, emoji: string): Promise<void> {
+  if (dataBackend() === "supabase") return supabaseReactMessage(messageId, emoji);
+  await api(`/chats/messages/${messageId}/reactions/`, { method: "POST", body: { emoji } });
+}
+
+export async function pinChatMessage(messageId: string): Promise<void> {
+  if (dataBackend() === "supabase") return supabasePinMessage(messageId);
+  await api(`/chats/messages/${messageId}/pin/`, { method: "POST", body: {} });
+}
+
+export async function searchChatMessages(conversationId: string, query: string) {
+  if (dataBackend() === "supabase") return supabaseSearchChatMessages(conversationId, query);
+  return api(`/chats/${conversationId}/search/?q=${encodeURIComponent(query)}`);
+}
+
+export async function broadcastChatTyping(
+  conversationId: string,
+  payload: { user_id: string; name: string; typing: boolean },
+): Promise<void> {
+  if (dataBackend() === "supabase") return supabaseBroadcastTyping(conversationId, payload);
+}
+
 export async function setTaskDependency(taskId: string, prerequisiteId: string, remove = false): Promise<void> {
   await callRpc("rpc_set_task_dependency", { p_task_id: taskId, p_prerequisite_id: prerequisiteId, p_remove: remove });
 }
 
-export function subscribeChatMessages(conversationId: string, onChange: () => void): () => void {
-  if (dataBackend() === "supabase") return supabaseSubscribeMessages(conversationId, onChange);
+export function subscribeChatMessages(
+  conversationId: string,
+  onChange: () => void,
+  onTyping?: (payload: { user_id: string; name: string; typing: boolean }) => void,
+): () => void {
+  if (dataBackend() === "supabase") return supabaseSubscribeMessages(conversationId, onChange, onTyping);
   return () => undefined;
 }
 
