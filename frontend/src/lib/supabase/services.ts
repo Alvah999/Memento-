@@ -480,6 +480,7 @@ export type AttachmentListRow = {
   size?: number;
   version?: number;
   task_id?: string | null;
+  folder_id?: string | null;
   brand_id: string | null;
   brand_name: string | null;
   project_id: string | null;
@@ -560,7 +561,7 @@ export async function supabaseListApprovals(): Promise<ApprovalListRow[]> {
 export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
   const { data, error } = await from("attachments")
     .select(
-      "id, name, kind, mime, size, version, external_url, storage_path, brand_id, project_id, task_id, created_at, uploaded_by_id, archived, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
+      "id, name, kind, mime, size, version, external_url, storage_path, brand_id, project_id, folder_id, task_id, created_at, uploaded_by_id, archived, brands(name), projects(name), profiles:uploaded_by_id(first_name, last_name)",
     )
     .eq("archived", false)
     .order("created_at", { ascending: false });
@@ -580,6 +581,7 @@ export async function supabaseListAttachments(): Promise<AttachmentListRow[]> {
       size: typeof row.size === "number" ? row.size : undefined,
       version: typeof row.version === "number" ? row.version : undefined,
       task_id: row.task_id ? String(row.task_id) : null,
+      folder_id: row.folder_id ? String(row.folder_id) : null,
       brand_id: row.brand_id ? String(row.brand_id) : null,
       brand_name: brand?.name || null,
       project_id: row.project_id ? String(row.project_id) : null,

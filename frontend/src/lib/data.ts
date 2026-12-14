@@ -83,9 +83,14 @@ import {
   supabaseUpdateCalendarEvent,
   supabaseRegistrationDecide,
   supabaseSearch,
+  supabaseArchiveMaterialFolder,
+  supabaseCreateMaterialFolder,
   supabaseDeleteAttachment,
   supabaseListDeliverableSubmissions,
+  supabaseListMaterialFolders,
+  supabaseMoveAttachment,
   supabaseRenameAttachment,
+  supabaseRenameMaterialFolder,
   supabaseShareAttachment,
   supabaseTaskStart,
   supabaseTaskSubmitReview,
@@ -952,6 +957,44 @@ export async function shareAttachment(attachmentId: string, userId: string): Pro
     return;
   }
   await api(`/attachments/${attachmentId}/share/`, { method: "POST", body: { user_id: userId } });
+}
+
+export async function listMaterialFolders(brandId?: string | null) {
+  if (dataBackend() === "supabase") return (await supabaseListMaterialFolders(brandId)) || [];
+  return [];
+}
+
+export async function createMaterialFolder(brandId: string, name: string, projectId?: string | null) {
+  if (dataBackend() === "supabase") return supabaseCreateMaterialFolder(brandId, name, projectId);
+  throw new ApiError(501, "not_supported", "Folders require Supabase mode.");
+}
+
+export async function renameMaterialFolder(folderId: string, name: string): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseRenameMaterialFolder(folderId, name);
+    return;
+  }
+  throw new ApiError(501, "not_supported", "Folders require Supabase mode.");
+}
+
+export async function archiveMaterialFolder(folderId: string, archived = true): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseArchiveMaterialFolder(folderId, archived);
+    return;
+  }
+  throw new ApiError(501, "not_supported", "Folders require Supabase mode.");
+}
+
+export async function moveAttachment(
+  attachmentId: string,
+  folderId?: string | null,
+  projectId?: string | null,
+): Promise<void> {
+  if (dataBackend() === "supabase") {
+    await supabaseMoveAttachment(attachmentId, folderId, projectId);
+    return;
+  }
+  throw new ApiError(501, "not_supported", "Move requires Supabase mode.");
 }
 
 export async function decideRegistration(

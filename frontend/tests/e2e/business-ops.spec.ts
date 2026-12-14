@@ -725,9 +725,10 @@ test("project chat delivers notifications and a private attachment that Material
     await expect(employee.page.locator(".message-body").getByText(followUp, { exact: true })).toBeVisible({ timeout: 15_000 });
 
     await employee.page.goto(`/files?projectId=${SEED.projectId}`);
-    const material = employee.page.locator("article.mementos-material-card").filter({ hasText: name });
+    const material = employee.page.locator("article.mi-file").filter({ hasText: name });
+    await expect(material).toBeVisible();
     await expect(material).toContainText(SEED.project);
-    await material.getByRole("button", { name: /^(Preview|Урьдчилан харах)$/ }).click();
+    await material.locator("button.mi-file-name").click();
     const preview = employee.page.getByRole("dialog", { name });
     const previewImage = preview.getByRole("img", { name });
     await expect(previewImage).toBeVisible();
@@ -739,16 +740,17 @@ test("project chat delivers notifications and a private attachment that Material
     expect(await readFile(await file.path())).toEqual(image);
 
     ceo = await openStaffPage(browser, USERS.ceo);
-    const restrictedName = `restricted-${Date.now()}`;
+    const restrictedStem = `restricted-${Date.now()}`;
+    const restrictedName = `${restrictedStem}.txt`;
     await ceo.page.goto(`/files?projectId=${SEED.restrictedProjectId}`);
     await ceo.page.locator('input[type="file"]').setInputFiles({
-      name: `${restrictedName}.txt`, mimeType: "text/plain", buffer: Buffer.from("Distinct restricted synthetic attachment"),
+      name: restrictedName, mimeType: "text/plain", buffer: Buffer.from("Distinct restricted synthetic attachment"),
     });
-    await ceo.page.getByRole("button", { name: /^(Upload|Байршуулах)$/ }).click();
-    await expect(ceo.page.locator("article.mementos-material-card").filter({ hasText: restrictedName })).toContainText("E2E Restricted Project");
+    await expect(ceo.page.locator("article.mi-file").filter({ hasText: restrictedName })).toBeVisible({ timeout: 20_000 });
+    await expect(ceo.page.locator("article.mi-file").filter({ hasText: restrictedName })).toContainText("E2E Restricted Project");
     const ceoToken = await sessionToken(ceo.page);
     const attachments = await restGet(request, ceoToken,
-      `attachments?project_id=eq.${SEED.restrictedProjectId}&name=eq.${restrictedName}&select=id,storage_path`);
+      `attachments?project_id=eq.${SEED.restrictedProjectId}&name=eq.${encodeURIComponent(restrictedName)}&select=id,storage_path`);
     const [{ id: restrictedAttachmentId, storage_path: path }] = await attachments.json();
     const restrictedChats = await restGet(request, ceoToken, `conversations?project_id=eq.${SEED.restrictedProjectId}&select=id`);
     const [{ id: restrictedConversation }] = await restrictedChats.json();

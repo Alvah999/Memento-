@@ -66,6 +66,44 @@ export async function supabaseDeleteAttachment(attachmentId: string): Promise<vo
   await rpc("rpc_delete_attachment", { p_attachment_id: attachmentId });
 }
 
+export async function supabaseListMaterialFolders(brandId?: string | null) {
+  return rpc<
+    { id: string; name: string; brand_id: string; project_id: string | null; archived: boolean; file_count: number }[]
+  >("rpc_list_material_folders", { p_brand_id: brandId || null });
+}
+
+export async function supabaseCreateMaterialFolder(
+  brandId: string,
+  name: string,
+  projectId?: string | null,
+): Promise<{ id: string; name: string }> {
+  return rpc("rpc_create_material_folder", {
+    p_brand_id: brandId,
+    p_name: name,
+    p_project_id: projectId || null,
+  });
+}
+
+export async function supabaseRenameMaterialFolder(folderId: string, name: string): Promise<void> {
+  await rpc("rpc_rename_material_folder", { p_folder_id: folderId, p_name: name });
+}
+
+export async function supabaseArchiveMaterialFolder(folderId: string, archived = true): Promise<void> {
+  await rpc("rpc_archive_material_folder", { p_folder_id: folderId, p_archived: archived });
+}
+
+export async function supabaseMoveAttachment(
+  attachmentId: string,
+  folderId?: string | null,
+  projectId?: string | null,
+): Promise<void> {
+  await rpc("rpc_move_attachment", {
+    p_attachment_id: attachmentId,
+    p_folder_id: folderId ?? null,
+    p_project_id: projectId ?? null,
+  });
+}
+
 export async function supabaseSendChatMessage(
   conversationId: string,
   body: string,

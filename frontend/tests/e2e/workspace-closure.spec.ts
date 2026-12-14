@@ -60,35 +60,37 @@ test("scoped workspace search, navigation, notification reads and Materials Tras
     expect((await notification.json())[0].read_at).toBeTruthy();
 
     await page.goto(`/files?projectId=${SEED.projectId}`);
-    const materialName = `Batch 4 material ${Date.now()}`;
+    const materialStem = `Batch 4 material ${Date.now()}`;
+    const materialName = `${materialStem}.txt`;
     await page.locator('input[type="file"]').setInputFiles({
-      name: `${materialName}.txt`, mimeType: "text/plain", buffer: Buffer.from(materialName),
+      name: materialName, mimeType: "text/plain", buffer: Buffer.from(materialStem),
     });
-    await page.getByRole("button", { name: "Upload", exact: true }).click();
-    const material = page.locator("article.mementos-material-card").filter({ hasText: materialName });
-    await expect(material).toBeVisible();
-    await material.getByRole("button", { name: "Menu", exact: true }).click();
+    const material = page.locator("article.mi-file").filter({ hasText: materialName });
+    await expect(material).toBeVisible({ timeout: 20_000 });
+    await material.getByRole("button", { name: "More actions", exact: true }).click();
     page.once("dialog", (dialog) => dialog.accept());
-    await material.getByRole("menuitem", { name: "Move to Trash" }).click();
+    await page.getByRole("menuitem", { name: "Move to Trash" }).click();
     await expect(material).toHaveCount(0);
     await side.getByRole("link", { name: "Trash", exact: true }).click();
     await expect(page.getByText(materialName, { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByText(materialName, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Restore", exact: true }).click();
-    await expect(page.getByText("Trash is empty.")).toBeVisible();
+    await page.locator("li, article, div").filter({ hasText: materialName }).first().getByRole("button", { name: "Restore", exact: true }).click();
+    await expect(page.getByText(materialName, { exact: true })).toHaveCount(0);
     await page.goto(`/files?projectId=${SEED.projectId}`);
     await expect(material).toBeVisible();
     token = await sessionToken(page);
     const restored = await restGet(request, token, `attachments?name=eq.${encodeURIComponent(materialName)}&select=id,trashed_at`);
     expect(await restored.json()).toEqual([{ id: expect.any(String), trashed_at: null }]);
-    await material.getByRole("button", { name: "Menu", exact: true }).click();
+    await material.getByRole("button", { name: "More actions", exact: true }).click();
     const download = page.waitForEvent("download");
-    await material.getByRole("menuitem", { name: "Download" }).click();
+    await page.getByRole("menuitem", { name: "Download" }).click();
     const stream = await (await download).createReadStream();
     const bytes = [];
     for await (const chunk of stream) bytes.push(chunk);
-    expect(Buffer.concat(bytes).toString()).toBe(materialName);
+    expect(Buffer.concat(bytes).toString()).toBe(materialStem);
+    await page.getByRole("dialog").getByRole("button", { name: /^(Хаах|Close|×)$/ }).click();
+    await expect(page.locator(".modal-back")).toHaveCount(0);
 
     await side.getByRole("link", { name: "Configuration" }).click();
     const settings = page.locator("main, .main-content").last();
