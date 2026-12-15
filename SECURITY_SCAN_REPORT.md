@@ -1,95 +1,74 @@
 # MEMENTO OS — Vulnerability Scan Report
 
 **Repository:** Memento-  
-**Scanned commit:** `fee276b56affa40d1ad8567b5ac09dec507cdc4d` (`Release the theme switching fix`)  
-**Run:** `bc-4088d49b-d2f4-4665-a5c0-13b72f2b37e4`  
-**Scan time (PST):** 2026-12-14T01:33:29-08:00  
-**Mode:** Read-only audit originally. Remediation landed in
-`supabase/migrations/20261214120000_security_scan_vuln_remediation.sql` and
-Django `_require_calendar_event_mutate` (VULN-001–004).
+**Scanned commit:** `7f64616be91526353ccf38f57bab7e214a461386` (`Merge pull request #57 from Alvah999/integration/master-system`)  
+**Run:** `bc-2a433cea-abc2-492a-9905-47251a5e25b4`  
+**Scan time (PST):** 2026-12-15T01:09:28-08:00  
+**Mode:** Read-only audit. No application source was modified. No production exploit.
 
 ## 1. Executive summary
 
-This run reviewed the Django API, native Supabase migrations added after the last scan (`e86f837`), Edge Functions, frontend auth surfaces, and dependency advisories.
+This run reviewed code added after `fee276b` (approve-first device trust, workspace MFA enrollment, chat participants, and the VULN-001..004 remediation migration), re-traced still-open Django/Supabase controls, and ran `npm audit`.
 
-**New confirmed findings: 4 total — 1 critical, 1 high, 2 medium.**
+**New confirmed findings: 1 total — 0 critical, 1 high, 0 medium.**
 
-The highest-impact issues are two Batch 06.7 maintenance RPCs (`rpc_process_task_recurrences`, `rpc_notify_overdue_tasks`). Both are `SECURITY DEFINER`, have no caller/org/MFA gate, and are `GRANT`ed to `authenticated`. Any Supabase JWT can mutate or notify across **all tenants**. That is the opposite of the Batch 07 pattern used by `rpc_expire_abandoned_receipts`, which correctly revokes `authenticated`.
+The production SPA requires login AAL2 (or a bound 7-day device-trust cookie) for employees, managers, CEO, and Super Admin. The new server gate `workspace_session_allowed()` does not. After a user has a verified TOTP factor, any password-only AAL1 JWT satisfies RLS via `current_membership()`. An attacker who steals that password can call PostgREST directly and read workspace data without a TOTP challenge. Privileged RPCs still call `require_privileged_mfa()`.
 
-Django ProjectListView’s 403-without-rollback bug and BrandDetail sibling leak are **fixed in code** on this commit. Previously reported open items (login lockout, unthrottled register, unscoped materials, attachment brand mismatch, org settings GET, materials HTTPS phishing, `brand_members` self-insert, and others) were re-checked and **not re-reported**.
+VULN-001..004 from 2026-12-14 are **remediated in tree** by `supabase/migrations/20261214120000_security_scan_vuln_remediation.sql` and Django `_require_calendar_event_mutate`. They were not re-reported. Prior open items (lockout, unthrottled register, brand_members self-insert, materials phishing, and others) were re-checked and **not duplicated**.
 
 ## 2. Scan coverage
 
 | Area | Coverage |
 | --- | --- |
-| Frontend (`frontend/src`) | Auth pages, Materials/Portal links, MFA QR `dangerouslySetInnerHTML`, adapter switch, Vercel headers |
-| Django API (`backend/apps/domain/api.py`, `access.py`, accounts, CORS/CSRF) | All listed routes, including intake, chats, written reports, backup, client portal |
-| Supabase SQL | Migrations `20261209*`–`20261213*` (batch2/3, phase4, workflow, attendance, task assignment, batch7, expense budget, kanban, super-admin inheritance) plus later replaces of older RPCs |
-| Edge Functions | `admin-notify`, `admin-user-ops`, `mfa-admin-delete-factor`, `registration-decide` |
+| Frontend (`frontend/src`) | Login, MFA gate (`sessionMfaRequiredAtLogin` / `ensureSessionMfa`), device-trust client, Materials/Portal links, `Login.tsx` (no demo password) |
+| Django API | New chat create/candidates/participants, calendar mutate helper, attachment bind, CORS/CSRF, AllowAny login/register |
+| Supabase SQL | `20261214090000_auth_approve_first_device_trust.sql`, `20261214110000_workspace_requires_mfa_enrollment.sql`, `20261214120000_security_scan_vuln_remediation.sql`, `20261213121000_chat_participant_authorization.sql`, `20261213200000_admin_registration_enrollment.sql`; re-check of cron RPC grants |
+| Edge Functions | `device-trust` (verify_jwt=false, user JWT checked in-body), `admin-user-ops`, `admin-notify`, `registration-decide`, `mfa-admin-delete-factor` (still disabled) |
 | Dependencies | `npm audit` in `frontend/` |
-| Production notes | `docs/PRODUCTION_LIVE.md` (2026-12-10: schema through `_85_`; later batches may not yet be applied) |
+| Prior findings | All 32 records in automation memory; no duplicates filed |
 
 ## 3. Tools executed and results
 
 | Tool | Result |
 | --- | --- |
-| Manual code-trace (SQL + Django call chains) | Primary method. Confirmed grants, DEFINER bodies, RLS predicates, Django views |
-| Django APIClient PoC (isolated SQLite test DB) | `POC_OK` log at `/opt/cursor/artifacts/django_security_poc.log` |
-| `npm audit` (`frontend/`) | 4 high, 2 moderate, 0 critical. No in-app exploit chain (see §6) |
+| Manual code-trace (SQL + Django + SPA call chains) | Primary method |
+| `npm audit` (`frontend/`) | 4 high + 2 moderate with `--omit=dev` showing 1 high + 1 moderate on runtime deps. No in-app chain (see §6) |
 | Semgrep | Not installed. Not executed |
 | Gitleaks | Not installed. Not executed |
 | OSV-Scanner | Not installed. Not executed |
 | ESLint security rules | Not run (no install/change of tooling) |
 
-No live production PostgREST calls were made (read-only; do not exploit production).
+No live production PostgREST or Auth token grant was performed.
 
 ## 4. Confirmed vulnerabilities (new this run)
 
-| ID | Severity | Vulnerability | File / Line | Evidence | Recommended fix |
-| --- | --- | --- | --- | --- | --- |
-| VULN-001 | Critical | Unauthenticated-to-tenant cron RPC reopens recurring tasks in every organization | `supabase/migrations/20261213140000_batch67_task_create_recurrence_overdue.sql:490-568` | DEFINER body has no `auth.uid()` / `current_org_id()` / role check; `GRANT EXECUTE` to `authenticated`; SELECT is global | Revoke `authenticated` (cron/`service_role` only), matching `rpc_expire_abandoned_receipts` |
-| VULN-002 | High | Same pattern injects overdue notifications (with task titles) cross-tenant | same file `:573-633` | DEFINER, no caller gate; inserts `deadline` notifications for every org; `p_as_of` changes the dedup day key | Revoke `authenticated`; cron-only |
-| VULN-003 | Medium | `task_dependencies` SELECT is internal-wide, not project-scoped | `supabase/migrations/20261210130514_core_workflow_guards_and_chat_notifications.sql:78-82` | Policy = `is_internal()` + non-archived task; writes are correctly RPC-gated | Require `can_view_project` on both ends of the edge |
-| VULN-004 | Medium | Any `calendar.update` manager can PATCH/DELETE every project-less org event | `backend/apps/domain/api.py:1786-1850` | `_visible_calendar_event` skips brand checks when `project_id` is null; PoC hijack+delete | Scope mutate/delete to organizer or managed-brand overlap; require a project on create |
+| ID | Severity | Vulnerability | File / Line | Evidence | Recommended Fix |
+|---|---|---|---|---|---|
+| VULN-005 | High | Workspace RLS treats TOTP enrollment as sufficient for AAL1, bypassing the production login AAL2 gate | `supabase/migrations/20261214110000_workspace_requires_mfa_enrollment.sql:51-59` | `workspace_session_allowed` returns true if a verified TOTP row exists; SPA `sessionMfaRequiredAtLogin` still requires AAL2/trust in production | Require `auth.jwt()->>'aal' = 'aal2'` or `auth_session_trust_valid()` inside `workspace_session_allowed`; do not treat factor existence as a session |
 
-### VULN-001 — Critical — `rpc_process_task_recurrences`
+### VULN-005 — High — AAL1 workspace after TOTP enrollment
 
-Batch 06.7 added a pg_cron job that calls this function daily, but also granted it to every `authenticated` role. The body loops `public.tasks` joined to `projects` **with no `organization_id` filter**, then sets `status = 'todo'` and rewrites dates.
+`workspace_session_allowed()` is the RLS/RPC membership gate introduced to keep never-enrolled applicants out of workspace data. The first branch returns true whenever `auth.mfa_factors` has a verified TOTP for `auth.uid()`, **without checking JWT `aal`**. `current_membership()` uses that helper, so `current_org_id()`, `current_role()`, `is_internal()`, and policies keyed off them all open for an AAL1 access token.
 
-**Attacker:** anyone who can obtain a Supabase JWT (client, employee, or signup session).  
-**Impact:** cross-tenant task integrity — completed recurring work in every org can be reopened and shifted.
+The SPA does not match that rule. `sessionMfaRequiredAtLogin` returns true for every non-client role in production (employees and managers included). `ensureSessionMfa` then requires device-trust bind, AAL2, or a TOTP challenge. That is a UI/session policy only. PostgREST and RPC calls with the password-grant JWT never hit it.
 
-**CVSS (estimate):** 9.1 (AV:N/AC:L/PR:L/UI:N/S:C/C:N/I:H/A:H)
+**Attacker:** anyone who obtains a staff password after that user has enrolled TOTP (phishing, reuse, recovery-mail JWT).  
+**Impact:** password-only read/write of that principal’s workspace surface (tasks, chats, materials metadata, people directory) including Super Admin org-wide reads. Finance/approvals/registration-decide still require `require_privileged_mfa()`.
 
-### VULN-002 — High — `rpc_notify_overdue_tasks`
-
-Same grant and missing authz. Inserts notifications containing task titles and `/tasks?task=<uuid>` URLs to assignees, contributors, managers, and executives in **every** organization. Varying `p_as_of` changes the daily dedup key, so the attacker can flood inboxes.
-
-**CVSS (estimate):** 8.2 (AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:L/A:H)
-
-### VULN-003 — Medium — `task_dependencies` SELECT
-
-RLS allows any `is_internal()` user to read dependency edges for non-archived tasks. Task title/body stay behind `tasks_select`, but Brand A employees can collect Brand B task UUIDs.
-
-**CVSS (estimate):** 5.0 (AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N)
-
-### VULN-004 — Medium — Django org-wide calendar mutate
-
-Employee create of project-less events is now 403 (`calendar.update` required). Managers can still create org-wide events (listed to every internal user) and **any other manager** can rename or delete them. Isolated Django PoC: `mgr_hijack_event={status:200,title:Hijacked}`, `mgr_delete_foreign_org_event={status:200,gone:True}`.
-
-Native `calendar_update` / `rpc_update_calendar_event` have the same null-project writable clause.
-
-**CVSS (estimate):** 5.4 (AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:L/A:L)
+**CVSS (estimate):** 7.1 (AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:N) — stolen password, no second factor, data-plane compromise.
 
 ## 5. Potential vulnerabilities requiring verification
 
 These were traced and **not** raised as new MEDIUM+:
 
-- Cross-brand manager assignment (`_eligible_memberships` / collaborator insert) — product intent; smoke tests treat org managers as assignable.
-- Org-wide manager attendance inbox — Batch 06 HR design; MFA on decide.
-- `rpc_post_general_expense` for any manager — Batch 07 policy + MFA.
-- `task_dependencies` UUID leak completing older unscoped RPCs — possible oracle, not a standalone high-impact chain beyond VULN-003.
-- Whether Batch 06.7 is applied on live Singapore (`rtlmuclxvwdmoziwnzri`). Docs as of 2026-12-10 say schema through `_85_` only. Later “release to main” commits exist; live apply was not probed.
+- `workspace_session_allowed` enrollment-vs-challenge comment is explicit; still reported because production SPA policy requires AAL2 and RLS does not.
+- Device-trust CORS regex matching `*-mementos*.vercel.app` plus `verify_jwt=false`: SameSite=Lax and in-function `getUser()` block cookie CSRF without a stolen JWT.
+- Django DM `ChatMessageView.post` crashes on `conversation.project.members` after commit of text-only messages — availability bug, not a completed ACL bypass.
+- Native `rpc_send_chat_message` still requires a project; DMs cannot send via that RPC. `messages_insert` still joins `projects`.
+- `admin-user-ops` password reset uses `require_privileged_mfa` (device trust allowed) rather than `require_fresh_mfa`; the recovery link is emailed, not returned to the caller.
+- Org-wide manager attendance inbox — previously classified as Batch 06 HR design.
+- `rpc_post_general_expense` for any manager — MFA + `is_manager()`.
+- Cron RPCs `rpc_process_task_recurrences` / `rpc_notify_overdue_tasks` — execute revoked from `authenticated` in the remediation migration.
 
 ## 6. Dependency vulnerability summary
 
@@ -97,17 +76,15 @@ These were traced and **not** raised as new MEDIUM+:
 
 | Advisory | Severity | In-app chain? |
 | --- | --- | --- |
-| react-router Link backslash / tab redirect / SSR `deserializeErrors` | high | No. SPA is not SSR; notification URLs are server-set |
+| react-router Link backslash / tab redirect / SSR `deserializeErrors` / ReDoS | high | No. SPA is not SSR; notification URLs are server-set |
 | playwright SSL download / `@playwright/test` | high | Dev/CI only |
-| vite optimized-deps `.map` path traversal; launch-editor Windows UNC | high | Local-dev |
-| esbuild dev-server CORS | moderate | Local-dev |
-| react-router-dom (via react-router) | moderate | Same as react-router |
+| vite / esbuild dev-server CORS | moderate | Local-dev |
 
 No dependency finding is reported as a product vulnerability.
 
 ## 7. Authentication and authorization findings
 
-**New:** VULN-001 and VULN-002 are authorization failures on DEFINER RPCs (no role/org/MFA). VULN-004 is broken object-level authorization on org-wide calendar rows.
+**New:** VULN-005 — server workspace gate is enrollment, not session AAL2.
 
 **Still open (previously reported, not duplicated):**
 
@@ -117,41 +94,41 @@ No dependency finding is reported as a product vulnerability.
 - `brand_members` INSERT self-service for managers
 - Unscoped / mismatched attachment create (Django + native remnants)
 - Materials HTTPS links without host allowlist
+- Attachment `shared_with` emails on employee list payloads
 
-**Confirmed fixed on this commit:**
+**Confirmed still fixed / remediated on this commit:**
 
-- `BrandDetailView` uses `project_detail_qs` (no sibling-project leak)
-- `ProjectListView.post` wrapped in `transaction.atomic()`; ineligible primary manager does not persist
+- VULN-001/002 cron RPCs: `REVOKE` from `authenticated`; `GRANT` `service_role` only
+- VULN-003 `task_dependencies` SELECT requires `can_view_project` on both ends
+- VULN-004 project-less calendar mutate/delete = organizer or SA/CEO (Django + RLS/RPC)
+- `BrandDetailView` uses `project_detail_qs`
+- `ProjectListView.post` is `transaction.atomic()`
 - Employee calendar **create** is 403
-- Project `primary_manager_id` = client rejected (400)
 - Demo Super Admin password is not in current `Login.tsx`
-- `rpc_create_brand` is SA/CEO + MFA; `rpc_search` is `SECURITY INVOKER`
-- MFA admin delete Edge Function is disabled (403)
+- MFA admin delete Edge Function remains disabled (403)
 
 ## 8. Brand-level data isolation findings
 
-**New:** VULN-003 (cross-brand task UUID graph). VULN-004 (cross-brand write to shared org calendar). VULN-001/002 are **cross-tenant**, which is worse than brand isolation.
+No new brand-isolation finding this run. Chat create/candidates are scoped with `brand_qs` / `can_view_brand` plus `chat_brand_people`. Direct-chat `direct_key` is org+participants (not brand); colliding DMs return `not_found` when the caller cannot read the existing row.
 
-**Still open:** manager self-insert into other brands’ `brand_members`; attachment share/delete/null-scope RPCs from earlier scans unless later migrations fully replaced them (`rpc_delete_attachment` now goes through trash + MFA).
-
-Chats, written reports, completion-file binding, and client portal material IDs returned 404 in the isolated Django PoC for cross-brand IDORs.
+**Still open:** manager self-insert into other brands’ `brand_members`; attachment share/null-scope RPCs from earlier scans.
 
 ## 9. Remediation priority
 
-1. **Done (VULN-001/002):** Revoke `authenticated` on `rpc_process_task_recurrences` / `rpc_notify_overdue_tasks`; grant `service_role` only (`20261214120000_security_scan_vuln_remediation.sql`). Live Singapore already has Batch 06.7; apply this migration (no history reset).
-2. **Done (VULN-003):** `task_dependencies` SELECT requires `can_view_project` on both ends.
-3. **Done (VULN-004):** Project-less calendar mutate/delete = organizer or SA/CEO (Django + RLS/RPC).
-4. **Backlog (already filed):** lockout keyed by IP+email; throttle register; client-hide org contacts; brand_members self-insert; materials host allowlist / require project on upload.
+1. **VULN-005 (new):** In `workspace_session_allowed`, remove the “verified TOTP factor exists” short-circuit. Allow workspace only when `auth_session_trust_valid()` or JWT `aal = aal2` with a live AMR window, matching `ensureSessionMfa`.
+2. **Backlog:** lockout keyed by IP+email; throttle register; client-hide org contacts; drop `brand_members` self-insert; materials host allowlist / require project on upload.
+3. Apply `20261214120000_security_scan_vuln_remediation.sql` on Singapore if not already applied (VULN-001..004).
+4. Tighten Django DM message POST so `conversation.project` is not dereferenced (availability).
+5. Pin `react-router` when a non-breaking fix is available; no product exploit chain today.
 
 ## 10. Limitations and unscanned areas
 
 - No Semgrep, Gitleaks, or OSV-Scanner (binaries not present; packages not installed).
-- No production PostgREST invocation of the new RPCs.
-- Live Singapore schema version after 2026-12-10 was not re-verified.
-- Django dumpdata backup remains Super Admin-only; not treated as a lower-privilege issue.
+- No production PostgREST invocation (would require issuing a real user JWT).
+- Live Singapore apply of `20261214120000` was not probed.
 - Tests, local listeners, and prototype-only mocks were not scored as production vulns.
+- No Slack posting tool was available in this run.
 
 ## 11. PoC notes
 
-- **VULN-001 / VULN-002 / VULN-003:** SQL code-trace. A hosted PoC video is not feasible without writing into a live multi-tenant database. Isolated smoke SQL already calls `rpc_process_task_recurrences` as the owner and asserts tasks reopen (`supabase/tests/batch67_task_create_smoke.sql`).
-- **VULN-004:** Isolated Django `APIClient` test. Log: `/opt/cursor/artifacts/django_security_poc.log`. No browser video (API-only).
+- **VULN-005:** Code-traced. A hosted PoC video is not feasible without authenticating to a live tenant and dumping workspace rows. Reproduce locally: enroll TOTP for a staff user, `signInWithPassword` (AAL1), call `select public.workspace_session_allowed()` / `GET /rest/v1/tasks` with that JWT. Expected today: `true` / 200. After the fix: `false` / empty.
