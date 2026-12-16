@@ -1,157 +1,120 @@
 # MEMENTO OS — Vulnerability Scan Report
 
 **Repository:** Memento-  
-**Scanned commit:** `fee276b56affa40d1ad8567b5ac09dec507cdc4d` (`Release the theme switching fix`)  
-**Run:** `bc-4088d49b-d2f4-4665-a5c0-13b72f2b37e4`  
-**Scan time (PST):** 2026-12-14T01:33:29-08:00  
-**Mode:** Read-only audit originally. Remediation landed in
-`supabase/migrations/20261214120000_security_scan_vuln_remediation.sql` and
-Django `_require_calendar_event_mutate` (VULN-001–004).
+**Scanned commit:** `7f64616be91526353ccf38f57bab7e214a461386` (`Merge pull request #57 from Alvah999/integration/master-system`)  
+**Run:** `bc-97cda43c-4b4d-49f0-92e8-a4730f819177`  
+**Scan time (PST):** 2026-12-16T01:38:14-08:00  
+**Mode:** Read-only audit. No application source fixes. No production PostgREST or login exploitation.
 
 ## 1. Executive summary
 
-This run reviewed the Django API, native Supabase migrations added after the last scan (`e86f837`), Edge Functions, frontend auth surfaces, and dependency advisories.
+This run reviewed the Django API, native Supabase RLS/RPCs (through `20261214120000`), Edge Functions, frontend auth/MFA/device-trust, and `npm audit`.
 
-**New confirmed findings: 4 total — 1 critical, 1 high, 2 medium.**
+**New confirmed findings: 2 total — 0 critical, 1 high, 1 medium.**
 
-The highest-impact issues are two Batch 06.7 maintenance RPCs (`rpc_process_task_recurrences`, `rpc_notify_overdue_tasks`). Both are `SECURITY DEFINER`, have no caller/org/MFA gate, and are `GRANT`ed to `authenticated`. Any Supabase JWT can mutate or notify across **all tenants**. That is the opposite of the Batch 07 pattern used by `rpc_expire_abandoned_receipts`, which correctly revokes `authenticated`.
+The highest-impact new issue is a privilege inversion on `profiles` RLS: Super Admin and CEO need JWT `aal2` to PostgREST-select org directory PII, but any **employee** session that passes `workspace_session_allowed()` can `SELECT` every non-client profile in the organization, including **email and phone**. The official SPA directory RPC (`rpc_workspace_directory`) omits those fields; the Data API does not.
 
-Django ProjectListView’s 403-without-rollback bug and BrandDetail sibling leak are **fixed in code** on this commit. Previously reported open items (login lockout, unthrottled register, unscoped materials, attachment brand mismatch, org settings GET, materials HTTPS phishing, `brand_members` self-insert, and others) were re-checked and **not re-reported**.
+The Django twin is `DirectoryView`: employees may `GET /api/v1/directory/` (tested) and receive `person()` objects with emails for every internal user, including Super Admin. `PeopleView` self-scopes employees; `ReportView` kind `employees` is Super Admin + MFA. The default directory path does not.
+
+Previously reported items (login lockout, unthrottled register, materials phishing, unscoped attachments, brand mismatch, `brand_members` self-insert, share/delete RPCs, calendar org-wide rows, `workspace_session_allowed` AAL1, and others) were re-checked and **not re-reported**. VULN-001–004 remain remediated in `20261214120000` / Django `_require_calendar_event_mutate`. `rpc_post_ledger` now requires `can_view_project` (migration `20261210141237`).
 
 ## 2. Scan coverage
 
 | Area | Coverage |
 | --- | --- |
-| Frontend (`frontend/src`) | Auth pages, Materials/Portal links, MFA QR `dangerouslySetInnerHTML`, adapter switch, Vercel headers |
-| Django API (`backend/apps/domain/api.py`, `access.py`, accounts, CORS/CSRF) | All listed routes, including intake, chats, written reports, backup, client portal |
-| Supabase SQL | Migrations `20261209*`–`20261213*` (batch2/3, phase4, workflow, attendance, task assignment, batch7, expense budget, kanban, super-admin inheritance) plus later replaces of older RPCs |
-| Edge Functions | `admin-notify`, `admin-user-ops`, `mfa-admin-delete-factor`, `registration-decide` |
+| Frontend (`frontend/src`) | Login, MFA/device-trust, Materials/Portal links, Reports TipTap, People/directory adapters, Vercel env examples |
+| Django API (`backend/apps/domain/api.py`, `access.py`, accounts, CORS/CSRF) | Auth, directory, people, chats, calendar, attachments, reports, backup, registration, client portal |
+| Supabase SQL | Latest replaces of profiles/memberships RLS, device trust, workspace MFA gate, chat RPCs, batch 06.5–07, VULN remediation |
+| Edge Functions | `device-trust`, `admin-user-ops`, `admin-notify`, `registration-decide`, `mfa-admin-delete-factor` (disabled) |
 | Dependencies | `npm audit` in `frontend/` |
-| Production notes | `docs/PRODUCTION_LIVE.md` (2026-12-10: schema through `_85_`; later batches may not yet be applied) |
+| Production notes | Did not call live PostgREST or submit credentials to production |
 
 ## 3. Tools executed and results
 
 | Tool | Result |
 | --- | --- |
-| Manual code-trace (SQL + Django call chains) | Primary method. Confirmed grants, DEFINER bodies, RLS predicates, Django views |
-| Django APIClient PoC (isolated SQLite test DB) | `POC_OK` log at `/opt/cursor/artifacts/django_security_poc.log` |
-| `npm audit` (`frontend/`) | 4 high, 2 moderate, 0 critical. No in-app exploit chain (see §6) |
+| Manual code-trace (SQL + Django call chains) | Primary method. Confirmed RLS predicates, GRANTs, Django views, SPA callers |
+| `npm audit` (`frontend/`) | 4 high (`react-router`, `playwright`, `@playwright/test`, `vite`), 2 moderate (`esbuild`, `react-router-dom`). No in-app exploit chain (SPA is not SSR; vite/esbuild/playwright are toolchain) |
 | Semgrep | Not installed. Not executed |
 | Gitleaks | Not installed. Not executed |
 | OSV-Scanner | Not installed. Not executed |
 | ESLint security rules | Not run (no install/change of tooling) |
+| Django APIClient PoC | Django not installed in this environment. Not executed |
 
 No live production PostgREST calls were made (read-only; do not exploit production).
 
 ## 4. Confirmed vulnerabilities (new this run)
 
 | ID | Severity | Vulnerability | File / Line | Evidence | Recommended fix |
-| --- | --- | --- | --- | --- | --- |
-| VULN-001 | Critical | Unauthenticated-to-tenant cron RPC reopens recurring tasks in every organization | `supabase/migrations/20261213140000_batch67_task_create_recurrence_overdue.sql:490-568` | DEFINER body has no `auth.uid()` / `current_org_id()` / role check; `GRANT EXECUTE` to `authenticated`; SELECT is global | Revoke `authenticated` (cron/`service_role` only), matching `rpc_expire_abandoned_receipts` |
-| VULN-002 | High | Same pattern injects overdue notifications (with task titles) cross-tenant | same file `:573-633` | DEFINER, no caller gate; inserts `deadline` notifications for every org; `p_as_of` changes the dedup day key | Revoke `authenticated`; cron-only |
-| VULN-003 | Medium | `task_dependencies` SELECT is internal-wide, not project-scoped | `supabase/migrations/20261210130514_core_workflow_guards_and_chat_notifications.sql:78-82` | Policy = `is_internal()` + non-archived task; writes are correctly RPC-gated | Require `can_view_project` on both ends of the edge |
-| VULN-004 | Medium | Any `calendar.update` manager can PATCH/DELETE every project-less org event | `backend/apps/domain/api.py:1786-1850` | `_visible_calendar_event` skips brand checks when `project_id` is null; PoC hijack+delete | Scope mutate/delete to organizer or managed-brand overlap; require a project on create |
+|---|---|---|---|---|---|
+| VULN-005 | High | Employee PostgREST SELECT on `profiles` returns org-wide staff email and phone, bypassing the AAL2 directory PII gate used for executives | `supabase/migrations/20261205161000_68_profiles_select_exec_require_aal2.sql:20-31` | Employee clause has no `aal` check; exec clause requires `aal2`; `GRANT SELECT` on all columns; `rpc_workspace_directory` omits email/phone | Restrict employee SELECT to self or shared project/brand; column-restrict email/phone to managers/exec+AAL2 |
+| VULN-006 | Medium | `DirectoryView` serializes every internal user's email to employees via `person()` | `backend/apps/domain/api.py:2888-2898` | Unfiltered membership query for any INTERNAL caller; `person()` always includes email; tests allow employee GET and only assert `clients: []` | Return `{id, name, role}` for employees; keep email on manager/CRM responses only |
 
-### VULN-001 — Critical — `rpc_process_task_recurrences`
+### VULN-005 — High — `profiles_select_self` employee directory PII
 
-Batch 06.7 added a pg_cron job that calls this function daily, but also granted it to every `authenticated` role. The body loops `public.tasks` joined to `projects` **with no `organization_id` filter**, then sets `status = 'todo'` and rewrites dates.
+Migration 68’s comment states AAL1 Super Admin / CEO must not PostgREST-select org directory PII. The executive disjunct requires `auth.jwt()->>'aal' = 'aal2'`. The employee disjunct requires only `organization_id_shared` plus an active non-client membership — **no AAL check**. `profiles` stores `email` and `phone`. `GRANT SELECT` is table-wide.
 
-**Attacker:** anyone who can obtain a Supabase JWT (client, employee, or signup session).  
-**Impact:** cross-tenant task integrity — completed recurring work in every org can be reopened and shifted.
+`rpc_workspace_directory` (the SPA `/people` path) projects name, position, role, brands, and open-task counts only. Direct `GET /rest/v1/profiles?select=id,email,phone,first_name,last_name` is the bypass.
 
-**CVSS (estimate):** 9.1 (AV:N/AC:L/PR:L/UI:N/S:C/C:N/I:H/A:H)
+**Attacker:** authenticated employee (AAL2, or AAL1 after TOTP enrollment via the already-reported `workspace_session_allowed` short-circuit).  
+**Impact:** org-wide staff email and phone, including Super Admin and other brands’ managers. Feeds password spraying and the already-reported email-keyed login lockout.
 
-### VULN-002 — High — `rpc_notify_overdue_tasks`
+**CVSS (estimate):** 7.1 (AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:L) — confidentiality of directory PII plus enabling targeted lockout.
 
-Same grant and missing authz. Inserts notifications containing task titles and `/tasks?task=<uuid>` URLs to assignees, contributors, managers, and executives in **every** organization. Varying `p_as_of` changes the daily dedup key, so the attacker can flood inboxes.
+### VULN-006 — Medium — Django `DirectoryView` `person()` emails
 
-**CVSS (estimate):** 8.2 (AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:L/A:H)
+`GET /api/v1/directory/` without `brand_id` loads every active non-client membership and serializes `person(user)`, which includes `email`. Clients are correctly stripped for employees (`clients: []`, tested). Staff emails are not. `PeopleView` filters employees to self; `ReportView` `employees` requires Super Admin + MFA. The SPA types directory people as `{id, name}` but still receives emails in JSON.
 
-### VULN-003 — Medium — `task_dependencies` SELECT
-
-RLS allows any `is_internal()` user to read dependency edges for non-archived tasks. Task title/body stay behind `tasks_select`, but Brand A employees can collect Brand B task UUIDs.
-
-**CVSS (estimate):** 5.0 (AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N)
-
-### VULN-004 — Medium — Django org-wide calendar mutate
-
-Employee create of project-less events is now 403 (`calendar.update` required). Managers can still create org-wide events (listed to every internal user) and **any other manager** can rename or delete them. Isolated Django PoC: `mgr_hijack_event={status:200,title:Hijacked}`, `mgr_delete_foreign_org_event={status:200,gone:True}`.
-
-Native `calendar_update` / `rpc_update_calendar_event` have the same null-project writable clause.
-
-**CVSS (estimate):** 5.4 (AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:L/A:L)
+**CVSS (estimate):** 5.7 (AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:L)
 
 ## 5. Potential vulnerabilities requiring verification
 
-These were traced and **not** raised as new MEDIUM+:
-
-- Cross-brand manager assignment (`_eligible_memberships` / collaborator insert) — product intent; smoke tests treat org managers as assignable.
-- Org-wide manager attendance inbox — Batch 06 HR design; MFA on decide.
-- `rpc_post_general_expense` for any manager — Batch 07 policy + MFA.
-- `task_dependencies` UUID leak completing older unscoped RPCs — possible oracle, not a standalone high-impact chain beyond VULN-003.
-- Whether Batch 06.7 is applied on live Singapore (`rtlmuclxvwdmoziwnzri`). Docs as of 2026-12-10 say schema through `_85_` only. Later “release to main” commits exist; live apply was not probed.
+| Item | Why not reported |
+| --- | --- |
+| `npm audit` react-router / vite / playwright | No in-app chain: SPA is not SSR; notification URLs are server-set; vite/esbuild/playwright are local/CI |
+| Group/direct chat `rpc_send_chat_message` still joins `projects` | Inserts fail closed (`read_only`) rather than leaking; Django group POST can 500 on `conversation.project.members` (availability bug, not a complete authz chain) |
+| Device-trust CORS `*.mementos*.vercel.app` | First-party pattern; cookie is HttpOnly + SameSite=Lax; minting still requires fresh AAL2 |
+| TipTap `body_html` | StarterKit/ProseMirror typically strips scripts; no demonstrated stored-XSS chain |
+| `PeopleView.teams` `person()` emails | Subset of VULN-006; not filed separately |
 
 ## 6. Dependency vulnerability summary
 
-`npm audit` in `frontend/` (this run):
+`npm audit` in `frontend/`: **4 high, 2 moderate, 0 critical**.
 
-| Advisory | Severity | In-app chain? |
+| Package | Severity | Notes |
 | --- | --- | --- |
-| react-router Link backslash / tab redirect / SSR `deserializeErrors` | high | No. SPA is not SSR; notification URLs are server-set |
-| playwright SSL download / `@playwright/test` | high | Dev/CI only |
-| vite optimized-deps `.map` path traversal; launch-editor Windows UNC | high | Local-dev |
-| esbuild dev-server CORS | moderate | Local-dev |
-| react-router-dom (via react-router) | moderate | Same as react-router |
+| `react-router` / `react-router-dom` | high / moderate | Advisory class is SSR `deserializeErrors` / open-redirect. This app is a client SPA. |
+| `vite` | high | Dev-server `.map` / Windows launch-editor. Not a production SPA runtime chain. |
+| `esbuild` | moderate | Dev bundler. |
+| `playwright` / `@playwright/test` | high | Test runner only. |
 
 No dependency finding is reported as a product vulnerability.
 
 ## 7. Authentication and authorization findings
 
-**New:** VULN-001 and VULN-002 are authorization failures on DEFINER RPCs (no role/org/MFA). VULN-004 is broken object-level authorization on org-wide calendar rows.
+**New:** VULN-005 (RLS privilege inversion), VULN-006 (Django directory overshare).
 
-**Still open (previously reported, not duplicated):**
+**Still open (not re-reported):** unauthenticated login lockout keyed only on email; unthrottled registration; `workspace_session_allowed` treats verified TOTP enrollment as enough for AAL1 workspace RLS; production demo-password finding remains in memory until dismissed (current `Login.tsx` no longer ships the filler).
 
-- Unauthenticated login lockout (email-only, 15 minutes)
-- Unthrottled `AllowAny` registration
-- Organization settings GET / `organizations` SELECT readable by clients
-- `brand_members` INSERT self-service for managers
-- Unscoped / mismatched attachment create (Django + native remnants)
-- Materials HTTPS links without host allowlist
-
-**Confirmed fixed on this commit:**
-
-- `BrandDetailView` uses `project_detail_qs` (no sibling-project leak)
-- `ProjectListView.post` wrapped in `transaction.atomic()`; ineligible primary manager does not persist
-- Employee calendar **create** is 403
-- Project `primary_manager_id` = client rejected (400)
-- Demo Super Admin password is not in current `Login.tsx`
-- `rpc_create_brand` is SA/CEO + MFA; `rpc_search` is `SECURITY INVOKER`
-- MFA admin delete Edge Function is disabled (403)
+**Confirmed still remediated this commit:** Batch 06.7 cron RPCs revoked from `authenticated`; `task_dependencies` SELECT uses `can_view_project`; Django/Supabase project-less calendar mutate limited to organizer or SA/CEO; `rpc_post_ledger` requires `can_view_project`.
 
 ## 8. Brand-level data isolation findings
 
-**New:** VULN-003 (cross-brand task UUID graph). VULN-004 (cross-brand write to shared org calendar). VULN-001/002 are **cross-tenant**, which is worse than brand isolation.
+VULN-005/006 leak **cross-brand staff identity** (email/phone) inside one organization. They do not by themselves grant Brand B materials or ledger writes.
 
-**Still open:** manager self-insert into other brands’ `brand_members`; attachment share/delete/null-scope RPCs from earlier scans unless later migrations fully replaced them (`rpc_delete_attachment` now goes through trash + MFA).
-
-Chats, written reports, completion-file binding, and client portal material IDs returned 404 in the isolated Django PoC for cross-brand IDORs.
+Previously reported brand isolation issues remain in memory (materials HTTPS phishing, unscoped executive materials, attachment brand mismatch, `brand_members` self-insert, share/delete RPCs, org-wide calendar visibility). BrandDetailView still uses `project_detail_qs`.
 
 ## 9. Remediation priority
 
-1. **Done (VULN-001/002):** Revoke `authenticated` on `rpc_process_task_recurrences` / `rpc_notify_overdue_tasks`; grant `service_role` only (`20261214120000_security_scan_vuln_remediation.sql`). Live Singapore already has Batch 06.7; apply this migration (no history reset).
-2. **Done (VULN-003):** `task_dependencies` SELECT requires `can_view_project` on both ends.
-3. **Done (VULN-004):** Project-less calendar mutate/delete = organizer or SA/CEO (Django + RLS/RPC).
-4. **Backlog (already filed):** lockout keyed by IP+email; throttle register; client-hide org contacts; brand_members self-insert; materials host allowlist / require project on upload.
+1. **VULN-005** — Drop the ungated employee disjunct on `profiles_select_self`, or require `can_view_project` / shared-brand overlap, and column-restrict `email`/`phone`.
+2. **VULN-006** — Stop using `person()` on employee directory responses; return `{id, name, role}` only.
+3. **Already reported:** `workspace_session_allowed` must check JWT `aal` (or bound device trust), not merely that a verified TOTP factor exists.
+4. **Already reported:** Key login lockout on IP+email; throttle registration.
+5. **Already reported:** Remove `brand_members` self-insert; require `can_manage_brand` (or SA/CEO) only.
 
 ## 10. Limitations and unscanned areas
 
-- No Semgrep, Gitleaks, or OSV-Scanner (binaries not present; packages not installed).
-- No production PostgREST invocation of the new RPCs.
-- Live Singapore schema version after 2026-12-10 was not re-verified.
-- Django dumpdata backup remains Super Admin-only; not treated as a lower-privilege issue.
-- Tests, local listeners, and prototype-only mocks were not scored as production vulns.
-
-## 11. PoC notes
-
-- **VULN-001 / VULN-002 / VULN-003:** SQL code-trace. A hosted PoC video is not feasible without writing into a live multi-tenant database. Isolated smoke SQL already calls `rpc_process_task_recurrences` as the owner and asserts tasks reopen (`supabase/tests/batch67_task_create_smoke.sql`).
-- **VULN-004:** Isolated Django `APIClient` test. Log: `/opt/cursor/artifacts/django_security_poc.log`. No browser video (API-only).
+- Django was not installed here, so no new APIClient PoC logs.
+- Production Singapore schema apply beyond docs-listed batches was not probed.
+- Semgrep, Gitleaks, and OSV-Scanner are not installed.
+- No production credentials were used; native-path exploitability is code-traced (GRANT + latest RLS policy + SPA/PostgREST reachability).
