@@ -1,142 +1,105 @@
-# Supabase SQL security audit — Memento-
+# MEMENTO OS — Vulnerability Scan Report
 
-- **HEAD:** `7f64616be91526353ccf38f57bab7e214a461386`
-- **Scope:** NEW exploitable Supabase SQL issues (RLS, RPCs, GRANTs, storage). Focus: migrations 20261209–20261214, SECURITY DEFINER + `GRANT EXECUTE` to `authenticated`, device trust, chat participants, attendance/KPI/equipment, expense/budget, admin registration enrollment, storage, search/trash, super_admin inheritance, password-reset RPCs.
-- **Run:** `bc-2cb0bbe6-3b5e-56f6-bd7a-80ba711a15a4`
-- **Date (UTC):** 2026-12-19
+| Field | Value |
+| --- | --- |
+| Repository | `Alvah999/Memento-` |
+| Scanned application commit | `7f64616be91526353ccf38f57bab7e214a461386` |
+| Report commit parent | `31a11ff` (docs-only overlay on the same application tree) |
+| Run | `bc-ed4826f9-f176-43ab-a8c6-e57d3b51d1f3` |
+| Scan time (PT) | `2026-12-19T01:45:00-08:00` |
+| Mode | Read-only audit. No application-source fixes. |
 
-## Verdict
+## 1. Executive summary
 
-**2 NEW findings (1 HIGH, 1 MEDIUM).** Prior-listed items are not re-reported (status notes only).
+This cron scan re-traced Django APIs, native Supabase RLS/RPCs (including migrations through `20261214120000`), Edge Functions, and the production SPA auth/admin surfaces at the same application commit as the 15–18 Dec scans.
 
-Finding #33 (`workspace_session_allowed` TOTP-exists bypass) claimed privileged mutations stay behind `require_privileged_mfa()`. That is **not true** for `rpc_admin_set_membership` status changes or `rpc_admin_table_delete` — those use bare `admin_require_super()` after later recreates.
+**2 NEW confirmed findings** (1 HIGH, 1 MEDIUM). Prior memory items 1–35 were not re-reported.
 
----
+| ID | Severity | Vulnerability | File / Line | Evidence | Recommended fix |
+| --- | --- | --- | --- | --- | --- |
+| VULN-036 | High | Super Admin can suspend or deactivate any non-self member without MFA step-up | `supabase/migrations/20261214090000_auth_approve_first_device_trust.sql` | Latest `rpc_admin_set_membership` calls only `admin_require_super()`; `require_fresh_mfa` runs solely on role change / privileged reactivate. Admin Console Suspend uses this RPC directly. Combined with `workspace_session_allowed` AAL1 (#33) or a 7-day device-trust session, a stolen Super Admin password locks out staff and revokes their device trust. | Require `admin_require_super_mfa()` / `require_fresh_mfa(600)` for every status mutation (suspend, restore, deactivate), not only role changes. Point the Suspend button at `rpc_admin_save_workspace_member`. |
+| VULN-037 | Medium | `rpc_admin_table_delete` lost its MFA gate on recreate | `supabase/migrations/20261210144726_workspace_navigation_trash_and_search.sql` | Migration 58 rewrote this RPC to `admin_require_super_mfa()`. The later recreate uses bare `admin_require_super()`. `holidays_select` is org-wide, so an AAL1 Super Admin can list holiday UUIDs via PostgREST and delete them. The same RPC can delete any org notification given a UUID. | Restore `perform public.admin_require_super_mfa();` (or `require_privileged_mfa` + super role) inside `rpc_admin_table_delete`. |
 
-## NEW-1 — HIGH — Super Admin can suspend/deactivate members without MFA step-up
+Highest-leverage remaining open issues from earlier scans (not re-filed): `#33` workspace AAL1 after TOTP enrollment; `#9` `brand_members` manager self-insert; unscoped / mismatched materials; `#34`/`#35` org-wide staff emails.
 
-**Location:** `supabase/migrations/20261214090000_auth_approve_first_device_trust.sql` (`rpc_admin_set_membership`)
+## 2. Scan coverage
 
-### Attack chain
+| Area | Coverage |
+| --- | --- |
+| Frontend | `frontend/src` pages, auth, MFA, Admin Console, notifications, materials, reports |
+| Django API | `backend/apps/domain/api.py`, `backend/apps/accounts/`, CORS/CSRF, backup CLI |
+| Native Supabase | Migrations `20261125`–`20261214`, latest `CREATE OR REPLACE` bodies, GRANTs, RLS, storage |
+| Edge Functions | `device-trust`, `admin-user-ops`, `admin-notify`, `mfa-admin-delete-factor`, `registration-decide` |
+| CI / config | `.github/workflows`, Vercel examples, device-trust CORS |
+| Dependencies | `npm audit --omit=dev` on `frontend/` |
 
-1. **Who:** Attacker with a Super Admin password (or any SA AAL1 JWT) after the SA has enrolled TOTP.
-2. **What they control:** GoTrue password-grant AAL1 access token; no TOTP completion; no device-trust cookie.
-3. **How they reach the code:** `POST /rest/v1/rpc/rpc_admin_set_membership` with `p_user_id=<ceo|manager|employee>`, `p_role=<unchanged role>`, `p_status='suspended'|'deactivated'`.
-4. **Why it works:**
-   - `workspace_session_allowed()` returns true when a verified TOTP factor exists (known #33), so `current_membership()` / `current_role()` resolve to `super_admin`.
-   - Latest `rpc_admin_set_membership` calls only `admin_require_super()` (role check).
-   - `require_fresh_mfa(600)` runs **only** on role changes / privileged reactivation — not on same-role suspend/deactivate.
-5. **What they gain:** Immediate lockout of CEO/managers/employees (DoS of approvals, finance, brand ops) without defeating MFA. Escalation to role changes still needs fresh MFA.
+## 3. Tools executed and results
 
-### Evidence
+| Tool | Result |
+| --- | --- |
+| Code-trace (Django + SQL + SPA + Edge) | Two new MEDIUM+ complete chains (VULN-036, VULN-037) |
+| `npm audit --omit=dev` | 1 high (`react-router` open redirect / backslash `Link`) + 1 moderate (`react-router-dom`). No in-app chain: notification `Link` only accepts paths starting with `/` and not `//`; URLs are server-set. |
+| Semgrep | Not installed |
+| Gitleaks | Not installed |
+| OSV-Scanner | Not installed |
+| Live production exploit | Not performed (read-only) |
 
-```517:561:supabase/migrations/20261214090000_auth_approve_first_device_trust.sql
-create or replace function public.rpc_admin_set_membership(
-  p_user_id uuid,
-  p_role text,
-  p_status text
-)
-...
-  perform public.admin_require_super();
-...
-  -- Privilege escalation / role changes require fresh MFA (not device trust alone).
-  if p_role is distinct from prev_role
-     or (prev_status is distinct from 'active' and p_status = 'active' and p_role in ('super_admin', 'ceo', 'manager'))
-     or (p_role in ('super_admin', 'ceo') and p_role is distinct from prev_role) then
-    perform public.require_fresh_mfa(600);
-  end if;
-```
+## 4. Confirmed vulnerabilities (NEW this run)
 
-Contrast: migration 58 forced `admin_require_super_mfa()` on this RPC; 14090000 recreated it without that gate for status-only changes.
+### VULN-036 — HIGH — MFA-less membership suspend/deactivate
 
-### Remediation
+`rpc_admin_set_membership` is SECURITY DEFINER and GRANTed to `authenticated`. After `admin_require_super()`, same-role `p_status` in `{suspended, deactivated}` skips `require_fresh_mfa`. Suspend also calls `auth_device_trust_revoke_user`. The Admin Console Suspend/Restore actions call this RPC directly; the drawer save path correctly uses `rpc_admin_save_workspace_member` (fresh MFA).
 
-Call `admin_require_super_mfa()` / `require_privileged_mfa()` for **all** membership status mutations (suspend/deactivate/restore), not only role escalations. Keep `require_fresh_mfa` for privilege escalation.
+Migration 58 had forced `admin_require_super_mfa()` on this function. `20261214090000` recreated it with MFA only on privilege escalation.
 
----
+**Attacker:** anyone with a Super Admin password after TOTP enrollment (AAL1 via known `#33`) or a bound 7-day device-trust session.
 
-## NEW-2 — MEDIUM — `rpc_admin_table_delete` lost MFA after recreate
+**Impact:** Org-wide staff lockout and device-trust revoke without defeating TOTP. Role promotion to `super_admin`/`ceo` still requires fresh MFA.
 
-**Location:** `supabase/migrations/20261210144726_workspace_navigation_trash_and_search.sql`
+### VULN-037 — MEDIUM — MFA-less admin table delete
 
-### Attack chain
+`rpc_admin_table_delete` allowlists `holidays` and `notifications`. Confirm string `DELETE` is required, but the only authz gate is `admin_require_super()`. Holidays are SELECT-able by any workspace session in the org (`holidays_select` + GRANT SELECT). Direct table DELETE is not granted; the DEFINER RPC is the write path.
 
-1. **Who:** Same SA AAL1 attacker as NEW-1 (TOTP enrolled, #33).
-2. **What they control:** SA AAL1 JWT.
-3. **How:** `rpc_admin_table_delete('notifications'|'holidays', id, 'DELETE')`.
-4. **Why:** Function recreated with only `admin_require_super()` after migration 58 had rewritten it to `admin_require_super_mfa()`.
-5. **Gain:** Delete org holidays (attendance/KPI calendar impact) or any org member’s notifications (hide security/approval alerts) without MFA.
+**Impact:** Delete org holidays (attendance/KPI calendar) without MFA. Notifications of other users require a UUID (own rows are listable; others are recipient-scoped).
 
-### Evidence
+## 5. Potential vulnerabilities requiring verification
 
-```131:148:supabase/migrations/20261210144726_workspace_navigation_trash_and_search.sql
-create or replace function public.rpc_admin_table_delete(p_table text, p_id uuid, p_confirm text default '')
-...
-begin
-  perform public.admin_require_super();
-  if coalesce(p_confirm, '') <> 'DELETE' then
-    raise exception 'confirmation_required' using errcode = 'P0001';
-  end if;
-  if tbl = 'holidays' then
-    delete from public.holidays where id = p_id and organization_id = org;
-  elsif tbl = 'notifications' then
-    delete from public.notifications n using public.memberships m
-    where n.id = p_id and n.recipient_id = m.user_id and m.organization_id = org;
-```
+None at MEDIUM+ that lack a complete chain. React-router CVE-2025-68470 remains dependency-only unless an attacker-controlled `to` value is later wired into `Link`/`navigate`. GitHub Pages workflow exists; Pages enablement was not confirmed.
 
-### Remediation
+## 6. Dependency vulnerability summary
 
-Restore `perform public.admin_require_super_mfa();` (or `require_privileged_mfa` + super role) on recreate.
+`frontend/` production audit: **high** `react-router` 6.0.0–7.18.2 (open redirect via backslash in `Link`/`useNavigate`); **moderate** `react-router-dom` via the same tree. No complete in-app exploit at this commit. Vite/esbuild issues appear only when `dev` dependencies are included.
 
----
+## 7. Authentication and authorization findings
 
-## Prior items (status only — not re-reported)
+- Django login lockout and unthrottled register remain open (prior).
+- Django CSRF/CORS remain exact-allowlist; login/register are AllowAny without CSRF (prior lockout/register findings).
+- Native `workspace_session_allowed` still treats verified TOTP *existence* as sufficient for AAL1 workspace RLS (#33). That helper is what makes VULN-036/037 reachable with a password-only JWT.
+- `rpc_admin_save_workspace_member`, `rpc_admin_revoke_workspace_sessions`, registration-decide, ledger, and `admin-user-ops` still require privileged or fresh MFA.
+- Device-trust register requires `require_fresh_mfa(600)`; bind is same-user hash rotate.
+- `mfa-admin-delete-factor` is disabled (403).
+- Clients without TOTP fail `workspace_session_allowed()`, so many RLS policies keyed on `current_org_id()` fail closed for portal JWTs. Client Portal native data access was not live-tested.
 
-| Item | Status at HEAD |
-|------|----------------|
-| brand_members self-insert for managers | **Still present** (`24_mutation_policies…` insert policy) |
-| rpc_post_ledger unscoped | **Remediated** earlier — latest body requires `can_view_project` + MFA (`10141237`) |
-| rpc_share_attachment / rpc_delete_attachment | Share still mig 19; delete gated by trash helpers + MFA (`10144726`) — prior share/delete issues remain as previously filed |
-| rpc_search plant-on-other-brands | **Remediated** — latest `rpc_search` is `SECURITY INVOKER` (`10144726`) |
-| rpc_registration_decide skips MFA | **Remediated** — uses `admin_require_super_mfa` (`61`); note: `admin_require_super_mfa` now accepts 7-day device trust |
-| project_members insert clients | **Remediated** — `can_add_project_member` rejects clients |
-| rpc_create_brand manager-only | **Remediated** — SA/CEO only (`10144726`) |
-| file_blobs org-wide metadata | Still as previously filed (metadata-only) |
-| rpc_create_attachment/external_link null project | Still as previously filed (mig 19 bodies) |
-| calendar project-less events | Create still allows null project; mutate/delete organizer/SA/CEO (`14120000`) |
-| tasks_insert arbitrary status | Brand gates added in later task migrations — treat prior filing as historical |
-| rpc_create_external_link brand mismatch | Still as previously filed unless superseded (no later replace found) |
-| organizations SELECT for clients | Still as previously filed |
-| projects_insert lifecycle bypass | RPC-only path (`77`/`84`) |
-| rpc_workload org-wide emails | Still as previously filed |
-| rpc_process_task_recurrences / rpc_notify_overdue_tasks | **Remediated** — `service_role` only (`14120000`) |
-| task_dependencies SELECT | **Remediated** — `can_view_project` (`14120000`) |
-| workspace_session_allowed TOTP bypass (#33) | **Still present** — enables NEW-1/NEW-2 |
-| profiles_select_self employee org-wide PII (#34) | **Still present** |
+## 8. Brand-level data isolation findings
 
----
+No **new** cross-brand chains this run. Still open from memory (not re-filed): manager `brand_members` self-insert; materials share / null-scope / brand-id mismatch; project-less calendar create; `rpc_workload` org-wide emails; employee `profiles` SELECT. Confirmed still remediated: `rpc_post_ledger` + `can_view_project`; `rpc_create_brand` SA/CEO; cron recurrence/overdue `service_role`-only; `task_dependencies` `can_view_project`; Django `BrandDetailView` `project_detail_qs`; Django project-create `transaction.atomic`.
 
-## Checked and rejected (no NEW MEDIUM+)
+## 9. Remediation priority (five most important)
 
-| Area | Result |
-|------|--------|
-| Device trust register/bind/status/revoke | Register requires `require_fresh_mfa(600)`; bind is same-user hash+rotate, no expiry extend; table revoked from authenticated |
-| `require_privileged_mfa` / `require_fresh_mfa` | Trust vs fresh separation intentional; registration-decide uses privileged (trust OK) |
-| Password reset | Edge `admin-user-ops` checks JWT + `require_privileged_mfa` + SA; RPC `reset_password` only queues notify |
-| Chat participants (`13121000`) | Candidates/create/set scoped to `chat_brand_people`; participants table revoked; SA non-participant cannot read (smoke test) |
-| `rpc_send_chat_message` | Project-only + `is_internal`; DM/group send path incomplete (feature gap, not authz bypass) |
-| Search / trash | Search INVOKER+RLS; trash RPCs MFA + `can_manage_material_trash` |
-| Storage materials / finance-evidence | materials ACL via `can_read_attachment`; finance-evidence `workspace_receipt_access` + aal2 |
-| Attendance / KPI / equipment | Org-wide manager review by design; KPI team CEO/SA+MFA; equipment brand-scoped |
-| Expense / budget | General expense manager+MFA; intake expense_budget validated; ledger RLS still project-scoped (general via DEFINER RPC) |
-| Super Admin inheritance | Intentional CEO/manager capability inheritance; self-approval blocked on attendance |
-| Admin enrollment board | Informational `approval_ready`; decide still requires SA+privileged MFA — missing email_confirmed **server** check considered for filing but needs SA to approve `email_pending` (UI already signals); not filed as standalone MEDIUM without a non-SA attacker path under `enable_confirmations=true` |
-| Cron RPCs | Revoked from authenticated |
-| `rpc_create_brand` | SA/CEO + privileged MFA |
+1. **VULN-036** — MFA-gate every `rpc_admin_set_membership` status write; stop calling it from the Suspend button.
+2. **#33** — Remove the verified-TOTP-exists short-circuit in `workspace_session_allowed()` so AAL1 password grants cannot use workspace RLS/RPCs.
+3. **#9** — Drop `(user_id = auth.uid() AND is_manager())` from `brand_members_insert`.
+4. **Materials** — Require project/brand scope on create; force `brand_id = project.brand`; match Django ClientBrand on share.
+5. **VULN-037** — Restore `admin_require_super_mfa()` on `rpc_admin_table_delete`.
 
----
+## 10. Limitations and unscanned areas
 
-## Notes
+- No live PostgREST/JWT against production Singapore.
+- Production apply of post-`_85_` batches not probed (docs may lag).
+- Semgrep, Gitleaks, and OSV-Scanner were not installed.
+- Django tests were not executed in this environment (Django may be absent).
+- `package-lock.json` at repo root is untracked noise and was not scanned as app source.
 
-- Production apply of post-`_85_` batches was not probed live in this run.
-- No Slack posting in this automation configuration.
+## Appendix — surfaces checked with no NEW MEDIUM+
+
+Django chat/portal/comments/people/reports/backup/registration, CSRF/CORS allowlist, BrandDetailView `project_detail_qs`, ProjectListView.post atomic, DirectoryView (prior #35), OrganizationSettingsView GET (prior #23), AttachmentLinkView mismatch (prior #22), unscoped materials (prior), device-trust RPCs, chat participant RPCs, attendance/KPI/equipment, expense/budget, SA inheritance, storage materials/finance-evidence, trash MFA gates, password-reset Edge (`require_privileged_mfa`), TipTap reports (editor HTML, not `dangerouslySetInnerHTML` to other users), Login.tsx demo password still absent.
